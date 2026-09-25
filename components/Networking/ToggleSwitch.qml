@@ -1,0 +1,44 @@
+import QtQuick
+import qs.services
+
+Rectangle {
+    id: root
+
+    required property int barHeight
+    property bool checked: false
+
+    signal toggled
+
+    implicitWidth: Math.round(barHeight * 1.05)
+    implicitHeight: Math.round(barHeight * 0.56)
+    radius: height / 2
+    color: root.checked ? Colors.primary : Colors.surface_container_highest
+    opacity: enabled ? 1 : 0.5
+
+    Behavior on color {
+        ColorAnimation { duration: 180; easing.type: Easing.InOutQuad }
+    }
+
+    Rectangle {
+        width: parent.height - 6
+        height: width
+        radius: height / 2
+        y: 3
+        x: root.checked ? parent.width - width - 3 : 3
+        color: root.checked ? Colors.on_primary : Colors.outline
+
+        Behavior on x {
+            NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+        }
+    }
+
+    MouseArea {
+        anchors.fill: parent
+        cursorShape: Qt.PointingHandCursor
+        enabled: root.enabled
+        onClicked: {
+            root.checked = !root.checked;
+            root.toggled();
+        }
+    }
+}

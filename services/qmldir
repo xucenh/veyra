@@ -1,0 +1,4 @@
+module services
+singleton Colors 1.0 Colors.qml
+singleton NetStatus 1.0 NetworkStatus.qml
+singleton BluetoothStatus 1.0 BluetoothStatus.qml

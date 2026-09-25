@@ -1,0 +1,60 @@
+import QtQuick
+import qs.services
+
+Rectangle {
+    id: root
+
+    required property int barHeight
+    property string label: ""
+    property bool checked: false
+
+    signal toggled
+
+    implicitHeight: Math.round(barHeight * 0.86)
+    radius: 10
+    color: hover.containsMouse ? Colors.surface_container_high : "transparent"
+
+    Row {
+        anchors.fill: parent
+        anchors.leftMargin: 4
+        spacing: 10
+
+        Rectangle {
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.round(root.barHeight * 0.44)
+            height: width
+            radius: 6
+            color: root.checked ? Colors.primary : "transparent"
+            border.width: 2
+            border.color: root.checked ? Colors.primary : Colors.outline
+
+            Behavior on color {
+                ColorAnimation { duration: 150 }
+            }
+
+            Text {
+                anchors.centerIn: parent
+                visible: root.checked
+                text: "\u{f012c}"
+                color: Colors.on_primary
+                font.family: "IosevkaTerm Nerd Font"
+                font.pixelSize: Math.round(root.barHeight * 0.32)
+            }
+        }
+
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.label
+            color: Colors.on_surface
+            font.pixelSize: Math.round(root.barHeight * 0.38)
+        }
+    }
+
+    MouseArea {
+        id: hover
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: root.toggled()
+    }
+}

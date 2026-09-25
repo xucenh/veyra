@@ -1,0 +1,38 @@
+import QtQuick
+import qs.services
+
+Rectangle {
+    id: root
+
+    required property int barHeight
+    property string label: ""
+    property bool accent: false
+
+    signal activated
+
+    implicitWidth: Math.max(text.implicitWidth + 32, Math.round(barHeight * 2.4))
+    implicitHeight: Math.round(barHeight * 0.9)
+    radius: 10
+    color: root.accent
+        ? (hover.containsMouse ? Colors.primary_container : Colors.primary)
+        : (hover.containsMouse ? Colors.surface_container_highest : Colors.surface_container_high)
+    border.width: 1
+    border.color: root.accent ? Colors.primary : Colors.outline_variant
+
+    Text {
+        id: text
+        anchors.centerIn: parent
+        text: root.label
+        color: root.accent ? Colors.on_primary : Colors.on_surface
+        font.pixelSize: Math.round(root.barHeight * 0.36)
+        font.bold: root.accent
+    }
+
+    MouseArea {
+        id: hover
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: root.activated()
+    }
+}

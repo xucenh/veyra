@@ -1,0 +1,110 @@
+import QtQuick
+import Quickshell.Networking
+import qs.services
+
+Rectangle {
+    id: root
+
+    required property var network
+    required property int barHeight
+
+    signal connectRequested
+    signal reconnectRequested
+    signal editRequested
+    signal forgetRequested
+
+    readonly property bool connected: !!network && network.connected
+    readonly property bool known: !!network && network.known
+    readonly property bool busy: !!network && network.stateChanging
+    readonly property bool secure: !!network && network.security !== WifiSecurityType.Open
+    readonly property real strength: network ? network.signalStrength : 0
+
+    implicitHeight: Math.round(barHeight * 1.05)
+    radius: 10
+    color: connected ? Colors.primary_container
+        : rowHover.containsMouse ? Colors.surface_container_high
+        : "transparent"
+
+    // Declared before `content` so it sits underneath; the action buttons in
+    // `content` stay clickable. A MouseArea declared after would cover them.
+    MouseArea {
+        id: rowHover
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: {
+            if (!root.connected && !root.busy)
+                root.connectRequested();
+        }
+    }
+
+    Row {
+        id: content
+        anchors.fill: parent
+        anchors.leftMargin: 10
+        anchors.rightMargin: 6
+        spacing: 8
+
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            text: NetStatus.strengthIcon(root.strength)
+            color: root.connected ? Colors.on_primary_container : Colors.on_surface_variant
+            font.family: "IosevkaTerm Nerd Font"
+            font.pixelSize: Math.round(root.barHeight * 0.44)
+        }
+
+        Column {
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width - x - actions.width - 8
+            spacing: 1
+
+            Text {
+                width: parent.width
+                text: root.network ? (root.network.name || "unknown") : ""
+                color: root.connected ? Colors.on_primary_container : Colors.on_surface
+                font.pixelSize: Math.round(root.barHeight * 0.4)
+                font.bold: root.connected
+                elide: Text.ElideRight
+            }
+
+            Text {
+                text: root.busy ? "connecting..."
+                    : root.connected ? "connected"
+                    : root.known ? "saved"
+                    : root.secure ? "secured" : "open"
+                color: root.busy ? Colors.tertiary
+                    : root.connected ? Colors.primary
+                    : Colors.on_surface_variant
+                font.pixelSize: Math.round(root.barHeight * 0.32)
+            }
+        }
+
+        Row {
+            id: actions
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 2
+
+            IconButton {
+                barHeight: root.barHeight
+                glyph: "\u{f0450}"
+                visible: root.connected
+                onActivated: root.reconnectRequested()
+            }
+
+            IconButton {
+                barHeight: root.barHeight
+                glyph: "\u{f03eb}"
+                visible: root.connected || root.known
+                onActivated: root.editRequested()
+            }
+
+            IconButton {
+                barHeight: root.barHeight
+                glyph: "\u{f01b4}"
+                tint: Colors.error
+                visible: root.known
+                onActivated: root.forgetRequested()
+            }
+        }
+    }
+}

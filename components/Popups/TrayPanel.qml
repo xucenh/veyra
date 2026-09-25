@@ -1,0 +1,141 @@
+import QtQuick
+import Quickshell
+import Quickshell.Services.SystemTray
+import Quickshell.Widgets
+import qs.services
+
+PopupBase {
+    id: root
+
+    readonly property int maxColumns: 4
+    readonly property int padding: 12
+    readonly property int iconSize: Math.round(barHeight * 0.62 / 1.5)
+    readonly property int cellSize: iconSize + Math.round(barHeight * 0.5)
+    readonly property int cellGap: 4
+
+    readonly property int count: SystemTray.items.values.length
+    readonly property int columns: Math.min(maxColumns, Math.max(count, 1))
+    readonly property int rows: Math.ceil(count / columns)
+
+    contentWidth: columns * cellSize + (columns - 1) * cellGap + padding * 2
+    contentHeight: Math.max(rows, 1) * cellSize + (Math.max(rows, 1) - 1) * cellGap + padding * 2
+
+    // Kept open while a tray menu is showing so focusing the menu doesn't
+    // dismiss the popup.
+    property var currentMenuAnchor: null
+    property bool menuOpen: false
+
+    function openMenu(anchor) {
+        if (currentMenuAnchor && currentMenuAnchor !== anchor)
+            currentMenuAnchor.close();
+        currentMenuAnchor = anchor;
+        menuOpen = true;
+        root.focusGrab = false;
+        anchor.open();
+    }
+
+    Grid {
+        id: grid
+        anchors.fill: parent
+        anchors.margins: root.padding
+        columns: root.columns
+        rowSpacing: root.cellGap
+        columnSpacing: root.cellGap
+
+        Repeater {
+            model: SystemTray.items
+
+            delegate: Item {
+                id: cell
+                required property var modelData
+
+                width: root.cellSize
+                height: root.cellSize
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 8
+                    color: cellHover.containsMouse ? Colors.surface_container_high : "transparent"
+                }
+
+                IconImage {
+                    anchors.centerIn: parent
+                    implicitSize: root.iconSize
+                    source: cell.modelData.icon
+                    smooth: true
+                }
+
+                // NeedsAttention badge.
+                Rectangle {
+                    visible: cell.modelData.status === Status.NeedsAttention
+                    width: Math.round(root.barHeight * 0.13)
+                    height: width
+                    radius: width / 2
+                    color: Colors.error
+                    anchors.right: parent.right
+                    anchors.rightMargin: 4
+                    anchors.top: parent.top
+                    anchors.topMargin: 4
+                }
+
+                MouseArea {
+                    id: cellHover
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+                    cursorShape: Qt.PointingHandCursor
+
+                    onClicked: mouse => {
+                        if (mouse.button === Qt.LeftButton) {
+                            if (cell.modelData.onlyMenu && cell.modelData.hasMenu)
+                                root.openMenu(menuAnchor);
+                            else
+                                cell.modelData.activate();
+                        } else if (mouse.button === Qt.MiddleButton) {
+                            cell.modelData.secondaryActivate();
+                        } else if (mouse.button === Qt.RightButton && cell.modelData.hasMenu) {
+                            root.openMenu(menuAnchor);
+                        }
+                    }
+                }
+
+                QsMenuAnchor {
+                    id: menuAnchor
+                    menu: cell.modelData.menu
+                    anchor.window: cell.QsWindow.window
+                    anchor.adjustment: PopupAdjustment.Flip
+                    anchor.onAnchoring: {
+                        const win = cell.QsWindow.window;
+                        menuAnchor.anchor.rect = win.contentItem.mapFromItem(
+                            cell, 0, cell.height, cell.width, cell.height);
+                    }
+                    onClosed: {
+                        if (root.currentMenuAnchor === menuAnchor) {
+                            root.currentMenuAnchor = null;
+                            root.menuOpen = false;
+                        }
+                        root.focusGrab = true;
+                    }
+                }
+            }
+        }
+    }
+
+    Text {
+        anchors.centerIn: parent
+        visible: root.count === 0
+        text: "no tray icons"
+        color: Colors.on_surface_variant
+        font.pixelSize: Math.round(root.barHeight * 0.34)
+    }
+
+    onVisibleChanged: {
+        if (!visible && root.currentMenuAnchor) {
+            root.currentMenuAnchor.close();
+            root.currentMenuAnchor = null;
+            root.menuOpen = false;
+        }
+        if (!visible)
+            root.focusGrab = true;
+    }
+}
