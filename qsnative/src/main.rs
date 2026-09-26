@@ -6,16 +6,27 @@ use std::thread;
 use std::time::{Duration, SystemTime};
 
 const DEFAULT_REL: &str = ".config/quickshell/matugen.colors";
+const WALLPAPER_REL: &str = ".config/quickshell/wallpaper.state";
 const POLL: Duration = Duration::from_millis(1000);
 const TARGET: &str = "colors";
 const FUNC: &str = "update";
+
+fn home() -> PathBuf {
+    PathBuf::from(env::var("HOME").unwrap_or_else(|_| "/root".into()))
+}
 
 fn colors_path() -> PathBuf {
     if let Ok(p) = env::var("QSNATIVE_COLORS") {
         return PathBuf::from(p);
     }
-    let home = env::var("HOME").unwrap_or_else(|_| "/root".into());
-    PathBuf::from(home).join(DEFAULT_REL)
+    home().join(DEFAULT_REL)
+}
+
+fn wallpaper_path() -> PathBuf {
+    if let Ok(p) = env::var("QSNATIVE_WALLPAPER") {
+        return PathBuf::from(p);
+    }
+    home().join(WALLPAPER_REL)
 }
 
 fn parse(text: &str) -> Vec<(String, String)> {
@@ -110,13 +121,40 @@ fn cmd_watch() -> Result<(), String> {
     }
 }
 
+fn wallpaper_get() -> Result<(), String> {
+    let path = wallpaper_path();
+    match fs::read_to_string(&path) {
+        Ok(s) => {
+            println!("{}", s.trim());
+            Ok(())
+        }
+        Err(_) => Ok(()),
+    }
+}
+
+fn wallpaper_set(value: &str) -> Result<(), String> {
+    let path = wallpaper_path();
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).map_err(|e| format!("mkdir {}: {e}", dir.display()))?;
+    }
+    fs::write(&path, value).map_err(|e| format!("write {}: {e}", path.display()))
+}
+
 fn main() {
     let mode = env::args().nth(1).unwrap_or_else(|| "read".into());
     let result = match mode.as_str() {
         "read" => cmd_read(),
         "send" => cmd_send(),
         "watch" => cmd_watch(),
-        other => Err(format!("unknown mode '{other}' (read|send|watch)")),
+        "wallpaper" => match env::args().nth(2).as_deref() {
+            Some("get") => wallpaper_get(),
+            Some("set") => match env::args().nth(3) {
+                Some(v) => wallpaper_set(&v),
+                None => Err("wallpaper set: missing path".into()),
+            },
+            other => Err(format!("unknown wallpaper mode {other:?} (get|set)")),
+        },
+        other => Err(format!("unknown mode '{other}' (read|send|watch|wallpaper)")),
     };
     if let Err(e) = result {
         eprintln!("qsnative: {e}");

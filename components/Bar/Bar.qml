@@ -42,6 +42,7 @@ PanelWindow {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.verticalCenter: parent.verticalCenter
         barHeight: bar.height
+        onClicked: calendarPanel.toggle()
     }
 
     NetworkTray {
@@ -80,34 +81,6 @@ PanelWindow {
         barHeight: bar.height
     }
 
-    Rectangle {
-        id: menuButton
-        anchors.right: trayIcon.left
-        anchors.rightMargin: 6
-        anchors.verticalCenter: parent.verticalCenter
-        width: menuText.implicitWidth + 12
-        height: Math.round(bar.height * 0.62)
-        radius: height / 2
-        color: menuArea.containsMouse ? Colors.surface_container_high : "transparent"
-
-        Text {
-            id: menuText
-            anchors.centerIn: parent
-            text: "\u{f035c}"
-            color: Colors.on_surface
-            font.family: "IosevkaTerm Nerd Font"
-            font.pixelSize: Math.round(bar.height * 0.45)
-        }
-
-        MouseArea {
-            id: menuArea
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: examplePopup.toggle()
-        }
-    }
-
     NetworkPanel {
         id: networkPanel
         anchorWindow: bar
@@ -129,9 +102,21 @@ PanelWindow {
         barHeight: bar.height
     }
 
-    ExamplePopup {
-        id: examplePopup
+    CalendarPanel {
+        id: calendarPanel
         anchorWindow: bar
-        anchorItem: menuButton
+        anchorItem: clock
+        barHeight: bar.height
+    }
+
+    WallpaperPanel {
+        id: wallpaperPanel
+        anchorWindow: bar
+        anchorItem: clock
+        barHeight: bar.height
+    }
+
+    function toggleWallpaperPanel() {
+        wallpaperPanel.toggle();
     }
 }

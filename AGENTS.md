@@ -41,10 +41,12 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   ├── src/main.rs
 │   └── target/release/qsnative
 ├── services/
-│   ├── qmldir             `singleton Colors` + `singleton NetStatus` + `singleton BluetoothStatus`
+│   ├── qmldir             singletons: Colors, NetStatus, BluetoothStatus, Wallpapers, Panels
 │   ├── Colors.qml         Singleton: color props + IpcHandler target "colors"
 │   ├── NetworkStatus.qml  Singleton `NetStatus`: wifi/wired derived status
-│   └── BluetoothStatus.qml Singleton `BluetoothStatus`: adapter/device derived
+│   ├── BluetoothStatus.qml Singleton `BluetoothStatus`: adapter/device derived
+│   ├── Wallpapers.qml     Singleton: wallpaper list + thumb scan + apply (matugen)
+│   └── Panels.qml         Singleton: overlay panel state, IpcHandler target "panel"
 ├── components/
 │   ├── Bar/
 │   │   ├── Bar.qml        top bar (PanelWindow, per-screen)
@@ -54,6 +56,11 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   │   ├── NetworkTray.qml network status icon
 │   │   ├── BluetoothTray.qml bluetooth status icon
 │   │   └── TrayIcon.qml   system tray toggle button
+│   ├── Calendar/
+│   │   └── DayCell.qml    one calendar day cell
+│   ├── Wallpaper/
+│   │   ├── WallpaperBackground.qml per-screen bg layer (WlrLayer.Background)
+│   │   └── WallpaperTile.qml  rounded 16:9 picker tile
 │   ├── Networking/
 │   │   ├── NetworkRow.qml     one network row (signal/name/actions)
 │   │   ├── NetworkEditor.qml  edit/add connection form
@@ -67,10 +74,11 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   │   └── BluetoothRow.qml   one device row (icon/name/battery/actions)
 │   └── Popups/
 │       ├── PopupBase.qml  shared PopupWindow base (anchor/slide/close)
-│       ├── ExamplePopup.qml demo panel
 │       ├── NetworkPanel.qml wifi panel (scan/list/edit)
 │       ├── BluetoothPanel.qml bt panel (discover/list/connect/forget)
-│       └── TrayPanel.qml  system tray grid (4 cols) + item menus
+│       ├── TrayPanel.qml  system tray grid (4 cols) + item menus
+│       ├── CalendarPanel.qml month grid popup (under clock)
+│       └── WallpaperPanel.qml wallpaper carousel popup (under clock)
 ```
 
 ## QML wiring notes
@@ -136,6 +144,52 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   collapse animation finishes (single resize via `shrinkTimer`).
 - Child item stacking: a full-size `MouseArea` (row click/hover) MUST be declared
   BEFORE the clickable children, else it covers their MouseAreas and eats clicks.
+
+## Calendar
+- Pure QML, no backend (Rust only if events/holidays/remote ever needed).
+- `Clock` (bar) is clickable (`signal clicked`, hover tint `primary`) ->
+  `calendarPanel.toggle()`; panel anchors under the centered clock.
+- `CalendarPanel.qml` (PopupBase): state `viewDate` (1st of shown month) +
+  `selectedDate`; `gridDays` JS array = leading blank days + month days + trailing
+  pad to full weeks (Mon-first offset `(new Date(y,m,1).getDay()+6)%7`).
+- Header: prev `f0141` / `f0142` next `IconButton`, title
+  `Qt.formatDate(viewDate,"MMMM yyyy")`, title click -> `goToday()` (also resets
+  selection to today). Weekday labels `Qt.locale().dayName(i+1, Locale.ShortFormat)`.
+- Own `SystemClock { precision: Minutes }` so the "today" ring survives midnight.
+- `DayCell.qml`: dimmed when `!inMonth`, `primary_container` fill for today,
+  `primary` fill + `on_primary` text when selected; click selects; clicking an
+  out-of-month cell also jumps `viewDate` to that month.
+- Locale note: Qt `dayName(1..7)` is Mon-first (unlike JS `getDay()` Sun-first).
+
+## Wallpaper
+- NO external wallpaper daemon (no awww/hyprpaper/swww). quickshell draws it:
+  `WallpaperBackground.qml` = per-screen `PanelWindow`, `WlrLayershell.layer:
+  WlrLayer.Background`, `exclusionMode: ExclusionMode.Ignore`, `aboveWindows:
+  false`, full anchors → sits behind windows/Hyprland "wallpaper". Image =
+  `Wallpapers.current` (orig file, `PreserveAspectCrop`, sourceSize ~1.2x screen).
+- `services/Wallpapers.qml` singleton: dir `~/Pictures/Wallpaper`, scan via
+  `Process` sh loop → 480x270 webp thumbs in `~/.cache/quickshell-wallpapers`
+  (key = sha1(path|mtime), `magick "$f" -strip -thumbnail "480x270^" ...`).
+  NOTE: `-strip` must come AFTER the input file, else magick errors "no images".
+  Output lines `thumb|orig`; `apply(orig)` sets `current` + `matugen image <orig>`
+  (recolors whole shell via matugen.colors -> qsnative watch -> Colors) +
+  `qsnative wallpaper set` for persistence; startup `qsnative wallpaper get`
+  restores. Scan runs on panel open.
+- `components/Popups/WallpaperPanel.qml` (PopupBase, anchored under clock):
+  carousel with `signedDelta` wrap (last<->first), `x = center + delta*step`,
+  center tile `scale 1.2` + `primary` border, `Behavior on x/scale OutCubic`,
+  `visible: |delta| <= 2` (half/full/selected/full/half visible in clipped viewport).
+  Keys on zero-height `keys` Item (forceActiveFocus on open): `h`/`l` move
+  (wrapped), `Return` apply+close, `/` focus search `TextInput` (jumpToMatch on
+  text change), `Esc` (PopupBase shell) closes. Click: side = select, center = apply.
+- IPC: `qs ipc call panel toggle wallpapers` -> `services/Panels.qml` singleton
+  (IpcHandler target `panel`, `function toggle(name: string): void`) flips
+  `Panels.wallpapers`; `shell.qml` Connections -> focused bar (screen name match
+  vs `Hyprland.focusedMonitor`) -> `Bar.toggleWallpaperPanel()`. Bar-side state
+  needed because PopupBase instances live per-bar.
+- Deleted fullscreen `OverlayBase` attempt: PopupBase is the required base per
+  user (slide down from bar). Fullscreen overlays would need `WlrLayer.Overlay`
+  + `mask: Region` for click-through; reintroduce only if modal needed.
 
 ## Networking
 - Source: `Quickshell.Networking` (`Networking` singleton + `NetworkDevice`
@@ -211,9 +265,11 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 
 ## qsnative CLI
 ```
-qsnative read    # parse matugen.colors, print JSON to stdout (startup sync)
-qsnative watch   # poll mtime; on change -> qs ipc call colors update <json>
-qsnative send    # read + push once via qs ipc (manual/debug)
+qsnative read             # parse matugen.colors, print JSON to stdout (startup sync)
+qsnative watch            # poll mtime; on change -> qs ipc call colors update <json>
+qsnative send             # read + push once via qs ipc (manual/debug)
+qsnative wallpaper get    # print saved wallpaper path ("" if none)
+qsnative wallpaper set P  # save P to ~/.config/quickshell/wallpaper.state
 ```
 
 ## Important

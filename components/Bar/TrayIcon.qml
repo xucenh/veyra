@@ -11,9 +11,11 @@ Item {
     signal clicked
 
     readonly property int count: SystemTray.items.values.length
+    readonly property bool visibleIcon: count > 0
 
-    implicitWidth: Math.round(barHeight * 0.72) + 12
+    implicitWidth: visibleIcon ? Math.round(barHeight * 0.72) + 12 : 0
     implicitHeight: barHeight
+    visible: visibleIcon
 
     Rectangle {
         anchors.fill: parent
@@ -33,18 +35,6 @@ Item {
         Behavior on rotation {
             NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
         }
-    }
-
-    Rectangle {
-        visible: root.count > 0
-        width: Math.round(root.barHeight * 0.13)
-        height: width
-        radius: width / 2
-        color: Colors.primary
-        anchors.right: parent.right
-        anchors.rightMargin: Math.round(root.barHeight * 0.15)
-        anchors.top: parent.top
-        anchors.topMargin: Math.round(root.barHeight * 0.13)
     }
 
     MouseArea {

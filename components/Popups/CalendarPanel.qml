@@ -1,0 +1,173 @@
+import QtQuick
+import QtQuick.Layouts
+import Quickshell
+import qs.services
+import qs.components.Networking
+import qs.components.Calendar
+
+PopupBase {
+    id: root
+
+    readonly property int padding: 16
+    readonly property int gap: 8
+    readonly property int cellSize: Math.round(barHeight * 1.05)
+    readonly property int cellGap: 2
+
+    property date viewDate: {
+        const n = clock.date;
+        return new Date(n.getFullYear(), n.getMonth(), 1);
+    }
+    property date selectedDate: new Date()
+
+    SystemClock {
+        id: clock
+        precision: SystemClock.Minutes
+    }
+
+    readonly property var gridDays: {
+        const ref = root.viewDate;
+        const y = ref.getFullYear();
+        const m = ref.getMonth();
+        const lead = (new Date(y, m, 1).getDay() + 6) % 7;
+        const daysInMonth = new Date(y, m + 1, 0).getDate();
+        const total = Math.ceil((lead + daysInMonth) / 7) * 7;
+        const cells = [];
+        for (let i = 0; i < total; i++) {
+            const d = new Date(y, m, i - lead + 1);
+            cells.push({
+                day: d.getDate(),
+                inMonth: d.getMonth() === m,
+                date: d
+            });
+        }
+        return cells;
+    }
+
+    readonly property var weekdayNames: {
+        const names = [];
+        for (let i = 0; i < 7; i++)
+            names.push(Qt.locale().dayName(i + 1, Locale.ShortFormat));
+        return names;
+    }
+
+    contentWidth: 7 * cellSize + 6 * cellGap + padding * 2
+    contentHeight: layout.implicitHeight + padding * 2
+
+    function prevMonth() {
+        viewDate = new Date(viewDate.getFullYear(), viewDate.getMonth() - 1, 1);
+    }
+
+    function nextMonth() {
+        viewDate = new Date(viewDate.getFullYear(), viewDate.getMonth() + 1, 1);
+    }
+
+    function goToday() {
+        const n = clock.date;
+        viewDate = new Date(n.getFullYear(), n.getMonth(), 1);
+        selectedDate = new Date(n.getFullYear(), n.getMonth(), n.getDate());
+    }
+
+    function sameDay(a, b) {
+        return a.getFullYear() === b.getFullYear()
+            && a.getMonth() === b.getMonth()
+            && a.getDate() === b.getDate();
+    }
+
+    Column {
+        id: layout
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.margins: root.padding
+        spacing: root.gap
+        height: Math.max(implicitHeight, 0)
+
+        RowLayout {
+            width: layout.width
+            spacing: 4
+
+            IconButton {
+                Layout.alignment: Qt.AlignVCenter
+                barHeight: root.barHeight
+                glyph: "\u{f0141}"
+                onActivated: root.prevMonth()
+            }
+
+            Text {
+                id: title
+                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignVCenter
+                horizontalAlignment: Text.AlignHCenter
+                text: Qt.formatDate(root.viewDate, "MMMM yyyy")
+                color: Colors.on_surface
+                font.pixelSize: Math.round(root.barHeight * 0.46)
+                font.bold: true
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.goToday()
+                }
+            }
+
+            IconButton {
+                Layout.alignment: Qt.AlignVCenter
+                barHeight: root.barHeight
+                glyph: "\u{f0142}"
+                onActivated: root.nextMonth()
+            }
+        }
+
+        Row {
+            width: layout.width
+            spacing: root.cellGap
+
+            Repeater {
+                model: root.weekdayNames
+
+                delegate: Item {
+                    required property string modelData
+                    width: root.cellSize
+                    height: Math.round(root.barHeight * 0.42)
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: modelData
+                        color: Colors.on_surface_variant
+                        font.pixelSize: Math.round(root.barHeight * 0.32)
+                        font.bold: true
+                    }
+                }
+            }
+        }
+
+        Grid {
+            width: layout.width
+            columns: 7
+            rowSpacing: root.cellGap
+            columnSpacing: root.cellGap
+
+            Repeater {
+                model: root.gridDays
+
+                delegate: DayCell {
+                    required property var modelData
+                    width: root.cellSize
+                    height: root.cellSize
+                    barHeight: root.barHeight
+                    dayLabel: String(modelData.day)
+                    inMonth: modelData.inMonth
+                    isToday: root.sameDay(modelData.date, clock.date)
+                    isSelected: root.sameDay(modelData.date, root.selectedDate)
+
+                    onClicked: {
+                        root.selectedDate = modelData.date;
+                        if (!modelData.inMonth)
+                            root.viewDate = new Date(modelData.date.getFullYear(),
+                                                     modelData.date.getMonth(), 1);
+                    }
+                }
+            }
+        }
+    }
+}
