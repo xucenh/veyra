@@ -4,3 +4,6 @@ singleton NetStatus 1.0 NetworkStatus.qml
 singleton BluetoothStatus 1.0 BluetoothStatus.qml
 singleton Wallpapers 1.0 Wallpapers.qml
 singleton Panels 1.0 Panels.qml
+singleton Notifications 1.0 Notifications.qml
+singleton Launcher 1.0 Launcher.qml
+singleton Screenshot 1.0 Screenshot.qml

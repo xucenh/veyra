@@ -17,7 +17,7 @@ PanelWindow {
     }
 
     implicitHeight: 36
-    color: Colors.surface_container
+    color: Colors.background
     exclusiveZone: implicitHeight
 
     readonly property var hyprMonitor: screen ? Hyprland.monitorFor(screen) : null
@@ -25,7 +25,7 @@ PanelWindow {
     Rectangle {
         id: background
         anchors.fill: parent
-        color: Colors.surface_container
+        color: Colors.surface
     }
 
     Workspaces {
@@ -43,6 +43,16 @@ PanelWindow {
         anchors.verticalCenter: parent.verticalCenter
         barHeight: bar.height
         onClicked: calendarPanel.toggle()
+    }
+
+    NotificationIcon {
+        id: notificationIcon
+        anchors.left: clock.right
+        anchors.leftMargin: 6
+        anchors.verticalCenter: parent.verticalCenter
+        barHeight: bar.height
+        open: notificationPanel.isOpen
+        onClicked: notificationPanel.toggle()
     }
 
     NetworkTray {
@@ -109,6 +119,13 @@ PanelWindow {
         barHeight: bar.height
     }
 
+    LauncherPanel {
+        id: launcherPanel
+        anchorWindow: bar
+        anchorItem: clock
+        barHeight: bar.height
+    }
+
     WallpaperPanel {
         id: wallpaperPanel
         anchorWindow: bar
@@ -116,7 +133,18 @@ PanelWindow {
         barHeight: bar.height
     }
 
+    NotificationPanel {
+        id: notificationPanel
+        anchorWindow: bar
+        anchorItem: notificationIcon
+        barHeight: bar.height
+    }
+
     function toggleWallpaperPanel() {
         wallpaperPanel.toggle();
+    }
+
+    function toggleLauncherPanel() {
+        launcherPanel.toggle();
     }
 }

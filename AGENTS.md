@@ -41,12 +41,15 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   ├── src/main.rs
 │   └── target/release/qsnative
 ├── services/
-│   ├── qmldir             singletons: Colors, NetStatus, BluetoothStatus, Wallpapers, Panels
+│   ├── qmldir             singletons: Colors, NetStatus, BluetoothStatus, Wallpapers, Panels, Notifications, Launcher, Screenshot
 │   ├── Colors.qml         Singleton: color props + IpcHandler target "colors"
 │   ├── NetworkStatus.qml  Singleton `NetStatus`: wifi/wired derived status
 │   ├── BluetoothStatus.qml Singleton `BluetoothStatus`: adapter/device derived
 │   ├── Wallpapers.qml     Singleton: wallpaper list + thumb scan + apply (matugen)
-│   └── Panels.qml         Singleton: overlay panel state, IpcHandler target "panel"
+│   ├── Panels.qml         Singleton: overlay panel state, IpcHandler target "panel"
+│   ├── Notifications.qml  Singleton: NotificationServer + queue + sqlite3
+│   ├── Launcher.qml       Singleton: app index (DesktopEntries) + fzf ranking
+│   └── Screenshot.qml     Singleton: grim capture + save + clipboard, IpcHandler target "screenshot"
 ├── components/
 │   ├── Bar/
 │   │   ├── Bar.qml        top bar (PanelWindow, per-screen)
@@ -55,12 +58,22 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   │   ├── Battery.qml    right side: AC/charge icon + %
 │   │   ├── NetworkTray.qml network status icon
 │   │   ├── BluetoothTray.qml bluetooth status icon
-│   │   └── TrayIcon.qml   system tray toggle button
+│   │   ├── TrayIcon.qml   system tray toggle button
+│   │   └── NotificationIcon.qml bell + unread badge (right of clock)
 │   ├── Calendar/
 │   │   └── DayCell.qml    one calendar day cell
+│   ├── Launcher/
+│   │   └── LauncherRow.qml  one app row (icon + name)
+│   ├── Screenshot/
+│   │   └── RegionSelect.qml  fullscreen drag-to-select overlay (per screen)
 │   ├── Wallpaper/
 │   │   ├── WallpaperBackground.qml per-screen bg layer (WlrLayer.Background)
 │   │   └── WallpaperTile.qml  rounded 16:9 picker tile
+│   ├── Notifications/
+│   │   ├── NotificationEntry.qml  one record: cached fields, 5s timer
+│   │   ├── NotificationToast.qml  toast card (top-center)
+│   │   ├── NotificationRow.qml    panel row (actions, remove)
+│   │   └── ToastHost.qml          PanelWindow overlay, primary screen
 │   ├── Networking/
 │   │   ├── NetworkRow.qml     one network row (signal/name/actions)
 │   │   ├── NetworkEditor.qml  edit/add connection form
@@ -78,7 +91,9 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │       ├── BluetoothPanel.qml bt panel (discover/list/connect/forget)
 │       ├── TrayPanel.qml  system tray grid (4 cols) + item menus
 │       ├── CalendarPanel.qml month grid popup (under clock)
-│       └── WallpaperPanel.qml wallpaper carousel popup (under clock)
+│       ├── WallpaperPanel.qml wallpaper carousel popup (under clock)
+│       ├── NotificationPanel.qml notification shade (under bell)
+│       └── LauncherPanel.qml  app launcher popup (under clock)
 ```
 
 ## QML wiring notes
@@ -130,9 +145,31 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 - Position: `anchor.window` = bar, `anchorItem` = item to sit under. For a top bar
   we anchor to the item's top edge, `gravity: Edges.Bottom`, and the popup slides
   down from the bar. (Exact edge/gravity per side TBD; qs-hypr used a bottom bar.)
-- Open/close: `open()` / `close()` / `toggle()`; `isOpen` animates `shellHeight`
-  and a `Translate` `slideOffset`. Window is fixed-size; only the shell grows.
+- **Bar gap**: `PopupBase.barGap` (default 10) is the ONLY distance between the
+  bar and any popup — do NOT redeclare it in derived popups. Derived panels use
+  their own `gap` property for *internal* content spacing (spacing of their
+  Column), which is unrelated and must stay separate.
+- Vertical anchor is measured from the **bar's bottom edge** (`win.height`), not
+  the anchor item's bottom. Bar items have different heights (clock vs trays),
+  so using `anchorItem.y + height` gave each popup a different gap. Horizontal
+  still centers on the anchor item.
+- Open/close: `open()` / `close()` / `toggle()`. The shell geometry is
+  **constant** (`shell.height: contentHeight`); open/close animates only a
+  `Translate` `slideOffset` (0 ↔ `-popInOffset`) and `shellOpacity` (1 ↔ 0),
+  both 300ms OutCubic. Do NOT animate shell height while clipping: the animated
+  clip region + rounded AA edge leaves a stale 1px column on the right until the
+  window hides (quickshell issue #589). So the shell also does NOT set `clip`.
+- **Transparent frame**: the window is `elevationMargin` (8px) larger than the
+  panel on every side; the shell is anchored with `margins: elevationMargin`.
+  The rounded panel must NOT touch the surface boundary or its AA edge lands on
+  the last pixel column and leaves a stale 1px vertical line. `updateAnchorRect`
+  subtracts `elevationMargin` from `anchor.rect.y` so the panel's (not the
+  surface's) top edge sits `gap` below the anchor item. `mask: Region { item:
+  shell }` keeps the transparent margin click-through. (Same pattern as
+  caelestia/end-4 `elevationMargin`.)
 - Dismiss: `HyprlandFocusGrab` when `isOpen && focusGrab`; Esc closes.
+- No border on any panel: `contentBorderWidth: 0` (default). The shell Rectangle
+  still keeps `contentBorderColor` but draws nothing while the width is 0.
 - Wire: bar invokes `popup.toggle()` from a MouseArea; popup sets `anchorWindow`
   and `anchorItem`.
 - Dynamic height: derived popup sets `contentHeight` from `layout.implicitHeight`
@@ -249,6 +286,241 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   fixed 4-wide box. `NeedsAttention` draws a badge.
 - `TrayIcon` (bar toggle): down-arrow glyph `f0140`, rotates 180° when
   `open` (bound to `popup.isOpen`).
+
+## Notifications
+- Source: `Quickshell.Services.Notifications` (`NotificationServer` singleton).
+  No other daemon owns `org.freedesktop.Notifications` on this system.
+- `services/Notifications.qml` singleton owns: the server, the entry list
+  (`entries`, newest first, cap 100), the toast queue (`queue`, cap 3 visible),
+  and all SQLite access.
+- Server caps on: actions/actionIcons/body/bodyMarkup/bodyHyperlinks/
+  bodyImages/image. `keepOnReload: false` — the DB is our history, so reloads
+  must not re-emit old notifications (would duplicate rows).
+- `onNotification(n)`: drop empty ones (`tracked = false`); UPSERT by
+  `(app, n.id)`; else `entryComponent.createObject` + prepend + `enqueue`.
+- `NotificationEntry` (`components/Notifications/`): QtObject caching every
+  rendered field off the live `Notification` (its props churn) + owns the toast
+  timer. Toast lifecycle `toastState: "waiting" | "visible" | "hiding" | "gone"`.
+  NOTE: `transient` is a **QML reserved keyword** — read the notification's with
+  `notification["transient"]` if ever needed.
+- Toast timer: strict **5000ms** for Low/Normal. `beginCountdown()` sets
+  `remaining = timeout`, `startedAt = Date.now()`. `pauseCountdown()` (hover)
+  subtracts the elapsed ms; `resumeCountdown()` (unhover) restarts from the
+  remainder. Tick is a 50ms `repeat: true` Timer so `progress` can drive the
+  countdown bar smoothly. Critical/resident → `counting = false`, never expires.
+- Queue: `enqueue` **prepends** to `queue` (newest first); `fill()` frees/assigns
+  slots in a bounded loop (guard 8): if a `"waiting"` entry exists and
+  `maxToasts` are already `"visible"`, it **hides the OLDEST visible toast
+  immediately** (`hideToast`) so the newcomer never waits for an expiry, then
+  promotes the waiting one. `toastExpired` / `dismissToast` → `hideToast`.
+- Toast lifecycle: `"waiting" | "visible" | "hiding" | "gone"`. `"hiding"` is
+  the animated out state; the entry's 320ms `hideTimer` then calls
+  `Notifications.finishHide(e)` → `toastState = "gone"` + `dequeue` (+ `fill`).
+  `dismissToast(e)` = hide toast ONLY. Record stays in panel + DB.
+  **Does not call `notification.dismiss()`.**
+- `remove(e)` = drop from `entries`, `dequeue`, `notification.dismiss()`,
+  `dbDelete(app, nid)` (values read BEFORE anything is torn down), then
+  `Qt.callLater(() => e.destroy())`. Used by panel row X and by `invokeAction`
+  (unless `resident`).
+- `clearAll()` = empty `entries`/`queue` first, mark every entry `removing`,
+  `DELETE FROM notifications`, defer `destroy()`, then `dismiss()` the live
+  notifications.
+- **Ownership rules (crash fixes)** — a segfault (`report.txt` frame:
+  `Qt::endPropertyUpdateGroup` reached from a DBus property read) came from
+  freeing objects while bindings/delegates still referenced them:
+  - `entry.destroy()` is **never** called synchronously from an event handler —
+    always `Qt.callLater`, so no delegate destroys itself mid-MouseArea.
+  - `entry.removing` guards `remove()`/`forget()`/`finishHide()`/`receive()` so
+    a record being torn down cannot be revived or double-destroyed.
+  - `NotificationEntry.onClosed` sets `root.notification = null` immediately —
+    the server frees the `Notification` as soon as that signal returns, so
+    `open()` / `invokeAction()` must not touch it afterwards (`const n = notification`).
+  - Model arrays are emptied before any `destroy()`, so no delegate can observe
+    a freed entry.
+- `open(e)`: prefer an action whose `identifier === "default"` (apps use it to
+  raise their window) → `invoke()`; else `focusApp()`: match
+  `Hyprland.toplevels[].lastIpcObject.class/initialClass` against
+  `DesktopEntry.startupClass` / `name` / `desktopEntry` / `appName` (lowercased)
+  → `Hyprland.dispatch('hl.dsp.focus({ window = "address:0x…" })')`; else
+  `Quickshell.execDetached(entry.command)`.
+- SQLite: **sqlite3 CLI via `Process`** (argv array, no `sh -c`, no escaping
+  bugs beyond `'` → `''`). DB: `~/.config/quickshell/notifications.db`.
+  `UNIQUE(app, nid)` + `INSERT … ON CONFLICT(app,nid) DO UPDATE`. `actions`
+  column = JSON text, parsed with `JSON.parse` on load.
+  Read side uses `sqlite3 -json db "SELECT …"` → `JSON.parse`.
+  Schema: `ensureSchema()` on `Component.onCompleted`; `load()` runs after
+  schema (`schemaProc.onExited`).
+- DB writes are **serialized** through `writeQueue` + `pumpWrite()`: assigning
+  `running = true` on an already-running `Process` silently drops the command,
+  so one write runs at a time and `writeProc.onExited` pumps the next.
+- `revision` counter exists because mutating `e.seen` inside the `entries`
+  array does not notify bindings; `unread` reads `revision` to re-evaluate.
+- Restored rows are **merged** into `entries`, not replacing them (a live
+  notification may arrive between schema creation and load completing).
+- Rows restored from DB: `restored: true`, `seen: true`, `toastState = "gone"`
+  (req: history must NOT toast on boot), `time` from the `ts` column.
+- Panel open: `markSeen()` (clears unread badge) + `suppressToasts()` (sets
+  every queued/visible entry to `"gone"` and empties the queue — they never come
+  back). New arrivals after the panel closes toast normally.
+- Toasts: `ToastHost.qml` = `PanelWindow`, `WlrLayershell.layer: Overlay`,
+  `focusable: false`, `WlrKeyboardFocus: None` (toasts must NEVER steal typing
+  focus), top-anchored strip, content `anchors.horizontalCenter` = **top-center**.
+  `screen` = the `eDP-1` entry of `Quickshell.screens` (primary only).
+  Explicitly NOT `PopupBase`: toasts are not modals — PopupBase's
+  `HyprlandFocusGrab` would grab focus away from your app.
+- ToastHost MUST NOT block the bar or the desktop behind it:
+  `margins.top: barHeight + 12` pushes the layer surface **below** the bar
+  (otherwise it overlays the bar strip and eats every bar click), and
+  `mask: Region {x/y/width/height of the column}` limits the surface's input
+  region to the toast column so side padding is click-through. Use explicit
+  geometry (not `Region { item: … }`) so the region tracks the dynamic column.
+  Window height is derived from the summed `cardHeight`s (see below), so the
+  last toast is never clipped.
+- Toast order: `queue` is **newest-first** and doubles as display order, so a new
+  toast appears on top and pushes the older ones down. `enqueue` prepends;
+  `fill()` frees/assigns slots (see above).
+- Toast size: cards are **content-sized**. `Notifications.toastGap: 10` and
+  `maxToasts: 3` live in the service; `toastHeight` does NOT — each entry owns a
+  `cardHeight` written by a `Binding` in `NotificationToast`
+  (`content.implicitHeight + 22`, floor 56). The host reads `cardHeight` for
+  both slot heights and window height, so layout and window can never disagree.
+- Host layout is **absolute** (a plain `Item`, not a `Column`):
+  `slotY(i)` = prefix sum of `cardHeight`s above + gaps; `implicitHeight` =
+  same sum. Because positions depend only on the items above, removing a toast
+  never moves the ones above it.
+- Delegates come from `ScriptModel { values: shownToast.map(e => ({uid, entry})),
+  objectProp: "uid" }` — a plain `Repeater` over the array would destroy and
+  recreate every delegate on each change and the slide animations would never
+  run. `entry.uid` is assigned by `Notifications.nextUid()`.
+- Motion: slot `y`/`height` animate `Behavior OutCubic 300ms`; the card slides
+  `y: state === "hiding" ? -height : 0` (250ms) and fades out; a `entered` flag
+  gives new cards a 250ms fade-in. `mask` height = `contentHeight`.
+- Toast card: Low/Normal identical, **no border** + countdown bar pinned to the
+  card bottom; Critical = `border.width: 2` + `Colors.error`, no countdown, no
+  auto-expire. Close button top-right → `dismissToast`. Body click → `open()`.
+- Countdown bar is **inset and centered** (`anchors.horizontalCenter`,
+  `bottomMargin: 8`, `width = (cardWidth - 22) * progress`), so it shrinks
+  symmetrically toward the middle. A full-width left-anchored bar looks like it
+  leaks past the rounded corner. Track `Rectangle`s are deliberately avoided
+  here (an inner item in a `ClippingRectangle` trips a render crash).
+- Panel: `NotificationPanel.qml` (`PopupBase`, anchored to the bell): header +
+  count + **clear** button, `ListView` of `NotificationRow` (cap
+  `barHeight * 9`, scrolls).
+- Bar: `NotificationIcon.qml` bell glyph `f0f3` + `error` badge for
+  `Notifications.unread`, anchored `left: clock.right` (center of bar).
+- `shell.qml` holds a hard ref (`readonly property var notificationService: Notifications`)
+  so the singleton instantiates at startup and claims the DBus name before any
+  app sends a notification. `ToastHost {}` instantiated there too.
+
+## Launcher
+- Source of apps: Quickshell's own `DesktopEntries.applications` (ObjectModel) —
+  it already gathers every `Type=Application` desktop file from all XDG data
+  dirs, skips `Hidden`/`NoDisplay`, and updates itself via file watchers, so a
+  newly installed app appears with no rescan. No qsnative involvement.
+- `services/Launcher.qml` singleton: builds `entryById`, `appsSorted` (A→Z) and
+  a `tsv` (`id<TAB>name`) from that model, then ranks queries with the **real
+  fzf binary** via `fzf --filter=QUERY --delimiter=$3 --nth=2.. --tiebreak=index`.
+  `--nth=2..` searches the name column only.
+- The candidate list is piped with `printf %s "$1"`, i.e. passed as a positional
+  **shell argument** — never interpolated into the script — so app names/Exec
+  lines cannot inject shell. (`sh -c 'script' sh "$tsv" "$query" "$delim"`.)
+- Empty query short-circuits: no fork at all, `results = appsSorted` (fzf does
+  not preserve input order for an empty query).
+- Filtering is serialized: one `Process`; if a query arrives while it runs a
+  `dirty` flag re-runs the newest query on `onExited` (assigning `running = true`
+  while already running silently drops the command).
+- **`onAppsChanged` fires once per entry** while the index fills, so rebuilds are
+  coalesced through a 250ms `rebuildTimer` — otherwise startup re-sorted and
+  forked fzf hundreds of times.
+- `LauncherPanel.qml` (`PopupBase`, anchored to the clock, `contentColor:
+  Colors.surface`): search field + vertical `ListView` of `LauncherRow`
+  (cap `barHeight * 9`). Palette: selected row `primary` bg + `on_primary` text,
+  idle `on_surface`, panel `surface`.
+- Two modes, `mode: "search" | "select"` (search is the default on open):
+  - `search`: `TextInput` focused, typing filters, ↑/↓ move, Enter launches,
+    Esc → select mode, Ctrl+Shift+C pastes `Quickshell.clipboardText` into the box.
+  - `select`: `j`/`k` move, Enter launches, `/` or `i` back to search,
+    Esc or Ctrl+C closes.
+  - `h`/`l` are intentionally NOT bound.
+- **Focus on open**: `forceActiveFocus()` must run inside `Qt.callLater` in
+  `onIsOpenChanged`. Calling it synchronously at open time happens before the
+  popup's layer surface is mapped / before the compositor grants keyboard focus,
+  so focus lands on nothing and every keystroke goes to the previous window.
+- **Terminal apps**: `DesktopEntry.execute()` (and `command`) deliberately
+  **ignores `runInTerminal`** — the docs say the command "does not invoke a
+  terminal even if runInTerminal is true". So `Terminal=true` entries (btop,
+  yazi, …) launched raw die instantly with no tty. `Launcher.launch` checks
+  `entry.runInTerminal` and wraps: `[terminal, "-e"].concat(entry.command)`.
+  `terminal` is resolved once at startup by `terminalProc` (`$TERMINAL` env,
+  else first of kitty/foot/alacritty/wezterm/ghostty/xterm found via
+  `command -v`); falls back to `xterm`.
+- **Single-instance apps** (Telegram, Throne, GNOME Snapshot, dankcalendar, …):
+  re-launching does nothing when a window is already open, so after spawning we
+  must raise the existing window. This must be done **globally with no desktop
+  metadata**: Throne declares neither `SingleMainWindow` nor `StartupWMClass`,
+  and Quickshell's `DesktopEntry` does not expose those keys anyway.
+  Mechanism: snapshot the app's live window addresses (`matchingAddresses`,
+  matching `lastIpcObject.class`/`initialClass` against lowered
+  `startupClass`/`name`/`id`), spawn, then a 250ms poll (`launchWatchTimer` →
+  `pollLaunch`) with a `launchWatchMs` (1500ms) budget. A new address → app
+  supports multiple instances, stop. No new address after the budget and one
+  existed before → focus `before[0]`. Focus via
+  `Hyprland.dispatch('hl.dsp.focus({ window = "address:0x…" })')` (verified this
+  form moves focus; `hyprctl dispatch focuswindow` under this Hyprland/lua config
+  does not).
+  **Focusing immediately cannot work**: the popup still owns its
+  `HyprlandFocusGrab` and the grab's restore-to-previous overrides the dispatch,
+  so the decision always happens after the poll, once the panel is gone.
+- Key handling is ONE shared function `handleKey(event)` attached to both the
+  zero-height `keys` item (select mode) and the `TextInput` (search mode): an
+  unhandled key in a focused TextInput propagates to its *parents*, not to
+  sibling items, so a single `Keys.onPressed` on the panel would never fire.
+- `LauncherRow`: hover selects (`onEntered`), click launches, `Quickshell.iconPath`
+  for the icon; list follows the selection via `onCurrentIndexChanged`.
+- Open with `qs ipc call panel toggle launcher` (`Panels.launcher` → focused bar
+  → `Bar.toggleLauncherPanel()`), same routing as the wallpaper picker.
+
+## Screenshot
+- Backend = `grim` (pixels) + Quickshell QML area UI. NO slurp. `wl-copy` for the
+  clipboard, `sh -c` to mkdir + grim + wl-copy in one shot.
+- `services/Screenshot.qml` singleton, `IpcHandler { target: "screenshot" }`:
+  - `full(): void`  -> grim all outputs composited into one PNG (grim does this).
+  - `monitor(): void` -> `grim -o <Hyprland.focusedMonitor.name>`.
+  - `area(): void` -> sets `regionActive = true` (arms the overlays).
+  - `confirmArea(x, y, w, h): int` (NOT exposed over IPC) -> stores
+    `pendingGeometry`, clears `regionActive`, 120ms `confirmTimer` then captures.
+    The delay lets the overlay surfaces unmap first, otherwise grim captures the
+    dimmed selection UI itself.
+- Save path: `~/Pictures/Screenshots/Screenshot_<yyyy-MM-dd_HH-mm-ss>.png`
+  (`Quickshell.env("HOME")`), then `wl-copy -t image/png < file`. Note `~` and
+  `$HOME` are NOT expanded in a positional argv, so the absolute dir is built in QML.
+- `capture()` runs `sh -c 'd="$1"; n="$2"; shift 2; mkdir -p "$d"; grim "$@"
+  "$d/$n" && wl-copy -t image/png < "$d/$n" >/dev/null 2>&1' sh <dir> <name>
+  <grim-args...>`: dir/name/flags are positional ARGUMENTS, never interpolated,
+  so nothing drawn by the user can inject shell. `grim` is hardcoded inside the
+  script, the rest of argv is its args (this is why dir/name come first, `shift 2`,
+  then `"$@"` = grim flags+geometry). NOT `command: [grim, ...]` — the sh wrapper
+  is needed for mkdir + wl-copy.
+- `grim -g` wants `"x,y WxH"` and `pendingGeometry` is stored in exactly that form
+  (no stripping). grim positions multi-mon at the output origin; single-monitor
+  correct.
+- **`wl-copy` forks a background daemon** (unless `-f`): it inherits the sh
+  process's stdout/stderr, so without `>/dev/null 2>&1` the `Process` never sees
+  EOF and the NEXT capture is silently dropped (assigning `running = true` on a
+  running Process is a no-op). The redirect is required, not cosmetic.
+- `components/Screenshot/RegionSelect.qml`: per-screen fullscreen `PanelWindow`,
+  `WlrLayer.Overlay`, `WlrKeyboardFocus.Exclusive`, `ExclusionMode.Ignore`,
+  `focusable: true`. Four dim `Rectangle`s (top/bottom/left/right) leave the
+  selection lit; border `Colors.primary`; live `WxH` label. Drag = draw,
+  release = `confirmArea(screen.x+selX, screen.y+selY, w, h)` (local→global),
+  Esc / right-click = `cancelArea()`. Focus via `Qt.callLater(bg.forceActiveFocus)`
+  in `onVisibleChanged` (layer surface must be mapped first).
+- `shell.qml` wires a per-screen `Variants { model: Quickshell.screens; RegionSelect {} }`
+  plus a hard ref (`readonly property var screenshotService: Screenshot`) so the
+  singleton + IPC handler are alive before the first call.
+- Hyprland: `Print` -> `qs ipc call screenshot area`, `CTRL + Print` -> `... full`,
+  `SUPER + Print` -> `... monitor` (`~/.config/hypr/hyprland.lua`; noctalia
+  screenshot bindings removed).
 
 ## Communication design
 - Transport: Quickshell IPC (`qs ipc call`). Native/stable interface, zero coupling

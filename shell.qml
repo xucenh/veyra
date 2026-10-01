@@ -9,6 +9,8 @@ import qs.services
 import qs.components.Bar
 import qs.components.Popups
 import qs.components.Wallpaper
+import qs.components.Notifications
+import qs.components.Screenshot
 
 ShellRoot {
     id: root
@@ -35,6 +37,24 @@ ShellRoot {
         WallpaperBackground {}
     }
 
+    // Notification daemon lives as long as the shell; keep a hard reference so
+    // the singleton is instantiated even before the bar requests it.
+    readonly property var notificationService: Notifications
+
+    ToastHost {
+        id: toastHost
+    }
+
+    // Region-select overlays for `qs ipc call screenshot area`. Hard reference
+    // so the singleton (and its IPC handler) is alive before the first call.
+    readonly property var screenshotService: Screenshot
+
+    Variants {
+        id: regionSelects
+        model: Quickshell.screens
+        RegionSelect {}
+    }
+
     Variants {
         id: bars
         model: Quickshell.screens
@@ -48,13 +68,18 @@ ShellRoot {
         }
     }
 
-    // Drives the wallpaper picker of the currently focused bar/panel.
+    // Drives the bars of the focused monitor for the IPC-toggled panels.
     Connections {
         target: Panels
         function onWallpapersChanged() {
             const target = root.focusedBar();
             if (target)
                 target.toggleWallpaperPanel();
+        }
+        function onLauncherChanged() {
+            const target = root.focusedBar();
+            if (target)
+                target.toggleLauncherPanel();
         }
     }
 
