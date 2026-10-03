@@ -5,13 +5,13 @@ import qs.components.Networking
 import qs.components.Notifications
 
 // The notification shade: every tracked notification (including restored ones
-// from SQLite), with a clear-all button. Opening it drops all current toasts.
+// from SQLite), with a do-not-disturb toggle and a clear-all (trash) button.
+// Opening it drops all current toasts.
 PopupBase {
     id: root
 
     readonly property int padding: 14
     readonly property int gap: 10
-    readonly property int rowHeight: Math.round(barHeight * 1.6)
     readonly property int maxListHeight: Math.round(barHeight * 9)
 
     contentWidth: 380
@@ -38,7 +38,7 @@ PopupBase {
             spacing: 8
 
             Text {
-                width: parent.width - clearBtn.width - 8
+                width: parent.width - dndBtn.width - clearBtn.width - 16
                 anchors.verticalCenter: parent.verticalCenter
                 text: Notifications.count > 0
                     ? "notifications (" + Notifications.count + ")" : "notifications"
@@ -48,11 +48,20 @@ PopupBase {
                 elide: Text.ElideRight
             }
 
-            ActionButton {
+            IconButton {
+                id: dndBtn
+                anchors.verticalCenter: parent.verticalCenter
+                barHeight: root.barHeight
+                glyph: Notifications.doNotDisturb ? "\u{f1f6}" : "\u{f0f3}"
+                tint: Notifications.doNotDisturb ? Colors.primary : Colors.on_surface_variant
+                onActivated: Notifications.doNotDisturb = !Notifications.doNotDisturb
+            }
+
+            IconButton {
                 id: clearBtn
                 anchors.verticalCenter: parent.verticalCenter
                 barHeight: root.barHeight
-                label: "clear"
+                glyph: "\u{f01b4}"
                 visible: Notifications.count > 0
                 onActivated: Notifications.clearAll()
             }
@@ -61,21 +70,42 @@ PopupBase {
         Text {
             width: column.width
             visible: Notifications.count === 0
-            text: "no notifications"
+            text: Notifications.doNotDisturb
+                ? "do not disturb \u2014 notifications will not pop up"
+                : "no notifications"
             color: Colors.on_surface_variant
             font.pixelSize: Math.round(root.barHeight * 0.34)
+            wrapMode: Text.WordWrap
         }
 
         ListView {
             id: list
             visible: Notifications.count > 0
             width: column.width
-            height: Math.min(Notifications.count * (root.rowHeight + 8), root.maxListHeight)
+            // Always the true content height, capped: rows are content-sized,
+            // so counting rows would be wrong.
+            height: Math.min(list.contentHeight, root.maxListHeight)
             clip: true
             spacing: 8
             boundsBehavior: Flickable.StopAtBounds
             interactive: contentHeight > height
-            model: Notifications.entries
+
+            // ScriptModel (not the raw array) so only added/removed delegates
+            // are created/destroyed — that lets the add/remove/displaced
+            // transitions run instead of the whole list snapping.
+            model: ScriptModel {
+                values: Notifications.entries
+            }
+
+            add: Transition {
+                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 220; easing.type: Easing.OutCubic }
+            }
+            remove: Transition {
+                NumberAnimation { property: "opacity"; to: 0; duration: 180; easing.type: Easing.OutCubic }
+            }
+            displaced: Transition {
+                NumberAnimation { property: "y"; duration: 220; easing.type: Easing.OutCubic }
+            }
 
             delegate: NotificationRow {
                 required property var modelData

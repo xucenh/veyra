@@ -16,14 +16,16 @@ Item {
     Rectangle {
         anchors.fill: parent
         anchors.margins: Math.round(root.barHeight * 0.14)
-        radius: Math.round(barHeight * 0.14)
+        radius: height / 2
         color: hover.containsMouse ? Colors.surface_container_high : "transparent"
     }
 
     Text {
         anchors.centerIn: parent
-        text: "\u{f0f3}"
-        color: hover.containsMouse || root.open ? Colors.primary : Colors.on_surface
+        text: Notifications.doNotDisturb ? "\u{f1f6}" : "\u{f0f3}"
+        color: Notifications.doNotDisturb
+            ? (hover.containsMouse || root.open ? Colors.primary : Colors.on_surface_variant)
+            : (hover.containsMouse || root.open ? Colors.primary : Colors.on_surface)
         font.family: "IosevkaTerm Nerd Font"
         font.pixelSize: Math.round(root.barHeight * 0.46)
 

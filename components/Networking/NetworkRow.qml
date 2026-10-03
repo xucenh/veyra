@@ -20,8 +20,8 @@ Rectangle {
     readonly property real strength: network ? network.signalStrength : 0
 
     implicitHeight: Math.round(barHeight * 1.05)
-    radius: 10
-    color: connected ? Colors.primary_container
+    radius: height / 2
+    color: connected ? Colors.primary
         : rowHover.containsMouse ? Colors.surface_container_high
         : "transparent"
 
@@ -48,7 +48,7 @@ Rectangle {
         Text {
             anchors.verticalCenter: parent.verticalCenter
             text: NetStatus.strengthIcon(root.strength)
-            color: root.connected ? Colors.on_primary_container : Colors.on_surface_variant
+            color: root.connected ? Colors.on_primary : Colors.on_surface_variant
             font.family: "IosevkaTerm Nerd Font"
             font.pixelSize: Math.round(root.barHeight * 0.44)
         }
@@ -61,7 +61,7 @@ Rectangle {
             Text {
                 width: parent.width
                 text: root.network ? (root.network.name || "unknown") : ""
-                color: root.connected ? Colors.on_primary_container : Colors.on_surface
+                color: root.connected ? Colors.on_primary : Colors.on_surface
                 font.pixelSize: Math.round(root.barHeight * 0.4)
                 font.bold: root.connected
                 elide: Text.ElideRight
@@ -73,7 +73,7 @@ Rectangle {
                     : root.known ? "saved"
                     : root.secure ? "secured" : "open"
                 color: root.busy ? Colors.tertiary
-                    : root.connected ? Colors.primary
+                    : root.connected ? Colors.on_primary
                     : Colors.on_surface_variant
                 font.pixelSize: Math.round(root.barHeight * 0.32)
             }

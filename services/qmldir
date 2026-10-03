@@ -7,3 +7,5 @@ singleton Panels 1.0 Panels.qml
 singleton Notifications 1.0 Notifications.qml
 singleton Launcher 1.0 Launcher.qml
 singleton Screenshot 1.0 Screenshot.qml
+singleton Osd 1.0 Osd.qml
+singleton Power 1.0 Power.qml

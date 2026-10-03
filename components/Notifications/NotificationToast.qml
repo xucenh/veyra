@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Widgets
+import Quickshell.Services.Notifications
 import qs.services
 
 // One notification toast. Height is driven by its content (the host lays the
@@ -17,6 +18,12 @@ Item {
     // so a notification with no body still looks like a card.
     readonly property real targetHeight: Math.max(content.implicitHeight + 22, 56)
 
+    readonly property string urgencyColor: entry && entry.isCritical ? Colors.error : (entry && entry.urgency === NotificationUrgency.Low ? Colors.outline : Colors.primary)
+
+    // Images embedded in the body are stripped (they are often tracking pixels
+    // and render as blank boxes).
+    readonly property string cleanBody: entry ? String(entry.body || "").replace(/<img\b[^>]*>/gi, "") : ""
+
     implicitHeight: targetHeight
 
     Binding {
@@ -32,7 +39,7 @@ Item {
         // Host sizes this from `entry.cardHeight`; falls back to the measured
         // content height when the card is not yet in a layout.
         height: root.height > 0 ? root.height : root.targetHeight
-        radius: 14
+        radius: 24
         color: Colors.surface_container_high
         border.width: root.entry && root.entry.isCritical ? 2 : 0
         border.color: Colors.error
@@ -62,13 +69,23 @@ Item {
                         implicitSize: 18
                         source: root.entry ? root.entry.appIconSource() : ""
                         visible: source !== "" && status !== Image.Error
+
+                        Rectangle {
+                            anchors.fill: parent
+                            anchors.margins: -1
+                            radius: width / 2
+                            color: "transparent"
+                            border.width: 1
+                            border.color: root.urgencyColor
+                            visible: root.entry && root.entry.isCritical
+                        }
                     }
 
                     Text {
                         anchors.centerIn: parent
                         visible: !appIconImg.visible
                         text: "\u{f0f3}"
-                        color: root.entry && root.entry.isCritical ? Colors.error : Colors.primary
+                        color: root.urgencyColor
                         font.family: "IosevkaTerm Nerd Font"
                         font.pixelSize: 15
                     }
@@ -95,7 +112,7 @@ Item {
                     id: closeBtn
                     width: 20
                     height: 20
-                    radius: 10
+                    radius: width / 2
                     anchors.verticalCenter: parent.verticalCenter
                     color: closeArea.containsMouse ? Colors.surface_container_highest : "transparent"
 
@@ -119,7 +136,7 @@ Item {
 
             Text {
                 width: parent.width
-                visible: text !== ""
+                visible: text !== "" && root.entry && root.entry.summary !== ""
                 text: root.entry ? root.entry.summary : ""
                 color: Colors.on_surface
                 font.pixelSize: 14
@@ -130,19 +147,20 @@ Item {
             Row {
                 width: parent.width
                 spacing: 8
-                visible: (root.entry && root.entry.body !== "")
-                    || (root.entry && root.entry.image !== "")
+                visible: root.cleanBody !== "" || (root.entry && root.entry.image !== "")
 
                 Text {
                     width: parent.width - (imageBox.visible ? imageBox.width + 8 : 0)
                     anchors.verticalCenter: parent.verticalCenter
-                    text: root.entry ? root.entry.body : ""
+                    text: root.cleanBody
                     color: Colors.on_surface_variant
                     font.pixelSize: 12
                     wrapMode: Text.Wrap
                     maximumLineCount: 4
                     elide: Text.ElideRight
-                    textFormat: Text.PlainText
+                    textFormat: Text.StyledText
+                    linkColor: Colors.primary
+                    onLinkActivated: link => Qt.openUrlExternally(link)
                 }
 
                 Rectangle {
@@ -153,7 +171,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     clip: true
                     color: Colors.surface_container
-                    visible: root.entry && root.entry.image !== ""
+                    visible: root.entry && root.entry.imageSource() !== ""
 
                     Image {
                         anchors.fill: parent
@@ -162,10 +180,21 @@ Item {
                         asynchronous: true
                         sourceSize.width: 152
                         sourceSize.height: 86
+
+                        Text {
+                            anchors.centerIn: parent
+                            visible: parent.status === Image.Error || parent.status === Image.Null
+                            text: "\u{f02e9}"
+                            color: Colors.outline
+                            font.family: "IosevkaTerm Nerd Font"
+                            font.pixelSize: 16
+                        }
                     }
                 }
             }
 
+            // Action buttons. Icon shown when the client provides action icons;
+            // the identifier is the icon name in that case.
             Row {
                 width: parent.width
                 spacing: 6
@@ -178,16 +207,36 @@ Item {
                         id: actionBtn
                         required property var modelData
                         height: 26
-                        width: actionLabel.width + 18
-                        radius: 7
-                        color: actionArea.containsMouse ? Colors.primary_container : Colors.surface_container_highest
+                        width: actionRow.width + 18
+                        radius: height / 2
+                        color: actionArea.containsMouse ? Colors.primary : Colors.surface_container_highest
 
-                        Text {
-                            id: actionLabel
+                        Behavior on color {
+                            ColorAnimation {
+                                duration: 140
+                            }
+                        }
+
+                        Row {
+                            id: actionRow
                             anchors.centerIn: parent
-                            text: actionBtn.modelData.text || ""
-                            color: Colors.on_surface
-                            font.pixelSize: 11
+                            spacing: 5
+
+                            IconImage {
+                                id: actionIcon
+                                anchors.verticalCenter: parent.verticalCenter
+                                implicitSize: 12
+                                source: root.entry ? root.entry.actionIconSource(actionBtn.modelData.identifier) : ""
+                                visible: source !== "" && status !== Image.Error
+                            }
+
+                            Text {
+                                id: actionLabel
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: actionBtn.modelData.text || ""
+                                color: actionArea.containsMouse ? Colors.on_primary : Colors.on_surface
+                                font.pixelSize: 11
+                            }
                         }
 
                         MouseArea {
@@ -200,11 +249,84 @@ Item {
                     }
                 }
             }
+
+            // Inline reply (messaging apps that advertise it).
+            Row {
+                width: parent.width
+                spacing: 6
+                visible: root.entry && root.entry.hasInlineReply
+
+                Rectangle {
+                    width: parent.width - replySend.width - 6
+                    height: 28
+                    radius: height / 2
+                    color: Colors.surface_container
+                    border.width: 1
+                    border.color: replyInput.activeFocus ? Colors.primary : Colors.outline_variant
+
+                    TextInput {
+                        id: replyInput
+                        anchors.fill: parent
+                        anchors.leftMargin: 9
+                        anchors.rightMargin: 9
+                        verticalAlignment: TextInput.AlignVCenter
+                        color: Colors.on_surface
+                        font.pixelSize: 12
+                        selectByMouse: true
+                        clip: true
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: parent.text === ""
+                            text: root.entry ? root.entry.inlineReplyPlaceholder : "Reply"
+                            color: Colors.outline
+                            font.pixelSize: 12
+                        }
+                        Keys.onReturnPressed: {
+                            root.entry.sendReply(text);
+                            text = "";
+                        }
+                    }
+                }
+
+                Rectangle {
+                    id: replySend
+                    width: 28
+                    height: 28
+                    radius: width / 2
+                    color: sendArea.containsMouse ? Qt.lighter(Colors.primary, 1.18) : Colors.primary
+
+                    Behavior on color {
+                        ColorAnimation {
+                            duration: 140
+                        }
+                    }
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: "\u{f048a}"
+                        color: Colors.on_primary
+                        font.family: "IosevkaTerm Nerd Font"
+                        font.pixelSize: 13
+                    }
+
+                    MouseArea {
+                        id: sendArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            root.entry.sendReply(replyInput.text);
+                            replyInput.text = "";
+                        }
+                    }
+                }
+            }
         }
 
         // Countdown bar (Low/Normal only). Inset inside the card and anchored
         // at the horizontal center, so it shrinks symmetrically from both sides
-        // towards the middle instead of draining to one edge.
+        // towards the middle instead of draining to one edge. When the client
+        // reports progress, it shows that instead.
         Rectangle {
             id: countdown
             anchors.bottom: parent.bottom
@@ -212,10 +334,9 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             height: 3
             radius: height / 2
-            width: Math.max(0, (parent.width - 22) * (root.entry ? root.entry.progress : 0))
-            color: Colors.primary
-            visible: root.entry && !root.entry.isCritical && !root.entry.resident
-                     && root.entry.toastState === "visible"
+            width: Math.max(0, (parent.width - 22) * (root.entry && root.entry.progress >= 0 ? root.entry.progress / 100 : (root.entry ? root.entry.progressFraction : 0)))
+            color: root.entry && root.entry.progress >= 0 ? Colors.tertiary : root.urgencyColor
+            visible: root.entry && !root.entry.isCritical && !root.entry.resident && root.entry.toastState === "visible"
         }
 
         HoverHandler {

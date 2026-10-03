@@ -54,7 +54,7 @@ PopupBase {
 
                 Rectangle {
                     anchors.fill: parent
-                    radius: 8
+                    radius: height / 2
                     color: cellHover.containsMouse ? Colors.surface_container_high : "transparent"
                 }
 

@@ -17,7 +17,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        radius: 10
+        radius: height / 2
         color: root.selected ? Colors.primary : "transparent"
 
         Behavior on color {

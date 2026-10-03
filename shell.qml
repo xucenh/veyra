@@ -49,6 +49,10 @@ ShellRoot {
     // so the singleton (and its IPC handler) is alive before the first call.
     readonly property var screenshotService: Screenshot
 
+    // OSD service: keep the singleton alive at startup so its Pipewire tracker
+    // and backlight watcher bind before the first volume/brightness change.
+    readonly property var osdService: Osd
+
     Variants {
         id: regionSelects
         model: Quickshell.screens
@@ -80,6 +84,21 @@ ShellRoot {
             const target = root.focusedBar();
             if (target)
                 target.toggleLauncherPanel();
+        }
+        function onBluetoothChanged() {
+            const target = root.focusedBar();
+            if (target)
+                target.toggleBluetoothPanel();
+        }
+        function onPowerChanged() {
+            const target = root.focusedBar();
+            if (target)
+                target.togglePowerPanel();
+        }
+        function onControlCenterChanged() {
+            const target = root.focusedBar();
+            if (target)
+                target.toggleControlCenterPanel();
         }
     }
 

@@ -11,7 +11,7 @@ Rectangle {
     signal toggled
 
     implicitHeight: Math.round(barHeight * 0.86)
-    radius: 10
+    radius: height / 2
     color: hover.containsMouse ? Colors.surface_container_high : "transparent"
 
     Row {
@@ -23,7 +23,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             width: Math.round(root.barHeight * 0.44)
             height: width
-            radius: 6
+            radius: width / 2
             color: root.checked ? Colors.primary : "transparent"
             border.width: 2
             border.color: root.checked ? Colors.primary : Colors.outline

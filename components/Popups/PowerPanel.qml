@@ -1,0 +1,275 @@
+import QtQuick
+import Quickshell
+import Quickshell.Services.UPower
+import qs.services
+import qs.components.Power
+
+// Power menu: battery status header, power-profile radios, fan max toggle.
+// Anchored under the bar's battery indicator.
+PopupBase {
+    id: root
+
+    readonly property int padding: 16
+    readonly property int gap: 10
+
+    contentWidth: 340
+    contentHeight: layout.implicitHeight + root.padding * 2
+
+    // ── Battery ──────────────────────────────────────────────────────────
+    readonly property var device: UPower.displayDevice
+    readonly property bool ready: !!device && device.ready
+    readonly property int pct: ready ? Math.round(device.percentage * 100) : 0
+    readonly property int state: device ? device.state : UPowerDeviceState.Unknown
+
+    readonly property bool charging: state === UPowerDeviceState.Charging
+        || state === UPowerDeviceState.PendingCharge
+    readonly property bool full: state === UPowerDeviceState.FullyCharged
+    readonly property bool discharging: state === UPowerDeviceState.Discharging
+        || state === UPowerDeviceState.PendingDischarge
+
+    readonly property string stateText: {
+        if (!ready)
+            return "no battery";
+        switch (state) {
+        case UPowerDeviceState.Charging: return "charging";
+        case UPowerDeviceState.PendingCharge: return "charging soon";
+        case UPowerDeviceState.Discharging: return "discharging";
+        case UPowerDeviceState.PendingDischarge: return "discharging soon";
+        case UPowerDeviceState.FullyCharged: return "fully charged";
+        case UPowerDeviceState.Empty: return "empty";
+        }
+        return "unknown";
+    }
+
+    // Seconds -> "1h 23m"; blank when the kernel has no estimate (-1/0).
+    function formatDuration(sec) {
+        if (!sec || sec <= 0)
+            return "";
+        const total = Math.round(sec / 60);
+        const h = Math.floor(total / 60);
+        const m = total % 60;
+        if (h <= 0)
+            return m + "m";
+        return h + "h " + m + "m";
+    }
+
+    readonly property string timeText: {
+        if (!ready)
+            return "";
+        if (charging && device.timeToFull > 0)
+            return root.formatDuration(device.timeToFull) + " to full";
+        if (discharging && device.timeToEmpty > 0)
+            return root.formatDuration(device.timeToEmpty) + " remaining";
+        return "";
+    }
+
+    readonly property string energyText: ready
+        ? root.fmt(device.energy) + " / " + root.fmt(device.energyCapacity) + " Wh"
+        : ""
+    readonly property string rateText: {
+        if (!ready || device.changeRate <= 0)
+            return "";
+        const w = device.changeRate.toFixed(1);
+        return (charging ? "+" : discharging ? "\u2212" : "") + w + " W";
+    }
+    readonly property string healthText: ready && device.healthSupported
+        ? "health " + Math.round(device.healthPercentage * 100) + "%"
+        : ""
+
+    function fmt(v) {
+        return (v === undefined || v === null) ? "" : v.toFixed(1);
+    }
+
+    onIsOpenChanged: {
+        if (isOpen)
+            Power.startWatch();
+        else
+            Power.stopWatch();
+    }
+
+    Column {
+        id: layout
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.margins: root.padding
+        spacing: root.gap
+        height: Math.max(implicitHeight, 0)
+
+        // ── Header: battery ──────────────────────────────────────────────
+        Row {
+            width: layout.width
+            spacing: 12
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.ready
+                    ? (root.charging || root.full ? "\u{f0084}" : "\u{f0079}")
+                    : "\u{f0079}"
+                color: root.charging || root.full ? Colors.primary : Colors.on_surface
+                font.family: "IosevkaTerm Nerd Font"
+                font.pixelSize: Math.round(root.barHeight * 0.9)
+            }
+
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - Math.round(root.barHeight * 0.9) - 12
+                spacing: 2
+
+                Row {
+                    spacing: 8
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: root.pct + "%"
+                        color: Colors.on_surface
+                        font.pixelSize: Math.round(root.barHeight * 0.62)
+                        font.bold: true
+                    }
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: root.stateText
+                        color: root.charging || root.full
+                            ? Colors.primary : Colors.on_surface_variant
+                        font.pixelSize: Math.round(root.barHeight * 0.34)
+                    }
+                }
+
+                Text {
+                    visible: root.timeText !== ""
+                    text: root.timeText
+                    color: Colors.on_surface_variant
+                    font.pixelSize: Math.round(root.barHeight * 0.32)
+                }
+            }
+        }
+
+        // Battery level bar.
+        Rectangle {
+            width: layout.width
+            height: 8
+            radius: height / 2
+            color: Colors.surface_container_highest
+
+            Rectangle {
+                anchors.left: parent.left
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                width: parent.width * (root.pct / 100)
+                radius: parent.radius
+                color: root.pct <= 15 ? Colors.error : Colors.primary
+
+                Behavior on width {
+                    NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
+                }
+                Behavior on color {
+                    ColorAnimation { duration: 200 }
+                }
+            }
+        }
+
+        // Secondary battery readouts.
+        Text {
+            width: layout.width
+            text: {
+                const parts = [];
+                if (root.energyText !== "")
+                    parts.push(root.energyText);
+                if (root.rateText !== "")
+                    parts.push(root.rateText);
+                if (root.healthText !== "")
+                    parts.push(root.healthText);
+                return parts.join("  \u00b7  ");
+            }
+            visible: text !== ""
+            color: Colors.on_surface_variant
+            font.pixelSize: Math.round(root.barHeight * 0.3)
+            elide: Text.ElideRight
+        }
+
+        // ── Power mode ───────────────────────────────────────────────────
+        Text {
+            width: layout.width
+            topPadding: 4
+            text: "power mode"
+            color: Colors.on_surface_variant
+            font.pixelSize: Math.round(root.barHeight * 0.3)
+            font.bold: true
+        }
+
+        Column {
+            width: layout.width
+            spacing: 2
+
+            OptionRow {
+                width: parent.width
+                barHeight: root.barHeight
+                glyph: "\udb83\ude63"
+                label: "power saver"
+                selected: PowerProfiles.profile === PowerProfile.PowerSaver
+                onActivated: PowerProfiles.profile = PowerProfile.PowerSaver
+            }
+
+            OptionRow {
+                width: parent.width
+                barHeight: root.barHeight
+                glyph: "\uf24e"
+                label: "balanced"
+                selected: PowerProfiles.profile === PowerProfile.Balanced
+                onActivated: PowerProfiles.profile = PowerProfile.Balanced
+            }
+
+            OptionRow {
+                width: parent.width
+                barHeight: root.barHeight
+                glyph: "\udb81\udcc5"
+                label: "performance"
+                enabled: PowerProfiles.hasPerformanceProfile
+                selected: PowerProfiles.profile === PowerProfile.Performance
+                onActivated: {
+                    if (PowerProfiles.hasPerformanceProfile)
+                        PowerProfiles.profile = PowerProfile.Performance;
+                }
+            }
+        }
+
+        // Degraded-performance note (lap detection / high temperature).
+        Text {
+            width: layout.width
+            visible: PowerProfiles.degradationReason
+                !== PerformanceDegradationReason.None
+            text: "performance degraded: "
+                + PerformanceDegradationReason.toString(
+                    PowerProfiles.degradationReason).toLowerCase()
+            color: Colors.error
+            font.pixelSize: Math.round(root.barHeight * 0.3)
+            wrapMode: Text.WordWrap
+        }
+
+        // ── Fan ──────────────────────────────────────────────────────────
+        Text {
+            width: layout.width
+            topPadding: 4
+            text: "fan"
+            color: Colors.on_surface_variant
+            font.pixelSize: Math.round(root.barHeight * 0.3)
+            font.bold: true
+        }
+
+        OptionRow {
+            width: layout.width
+            barHeight: root.barHeight
+            glyph: "\udb85\udf97"
+            label: "maximum speed"
+            trailing: Power.fanBusy ? "\u2026"
+                : (Power.fanReady ? Power.fanStatusText : "")
+            selected: Power.fanMax
+            enabled: !Power.fanBusy
+            onActivated: {
+                if (!Power.fanBusy)
+                    Power.setFanMax(!Power.fanMax);
+            }
+        }
+    }
+}

@@ -16,12 +16,17 @@ import qs.components.Notifications
 //   - clear all     -> DELETE every row + empty the list
 //   - opening the panel suppresses (drops forever) every toast currently queued
 //     or visible; records stay in the panel; new arrivals still toast
+//   - the app closing a notification (e.g. you read the message elsewhere) or it
+//     expiring removes the record from the panel AND the DB too
 Singleton {
     id: root
 
     property var entries: []
     property var queue: []
     property var writeQueue: []
+
+    // Do Not Disturb: new notifications are recorded but never toast.
+    property bool doNotDisturb: false
 
     // Toast geometry, shared so the card and its host can never drift apart.
     // Cards are content-sized (cardHeight lives on the entry); these are the
@@ -55,6 +60,8 @@ Singleton {
         bodyHyperlinksSupported: true
         bodyImagesSupported: true
         imageSupported: true
+        inlineReplySupported: true
+        persistenceSupported: true
 
         // The DB is our history; do not re-emit old notifications on reload.
         keepOnReload: false
@@ -105,8 +112,10 @@ Singleton {
 
         // New arrivals always toast, even right after the panel was opened:
         // suppression only drops the toasts that were queued/visible at that
-        // moment (queue was emptied), it is not sticky.
-        root.enqueue(entry);
+        // moment (queue was emptied), it is not sticky. Transient notifications
+        // are never remembered, so they toast but do not enter the panel/DB.
+        if (!entry.isTransient && !root.doNotDisturb)
+            root.enqueue(entry);
     }
 
     Component {
@@ -129,9 +138,13 @@ Singleton {
         root.fill();
     }
 
-    // A live notification closed on its own (seen elsewhere / expired by the
-    // app). Only remove the toast — the record stays in the panel and DB.
-    function forget(entry) {
+    // A live notification was closed. The close reason is what decides whether
+    // the record survives:
+    //   - CloseRequested (the app closed it, e.g. read elsewhere) -> remove
+    //   - Expired                                                 -> remove
+    //   - Dismissed (the user acted; already removed)             -> hide only
+    // Everything also drops its toast.
+    function close(entry, reason) {
         if (!entry || entry.removing)
             return;
         entry.counting = false;
@@ -140,6 +153,11 @@ Singleton {
         } else if (entry.toastState !== "hiding") {
             entry.toastState = "gone";
             root.dequeue(entry);
+        }
+
+        if (reason === NotificationCloseReason.CloseRequested
+                || reason === NotificationCloseReason.Expired) {
+            Notifications.remove(entry);
         }
     }
 
@@ -226,9 +244,9 @@ Singleton {
         root.dequeue(entry);
         dbDelete(app, nid);
 
-        // dismiss() re-emits closed(), which runs forget(entry) and detaches
-        // the entry from the live object. Do it last so nothing above can see a
-        // half-released entry.
+        // dismiss() re-emits closed(), whose handler calls close() again; the
+        // `removing` flag makes that re-entry a no-op. Do it last so nothing
+        // above can see a half-released entry.
         try {
             if (live && !entry.closed)
                 live.dismiss();
@@ -279,6 +297,17 @@ Singleton {
         return "'" + s.replace(/'/g, "''") + "'";
     }
 
+    // Only durable images are worth persisting. `image://qsimage/N` and other
+    // provider URLs are transient (the client's data is gone after the
+    // notification, and the DB is read back in a fresh process), so restored
+    // rows would show a blank box. Drop them on write.
+    function persistableImage(image) {
+        const s = image || "";
+        if (s === "" || s.startsWith("image://qsimage/"))
+            return "";
+        return s;
+    }
+
     function schemaSql() {
         return "CREATE TABLE IF NOT EXISTS notifications ("
              + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -315,7 +344,7 @@ Singleton {
     }
 
     function persist(entry) {
-        if (!entry || entry.restored || entry.closed)
+        if (!entry || entry.restored || entry.closed || entry.isTransient)
             return;
         if (entry.nid === "")
             return;
@@ -327,7 +356,7 @@ Singleton {
             + [root.sqlQuote(entry.nid), root.sqlQuote(entry.app),
                root.sqlQuote(entry.appIcon), root.sqlQuote(entry.summary),
                root.sqlQuote(entry.body), Math.max(0, entry.urgency | 0),
-               root.sqlQuote(entry.desktop), root.sqlQuote(entry.image),
+               root.sqlQuote(entry.desktop), root.sqlQuote(root.persistableImage(entry.image)),
                root.sqlQuote(actionsJson), Math.round(entry.time)].join(",")
             + ") ON CONFLICT(app,nid) DO UPDATE SET "
             + "app_icon=excluded.app_icon,summary=excluded.summary,body=excluded.body,"
@@ -391,7 +420,7 @@ Singleton {
                         appIcon: row.app_icon || "",
                         summary: row.summary || "",
                         body: row.body || "",
-                        image: row.image || "",
+                        image: root.persistableImage(row.image || ""),
                         desktop: row.desktop || "",
                         urgency: typeof row.urgency === "number" ? row.urgency : 1,
                         actions: actions,

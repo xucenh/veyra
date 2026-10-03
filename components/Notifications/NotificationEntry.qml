@@ -24,7 +24,18 @@ QtObject {
     property string body: ""
     property string image: ""
     property string desktop: ""
+    // Cached { identifier, text } copies for rendering + persistence.
     property var actions: []
+
+    // Live action handles, used to actually invoke. Empty for restored rows
+    // (their server-side object is long gone).
+    property var actionObjects: []
+
+    // Client progress (0..100) from the "value"/"progress" hints, or -1.
+    property int progress: -1
+    property bool hasInlineReply: false
+    property string inlineReplyPlaceholder: "Reply"
+    property bool hasActionIcons: false
 
     // Measured card height, reported by the toast card so the host can lay the
     // column out (positions + window height) from one source of truth.
@@ -32,6 +43,7 @@ QtObject {
 
     property int urgency: NotificationUrgency.Normal
     property bool resident: false
+    property bool isTransient: false
     property bool closed: false
     // Set while Notifications.remove() is tearing this record down, so a second
     // click can never queue a duplicate destroy.
@@ -44,7 +56,17 @@ QtObject {
     property bool hovered: false
 
     readonly property bool isCritical: urgency === NotificationUrgency.Critical
+    readonly property bool live: root.notification !== null
     readonly property string timeText: Qt.formatDateTime(new Date(root.time), "HH:mm")
+    readonly property string relTime: {
+        const diff = Date.now() - root.time;
+        const m = Math.floor(diff / 60000);
+        if (m < 1) return "now";
+        if (m < 60) return m + "m";
+        const h = Math.floor(m / 60);
+        if (h < 24) return h + "h";
+        return Qt.formatDateTime(new Date(root.time), "dd MMM");
+    }
 
     readonly property int timeout: 5000
     property real remaining: timeout
@@ -52,7 +74,7 @@ QtObject {
     property real elapsed: 0
     property bool counting: false
 
-    readonly property real progress: {
+    readonly property real progressFraction: {
         if (root.isCritical || root.resident)
             return 1;
         const left = root.remaining - root.elapsed;
@@ -61,15 +83,15 @@ QtObject {
 
     readonly property Connections conn: Connections {
         target: root.notification
-        function onClosed(): void {
+        function onClosed(reason): void {
             root.closed = true;
-            root.toastState = "gone";
             root.counting = false;
             // The server destroys the Notification right after this signal
             // returns, so drop our reference now: any later use (a re-sent id,
             // an action click, a stray binding) must not touch freed memory.
             root.notification = null;
-            Notifications.forget(root);
+            root.actionObjects = [];
+            Notifications.close(root, reason);
         }
         function onSummaryChanged(): void { root.syncFields(); }
         function onBodyChanged(): void { root.syncFields(); }
@@ -115,7 +137,20 @@ QtObject {
         desktop = notification.desktopEntry || "";
         urgency = notification.urgency;
         resident = notification.resident;
+        isTransient = notification["transient"] || false;
+        hasInlineReply = notification.hasInlineReply;
+        inlineReplyPlaceholder = notification.inlineReplyPlaceholder || "Reply";
+        hasActionIcons = notification.hasActionIcons;
+        actionObjects = notification.actions.slice();
         actions = notification.actions.map(a => ({ identifier: a.identifier, text: a.text }));
+
+        progress = -1;
+        const hints = notification.hints || {};
+        if (typeof hints.value === "number")
+            progress = Math.max(0, Math.min(100, Math.round(hints.value)));
+        else if (typeof hints.progress === "number")
+            progress = Math.max(0, Math.min(100, Math.round(hints.progress)));
+
         Notifications.persist(root);
     }
 
@@ -150,26 +185,41 @@ QtObject {
         return appIcon === "" ? "" : Quickshell.iconPath(appIcon, true);
     }
 
+    // The notification image can be a real file path, a file:/ URL, or a
+    // provider URL like `image://qsimage/N`. Only try icon lookup for bare
+    // names; otherwise pass it through verbatim (the old code ran provider URLs
+    // through iconPath, which resolved to nothing -> the blank rectangle).
     function imageSource(): string {
         if (image === "")
             return "";
-        if (image.startsWith("/") || image.startsWith("file:"))
+        if (image.indexOf("://") !== -1 || image.startsWith("/"))
             return image;
         return Quickshell.iconPath(image, true);
+    }
+
+    function actionIconSource(identifier): string {
+        if (!hasActionIcons || !identifier)
+            return "";
+        return Quickshell.iconPath(identifier, true);
     }
 
     // Click: prefer the app's own "default" action (usually raises its window),
     // else a window matching the app class, else launch the desktop entry.
     function open(): void {
-        const n = notification;   // null once closed — the C++ object is freed
-        if (n) {
-            const def = n.actions.find(a => a.identifier === "default");
-            if (def) {
-                def.invoke();
-                return;
-            }
+        if (!live) {
+            focusApp();
+            return;
+        }
+        const def = actionObjects.find(a => a.identifier === "default");
+        if (def) {
+            try { def.invoke(); } catch (e) {}
+            if (!resident)
+                Notifications.remove(root);
+            return;
         }
         focusApp();
+        if (!resident)
+            Notifications.remove(root);
     }
 
     function focusApp(): void {
@@ -207,15 +257,21 @@ QtObject {
     }
 
     function invokeAction(identifier): void {
-        // Once closed, `notification` is null (and the server-side object is
-        // gone) — never dereference it again.
-        if (!notification)
+        if (!live)
             return;
-        const action = notification.actions.find(a => a.identifier === identifier);
-        const resident = notification.resident;
-        if (action)
-            action.invoke();
-        if (!resident)
+        const action = actionObjects.find(a => a.identifier === identifier);
+        const isResident = resident;
+        if (action) {
+            try { action.invoke(); } catch (e) {}
+        }
+        if (!isResident)
             Notifications.remove(root);
+    }
+
+    function sendReply(text): void {
+        if (!live || !hasInlineReply || text === "")
+            return;
+        try { notification.sendInlineReply(text); } catch (e) {}
+        Notifications.remove(root);
     }
 }

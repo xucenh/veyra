@@ -5,11 +5,17 @@ import Quickshell.Services.Notifications
 import qs.services
 
 // One row in the notification panel. Same building blocks as the toast, plus a
-// per-row remove button that also deletes the DB row.
+// per-row remove button that also deletes the DB row, and a click-to-expand
+// body for long messages.
 Item {
     id: root
 
     required property var entry
+
+    property bool expanded: false
+
+    readonly property string urgencyColor: entry && entry.isCritical ? Colors.error : (entry && entry.urgency === NotificationUrgency.Low ? Colors.outline : Colors.primary)
+    readonly property string cleanBody: entry ? String(entry.body || "").replace(/<img\b[^>]*>/gi, "") : ""
 
     implicitHeight: row.height
 
@@ -17,11 +23,9 @@ Item {
         id: row
         width: parent.width
         height: layout.implicitHeight + 20
-        radius: 12
-        color: root.entry && root.entry.isCritical
-            ? Qt.rgba(Colors.error.r, Colors.error.g, Colors.error.b, 0.12)
-            : Colors.surface_container_high
-        border.width: root.entry && root.entry.isCritical ? 1 : 0
+        radius: 24
+        color: entry && entry.isCritical ? Qt.rgba(Colors.error.r, Colors.error.g, Colors.error.b, 0.12) : Colors.surface_container_high
+        border.width: entry && entry.isCritical ? 1 : 0
         border.color: Colors.error
 
         Column {
@@ -36,18 +40,32 @@ Item {
                 width: parent.width
                 spacing: 8
 
-                IconImage {
-                    id: rowIcon
+                Item {
+                    width: 16
+                    height: 16
                     anchors.verticalCenter: parent.verticalCenter
-                    implicitSize: 16
-                    source: root.entry ? root.entry.appIconSource() : ""
-                    visible: source !== "" && status !== Image.Error
+
+                    IconImage {
+                        id: rowIcon
+                        anchors.centerIn: parent
+                        implicitSize: 16
+                        source: root.entry ? root.entry.appIconSource() : ""
+                        visible: source !== "" && status !== Image.Error
+                    }
+
+                    Text {
+                        anchors.centerIn: parent
+                        visible: !rowIcon.visible
+                        text: "\u{f0f3}"
+                        color: root.urgencyColor
+                        font.family: "IosevkaTerm Nerd Font"
+                        font.pixelSize: 13
+                    }
                 }
 
                 Text {
-                    width: parent.width - 16 - 8 - timeLabel.width - 8 - removeBtn.width - 8
+                    width: parent.width - 16 - 8 - relText.width - 8 - expandBtn.width - 8 - removeBtn.width - 8
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: !rowIcon.visible
                     text: root.entry ? (root.entry.app || "notification") : ""
                     color: Colors.on_surface_variant
                     font.pixelSize: 12
@@ -55,18 +73,46 @@ Item {
                 }
 
                 Text {
-                    id: timeLabel
+                    id: relText
                     anchors.verticalCenter: parent.verticalCenter
-                    text: root.entry ? root.entry.timeText : ""
+                    text: root.entry ? root.entry.relTime : ""
                     color: Colors.outline
                     font.pixelSize: 11
+                }
+
+                // Expand toggle, only when the body actually overflows.
+                Rectangle {
+                    id: expandBtn
+                    width: 22
+                    height: 22
+                    radius: width / 2
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: expandArea.containsMouse ? Colors.surface_container_highest : "transparent"
+                    visible: bodyText.truncated || root.expanded
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: root.expanded ? "\u{f0140}" : "\u{f0142}"
+                        rotation: root.expanded ? 180 : 0
+                        color: expandArea.containsMouse ? Colors.primary : Colors.on_surface_variant
+                        font.family: "IosevkaTerm Nerd Font"
+                        font.pixelSize: 13
+                    }
+
+                    MouseArea {
+                        id: expandArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.expanded = !root.expanded
+                    }
                 }
 
                 Rectangle {
                     id: removeBtn
                     width: 22
                     height: 22
-                    radius: 11
+                    radius: width / 2
                     anchors.verticalCenter: parent.verticalCenter
                     color: removeArea.containsMouse ? Colors.surface_container_highest : "transparent"
 
@@ -105,31 +151,60 @@ Item {
             }
 
             Text {
+                id: bodyText
                 width: parent.width
                 visible: text !== ""
-                text: root.entry ? root.entry.body : ""
+                text: root.cleanBody
                 color: Colors.on_surface_variant
                 font.pixelSize: 12
                 wrapMode: Text.Wrap
-                maximumLineCount: 4
-                elide: Text.ElideRight
+                maximumLineCount: root.expanded ? -1 : 3
+                elide: root.expanded ? Text.ElideNone : Text.ElideRight
+                textFormat: Text.StyledText
+                linkColor: Colors.primary
+                onLinkActivated: link => Qt.openUrlExternally(link)
             }
 
             Rectangle {
-                width: Math.min(parent.width, 160)
+                width: Math.min(parent.width, 200)
                 height: Math.round(width * 9 / 16)
                 radius: 8
                 clip: true
                 color: Colors.surface_container
-                visible: root.entry && root.entry.image !== ""
+                visible: root.entry && root.entry.imageSource() !== ""
 
                 Image {
                     anchors.fill: parent
                     source: root.entry ? root.entry.imageSource() : ""
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
-                    sourceSize.width: 320
-                    sourceSize.height: 180
+                    sourceSize.width: 400
+                    sourceSize.height: 225
+
+                    Text {
+                        anchors.centerIn: parent
+                        visible: parent.status === Image.Error || parent.status === Image.Null
+                        text: "\u{f02e9}"
+                        color: Colors.outline
+                        font.family: "IosevkaTerm Nerd Font"
+                        font.pixelSize: 18
+                    }
+                }
+            }
+
+            // Progress or countdown.
+            Rectangle {
+                width: parent.width
+                height: 3
+                radius: height / 2
+                color: Colors.surface_container_highest
+                visible: root.entry && !root.entry.isCritical && !root.entry.resident && root.entry.toastState === "visible" && root.entry.progress >= 0
+
+                Rectangle {
+                    height: parent.height
+                    radius: height / 2
+                    width: parent.width * (root.entry ? root.entry.progress / 100 : 0)
+                    color: Colors.tertiary
                 }
             }
 
@@ -145,16 +220,35 @@ Item {
                         id: actionBtn
                         required property var modelData
                         height: 26
-                        width: actionText.width + 18
-                        radius: 7
-                        color: actionArea.containsMouse ? Colors.primary_container : Colors.surface_container_highest
+                        width: actionRow.width + 18
+                        radius: height / 2
+                        color: actionArea.containsMouse ? Colors.primary : Colors.surface_container_highest
 
-                        Text {
-                            id: actionText
+                        Behavior on color {
+                            ColorAnimation {
+                                duration: 140
+                            }
+                        }
+
+                        Row {
+                            id: actionRow
                             anchors.centerIn: parent
-                            text: actionBtn.modelData.text || ""
-                            color: Colors.on_surface
-                            font.pixelSize: 11
+                            spacing: 5
+
+                            IconImage {
+                                anchors.verticalCenter: parent.verticalCenter
+                                implicitSize: 12
+                                source: root.entry ? root.entry.actionIconSource(actionBtn.modelData.identifier) : ""
+                                visible: source !== "" && status !== Image.Error
+                            }
+
+                            Text {
+                                id: actionText
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: actionBtn.modelData.text || ""
+                                color: actionArea.containsMouse ? Colors.on_primary : Colors.on_surface
+                                font.pixelSize: 11
+                            }
                         }
 
                         MouseArea {
@@ -165,8 +259,73 @@ Item {
                             onClicked: {
                                 const e = root.entry;
                                 const id = actionBtn.modelData.identifier;
-                                Qt.callLater(() => e.invokeAction(id));
+                                e.invokeAction(id);
                             }
+                        }
+                    }
+                }
+            }
+
+            Row {
+                width: parent.width
+                spacing: 6
+                visible: root.entry && root.entry.hasInlineReply && root.entry.live
+
+                Rectangle {
+                    width: parent.width - replySend.width - 6
+                    height: 28
+                    radius: height / 2
+                    color: Colors.surface_container
+                    border.width: 1
+                    border.color: replyInput.activeFocus ? Colors.primary : Colors.outline_variant
+
+                    TextInput {
+                        id: replyInput
+                        anchors.fill: parent
+                        anchors.leftMargin: 9
+                        anchors.rightMargin: 9
+                        verticalAlignment: TextInput.AlignVCenter
+                        color: Colors.on_surface
+                        font.pixelSize: 12
+                        selectByMouse: true
+                        clip: true
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: parent.text === ""
+                            text: root.entry ? root.entry.inlineReplyPlaceholder : "Reply"
+                            color: Colors.outline
+                            font.pixelSize: 12
+                        }
+                        Keys.onReturnPressed: {
+                            root.entry.sendReply(text);
+                            text = "";
+                        }
+                    }
+                }
+
+                Rectangle {
+                    id: replySend
+                    width: 28
+                    height: 28
+                    radius: width / 2
+                    color: sendArea.containsMouse ? Qt.lighter(Colors.primary, 1.18) : Colors.primary
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: "\u{f048a}"
+                        color: Colors.on_primary
+                        font.family: "IosevkaTerm Nerd Font"
+                        font.pixelSize: 13
+                    }
+
+                    MouseArea {
+                        id: sendArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            root.entry.sendReply(replyInput.text);
+                            replyInput.text = "";
                         }
                     }
                 }

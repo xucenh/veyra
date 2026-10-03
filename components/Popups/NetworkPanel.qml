@@ -19,8 +19,7 @@ PopupBase {
     readonly property int rowHeight: Math.round(barHeight * 1.05) + 2
     readonly property int maxListHeight: Math.round(barHeight * 9)
 
-    readonly property bool listActive: Networking.wifiEnabled
-        && !NetStatus.wifiHardwareBlocked && !!NetStatus.wifiDevice
+    readonly property bool listActive: NetStatus.ready
     readonly property int networkCount: NetStatus.wifiDevice
         ? NetStatus.wifiDevice.networks.values.length : 0
     readonly property int listHeight: {
@@ -30,6 +29,7 @@ PopupBase {
     }
 
     // Height adapts to content, capped by maxListHeight (list scrolls past it).
+    // PopupBase animates the shell height, so list/editor swaps ease in.
     contentHeight: (root.view === "edit" && editLoader.item
                     ? editLoader.item.implicitHeight
                     : layout.implicitHeight) + root.padding * 2
@@ -37,20 +37,13 @@ PopupBase {
     // Scan only while the panel is open; also leave the editor on close so the
     // panel always reopens on the network list.
     onIsOpenChanged: {
-        if (NetStatus.wifiDevice)
-            NetStatus.wifiDevice.scannerEnabled = isOpen;
-        if (!isOpen)
+        if (isOpen) {
+            if (NetStatus.ready)
+                NetStatus.startScan();
+        } else {
+            NetStatus.stopScan();
             root.closeEditor();
-    }
-
-    function refresh() {
-        if (!NetStatus.wifiDevice)
-            return;
-        NetStatus.wifiDevice.scannerEnabled = false;
-        Qt.callLater(() => {
-            if (NetStatus.wifiDevice)
-                NetStatus.wifiDevice.scannerEnabled = true;
-        });
+        }
     }
 
     function openEditor(net) {
@@ -77,6 +70,10 @@ PopupBase {
             width: layout.width
             spacing: 8
 
+            // Fixed height so swapping refresh glyph for spinner never resizes
+            // the header.
+            Layout.preferredHeight: Math.round(root.barHeight * 1.3)
+
             Text {
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignVCenter
@@ -94,16 +91,23 @@ PopupBase {
             }
 
             IconButton {
-                id: refreshBtn
                 Layout.alignment: Qt.AlignVCenter
                 barHeight: root.barHeight
                 sizeFactor: 1.2
                 glyph: "\u{f0450}"
-                onActivated: root.refresh()
+                visible: !NetStatus.scanning
+                enabled: NetStatus.ready
+                onActivated: NetStatus.startScan()
+            }
+
+            Spinner {
+                Layout.alignment: Qt.AlignVCenter
+                barHeight: root.barHeight
+                sizeFactor: 1.2
+                visible: NetStatus.scanning
             }
 
             ToggleSwitch {
-                id: powerToggle
                 Layout.alignment: Qt.AlignVCenter
                 barHeight: root.barHeight
                 checked: Networking.wifiEnabled
@@ -140,7 +144,23 @@ PopupBase {
             boundsBehavior: Flickable.StopAtBounds
             interactive: contentHeight > height
             spacing: 2
-            model: NetStatus.wifiDevice ? NetStatus.wifiDevice.networks.values : []
+
+            // ScriptModel (not the raw array) so only added/removed delegates
+            // are created/destroyed — that lets the add/remove/displaced
+            // transitions run instead of the whole list snapping.
+            model: ScriptModel {
+                values: NetStatus.wifiDevice ? NetStatus.wifiDevice.networks.values : []
+            }
+
+            add: Transition {
+                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 220; easing.type: Easing.OutCubic }
+            }
+            remove: Transition {
+                NumberAnimation { property: "opacity"; to: 0; duration: 180; easing.type: Easing.OutCubic }
+            }
+            displaced: Transition {
+                NumberAnimation { property: "y"; duration: 220; easing.type: Easing.OutCubic }
+            }
 
             delegate: NetworkRow {
                 required property var modelData
@@ -166,7 +186,7 @@ PopupBase {
         Text {
             visible: root.listActive && root.networkCount === 0
             width: layout.width
-            text: "no networks found"
+            text: NetStatus.scanning ? "searching for networks\u2026" : "no networks found"
             color: Colors.on_surface_variant
             font.pixelSize: Math.round(root.barHeight * 0.34)
         }

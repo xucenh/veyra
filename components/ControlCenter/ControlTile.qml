@@ -1,0 +1,100 @@
+import QtQuick
+import qs.services
+
+// Reusable square control-center tile. Left click = toggle/cycle (primary
+// action), right click = secondary action (e.g. network: open panel).
+// Selected state uses the Material selection role (`primary` bg + `on_primary`
+// glyph), idle uses a container fill with a state-layer hover tint.
+//
+// No label: state is shown by the glyph + colour. An optional `detail` line
+// (e.g. the connected wifi/bluetooth device name) sits under the icon.
+Rectangle {
+    id: root
+
+    required property int barHeight
+    property string glyph: ""
+    property string detail: ""
+    property bool active: false
+    property bool interactive: true
+
+    signal activated
+    signal secondaryActivated
+
+    readonly property bool hasDetail: root.detail !== ""
+
+    radius: 24
+    color: root.active
+        ? Colors.primary
+        : (hover.containsMouse ? Colors.surface_container_highest
+                               : Colors.surface_container_high)
+    opacity: root.interactive ? 1 : 0.6
+
+    Behavior on color {
+        ColorAnimation { duration: 150 }
+    }
+
+    Text {
+        id: glyphText
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.verticalCenter: parent.verticalCenter
+        text: root.glyph
+        color: root.active ? Colors.on_primary : Colors.on_surface
+        font.family: "IosevkaTerm Nerd Font"
+        font.pixelSize: Math.round(parent.height * 0.324)
+
+        Behavior on color {
+            ColorAnimation { duration: 150 }
+        }
+
+        Behavior on text {
+            SequentialAnimation {
+                NumberAnimation {
+                    target: glyphText
+                    property: "opacity"
+                    to: 0
+                    duration: 90
+                }
+                PropertyAction { }
+                NumberAnimation {
+                    target: glyphText
+                    property: "opacity"
+                    to: 1
+                    duration: 90
+                }
+            }
+        }
+    }
+
+    Text {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: glyphText.bottom
+        anchors.topMargin: Math.round(root.barHeight * 0.14)
+        width: parent.width - 16
+        visible: root.hasDetail
+        text: root.detail
+        color: root.active ? Colors.on_primary : Colors.on_surface_variant
+        font.pixelSize: Math.round(root.barHeight * 0.26)
+        horizontalAlignment: Text.AlignHCenter
+        elide: Text.ElideRight
+
+        Behavior on color {
+            ColorAnimation { duration: 150 }
+        }
+    }
+
+    MouseArea {
+        id: hover
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        enabled: root.interactive
+
+        onClicked: mouse => {
+            if (mouse.button === Qt.RightButton)
+                root.secondaryActivated();
+            else
+                root.activated();
+        }
+    }
+}

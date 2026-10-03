@@ -53,7 +53,7 @@ Item {
         anchors.top: labelText.bottom
         anchors.topMargin: 6
         height: root.boxHeight
-        radius: 10
+        radius: height / 2
         color: Colors.surface_container_high
         border.width: 1
         border.color: root.open ? Colors.primary : Colors.outline_variant
@@ -115,6 +115,7 @@ Item {
                     required property var modelData
                     width: list.width
                     height: Math.round(root.barHeight * 0.78)
+                    radius: height / 2
                     color: (itemHover.containsMouse || modelData.key === root.value)
                         ? Colors.surface_container_high : "transparent"
 

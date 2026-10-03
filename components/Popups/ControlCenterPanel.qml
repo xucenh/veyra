@@ -1,0 +1,206 @@
+import QtQuick
+import Quickshell
+import Quickshell.Networking
+import Quickshell.Bluetooth
+import Quickshell.Services.UPower
+import qs.services
+import qs.components.Networking
+import qs.components.ControlCenter
+
+// Control center: a 2x3 grid of quick toggles plus a media placeholder.
+// Opened by right-clicking empty bar space.
+//
+// Tile mapping:
+//   1 network  left: toggle wifi   right: open NetworkPanel
+//   2 bluetooth left: toggle adapter right: open BluetoothPanel
+//   3 power    left: cycle profile right: open PowerPanel
+//   4 night    left: placeholder toggle (no effect yet)
+//   5 dnd      left: toggle notifications do-not-disturb
+//   6 display  left: placeholder (no effect yet)
+//
+// State is shown by the glyph and the button colour (active = `primary` fill +
+// `on_primary` content). No text labels: the network/bluetooth tiles show only
+// the currently connected device name (blank when off/disconnected).
+PopupBase {
+    id: root
+
+    readonly property int padding: 14
+    readonly property int tileGap: 8
+    readonly property int columns: 3
+    readonly property int tileWidth: Math.round(
+        (contentWidth - root.padding * 2 - root.tileGap * (root.columns - 1)) / root.columns)
+    readonly property int tileHeight: Math.round(root.tileWidth * 0.82)
+
+    // Night light is a placeholder: this only drives the visual toggle.
+    property bool nightLight: false
+
+    contentWidth: 340
+    contentHeight: layout.implicitHeight + root.padding * 2
+
+    // Cycle power-saver -> balanced -> performance -> power-saver, skipping
+    // performance when the platform does not expose it.
+    function cyclePower() {
+        const P = PowerProfile;
+        const current = PowerProfiles.profile;
+        if (current === P.PowerSaver) {
+            PowerProfiles.profile = P.Balanced;
+        } else if (current === P.Balanced) {
+            PowerProfiles.profile = PowerProfiles.hasPerformanceProfile
+                ? P.Performance : P.PowerSaver;
+        } else {
+            PowerProfiles.profile = P.PowerSaver;
+        }
+    }
+
+    // Glyph per profile: saver, balanced, performance.
+    readonly property string powerGlyph: {
+        const P = PowerProfile;
+        switch (PowerProfiles.profile) {
+        case P.PowerSaver: return "\udb83\ude63";
+        case P.Performance: return "\udb81\udcc5";
+        default: return "\uf24e";
+        }
+    }
+
+    // Connected wifi network name, "" when wired/off/disconnected.
+    readonly property string wifiDetail: {
+        if (NetStatus.status !== "wifi" || !NetStatus.wifiDevice)
+            return "";
+        const nets = NetStatus.wifiDevice.networks.values;
+        for (const n of nets)
+            if (n.connected)
+                return n.name;
+        return "";
+    }
+
+    readonly property string networkGlyph: {
+        if (NetStatus.status === "wired")
+            return "\u{f0200}";
+        if (NetStatus.status === "wifi-off")
+            return "\u{f05aa}";
+        if (NetStatus.wifiConnected)
+            return NetStatus.strengthIcon(NetStatus.wifiDevice.signalStrength);
+        return "\u{f05a9}";
+    }
+
+    // Name of the network/device shown under the glyph, "" when not connected.
+    readonly property string networkDetail: {
+        if (NetStatus.status === "wired")
+            return NetStatus.wiredDevice ? NetStatus.wiredDevice.name : "wired";
+        return root.wifiDetail;
+    }
+
+    readonly property string bluetoothDetail: {
+        if (!BluetoothStatus.enabled || BluetoothStatus.connectedCount === 0)
+            return "";
+        const d = BluetoothStatus.connectedDevices[0];
+        return d ? (d.name || d.deviceName || "") : "";
+    }
+
+    Column {
+        id: layout
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.margins: root.padding
+        spacing: root.tileGap
+        height: Math.max(implicitHeight, 0)
+
+        Grid {
+            width: layout.width
+            columns: root.columns
+            rowSpacing: root.tileGap
+            columnSpacing: root.tileGap
+
+            ControlTile {
+                width: root.tileWidth
+                height: root.tileHeight
+                barHeight: root.barHeight
+                glyph: root.networkGlyph
+                detail: root.networkDetail
+                active: Networking.wifiEnabled && !NetStatus.wifiHardwareBlocked
+                onActivated: {
+                    if (!NetStatus.wifiHardwareBlocked)
+                        Networking.wifiEnabled = !Networking.wifiEnabled;
+                }
+                onSecondaryActivated: root.requestPanel("network")
+            }
+
+            ControlTile {
+                width: root.tileWidth
+                height: root.tileHeight
+                barHeight: root.barHeight
+                glyph: BluetoothStatus.enabled ? "\u{f00af}" : "\u{f00b2}"
+                detail: root.bluetoothDetail
+                active: BluetoothStatus.enabled
+                onActivated: {
+                    if (BluetoothStatus.hasAdapter)
+                        BluetoothStatus.adapter.enabled = !BluetoothStatus.enabled;
+                }
+                onSecondaryActivated: root.requestPanel("bluetooth")
+            }
+
+            ControlTile {
+                width: root.tileWidth
+                height: root.tileHeight
+                barHeight: root.barHeight
+                glyph: root.powerGlyph
+                active: PowerProfiles.profile !== PowerProfile.Balanced
+                onActivated: root.cyclePower()
+                onSecondaryActivated: root.requestPanel("power")
+            }
+
+            ControlTile {
+                width: root.tileWidth
+                height: root.tileHeight
+                barHeight: root.barHeight
+                glyph: "\u{f0594}"
+                active: root.nightLight
+                onActivated: root.nightLight = !root.nightLight
+            }
+
+            ControlTile {
+                width: root.tileWidth
+                height: root.tileHeight
+                barHeight: root.barHeight
+                glyph: Notifications.doNotDisturb ? "\u{f1f6}" : "\u{f0f3}"
+                active: Notifications.doNotDisturb
+                onActivated: Notifications.doNotDisturb = !Notifications.doNotDisturb
+            }
+
+            ControlTile {
+                width: root.tileWidth
+                height: root.tileHeight
+                barHeight: root.barHeight
+                glyph: "\u{f0379}"
+                onActivated: {}
+            }
+        }
+
+        // Media player placeholder, on its own surface container.
+        Rectangle {
+            width: layout.width
+            implicitHeight: media.implicitHeight + root.padding * 2
+            radius: 24
+            color: Colors.surface_container_low
+
+            MediaBlock {
+                id: media
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.margins: root.padding
+                barHeight: root.barHeight
+            }
+        }
+    }
+
+    // The panels live in the Bar, not here; closing this popup and letting the
+    // bar open the requested one keeps a single focus grab alive at a time.
+    signal panelRequested(string name)
+
+    function requestPanel(name) {
+        root.close();
+        root.panelRequested(name);
+    }
+}

@@ -17,9 +17,9 @@ PopupWindow {
 
     // Distance from the bar to every popup. Single source of truth so all
     // panels share the same offset; do NOT redeclare this in derived popups.
-    property real barGap: 10
-    property real edgeMargin: 6
-    property real radius: 18
+    property real barGap: 5
+    property real edgeMargin: 0
+    property real radius: 32
     property real popInOffset: barGap
 
     // Transparent margin between the visible panel and the window surface edge.
@@ -33,10 +33,8 @@ PopupWindow {
     property bool focusGrab: true
     property bool isOpen: false
 
-    property color contentColor: Colors.surface_container
-    property color contentBorderColor: Qt.rgba(
-        Colors.outline_variant.r, Colors.outline_variant.g,
-        Colors.outline_variant.b, 0.4)
+    property color contentColor: Colors.surface
+    property color contentBorderColor: Qt.rgba(Colors.outline_variant.r, Colors.outline_variant.g, Colors.outline_variant.b, 0.4)
     property real contentBorderWidth: 0
 
     property real contentWidth: 0
@@ -46,40 +44,51 @@ PopupWindow {
 
     implicitWidth: root.contentWidth + root.elevationMargin * 2
 
-    // Resizing the layer-shell surface is expensive, so it is decoupled from
-    // content changes: grow immediately (the shell just draws inside a larger,
-    // transparent surface), and shrink only after the dynamic content has
-    // settled (shrinkTimer), as a single resize.
+    // Largest surface we may ever need. The surface is sized ONCE per open to
+    // this and never resized while open: resizing a layer-shell surface makes
+    // the compositor reconfigure/map it, which flashes the panel (content
+    // disappears for a frame and redraws). A tall transparent surface costs
+    // nothing — the panel is anchored to its top, `mask` clips input to the
+    // shell, and everything below is click-through.
+    readonly property real panelMaxHeight: {
+        const scr = root.screen || (root.anchorWindow ? root.anchorWindow.screen : null);
+        const scrH = scr ? scr.height : 720;
+        return Math.max(200, scrH - root.barHeight - root.barGap - 24);
+    }
+
+    // Fixed for the lifetime of a given open. Set in onOpen, never on content
+    // change, so the surface is never reconfigured mid-animation.
     property real windowHeight: 0
     implicitHeight: Math.max(root.windowHeight + root.elevationMargin * 2, 1)
 
-    onContentHeightChanged: {
-        if (root.contentHeight > root.windowHeight) {
-            shrinkTimer.stop();
-            root.windowHeight = root.contentHeight;
-        } else if (root.contentHeight < root.windowHeight) {
-            shrinkTimer.restart();
-        }
+    // Visible shell height. The shell binds to this, and its `Behavior on
+    // height` smooths every change, so list add/remove and view swaps ease in
+    // together with no debounce delay.
+    property real settledHeight: 0
+
+    Component.onCompleted: {
+        root.settledHeight = root.contentHeight;
+        root.windowHeight = root.panelMaxHeight;
     }
 
-    Timer {
-        id: shrinkTimer
-        interval: 340
-        onTriggered: root.windowHeight = root.contentHeight
-    }
+    onContentHeightChanged: root.settledHeight = root.contentHeight
 
-    // Open/close is a transform + fade on a constant-size shell. Animating the
-    // shell's geometry while it also clips left a stale 1px column on the right
-    // edge until the window was hidden (dirty-region + AA/rounded-edge seam,
-    // see quickshell issue #589). Kept the shell geometry fixed instead.
+    // Open/close animates only a `Translate` and a fade. The surface is already
+    // a fixed tall size (see above), so opening never resizes the window.
     property real slideOffset: root.isOpen ? 0 : -root.popInOffset
     property real shellOpacity: root.isOpen ? 1 : 0
 
     Behavior on slideOffset {
-        NumberAnimation { duration: 300; easing.type: Easing.OutCubic }
+        NumberAnimation {
+            duration: 300
+            easing.type: Easing.OutCubic
+        }
     }
     Behavior on shellOpacity {
-        NumberAnimation { duration: 300; easing.type: Easing.OutCubic }
+        NumberAnimation {
+            duration: 300
+            easing.type: Easing.OutCubic
+        }
     }
 
     anchor.window: root.anchorWindow
@@ -94,34 +103,51 @@ PopupWindow {
     }
 
     function updateAnchorRect() {
-        if (!root.anchorWindow || !root.anchorItem)
+        if (!root.anchorWindow)
             return;
 
         const win = root.anchorWindow;
-        const local = root.anchorItem.mapToItem(win.contentItem, 0, 0);
         const scr = win.screen;
         const monW = scr ? scr.width : Screen.width;
 
         const m = root.elevationMargin;
         const barH = win.height;
-        const centerX = local.x + root.anchorItem.width / 2;
         const minX = root.edgeMargin + root.width / 2;
         const maxX = monW - root.edgeMargin - root.width / 2;
 
-        // Horizontal: center on the anchor item. Vertical: measure from the
-        // bar's bottom edge, NOT the item's, so every popup sits the same
-        // `barGap` below the bar (bar items have different heights).
-        // The window includes a transparent `elevationMargin` frame around the
-        // panel, so subtract it: the panel's top edge (not the surface's) must
-        // sit `barGap` below the bar.
+        // Horizontal: center on the anchor item, or the whole screen when no
+        // item was given (e.g. the control center on empty bar space).
+        let centerX = monW / 2;
+        if (root.anchorItem) {
+            const local = root.anchorItem.mapToItem(win.contentItem, 0, 0);
+            centerX = local.x + root.anchorItem.width / 2;
+        }
+
+        // Vertical: measure from the bar's bottom edge, NOT the item's, so
+        // every popup sits the same `barGap` below the bar (bar items have
+        // different heights). The window includes a transparent
+        // `elevationMargin` frame around the panel, so subtract it: the panel's
+        // top edge (not the surface's) must sit `barGap` below the bar.
         root.anchor.rect.x = Math.round(Math.max(minX, Math.min(centerX, maxX))) | 0;
         root.anchor.rect.y = Math.round(barH + root.barGap - m) | 0;
     }
 
     function open() {
         closeTimer.stop();
+        // Size the surface, then MAP the window before measuring. A hidden
+        // window is not polished by Qt, so `contentHeight` (and the implicit
+        // sizes behind it) can be stale on the first open — which made the panel
+        // take its real height only after being opened once. Map first, let the
+        // next event-loop tick lay the content out, then set the true height
+        // while the shell is still transparent (isOpen false -> Behavior
+        // disabled -> the set is instant), and finally fade in.
+        root.windowHeight = root.panelMaxHeight;
+        root.settledHeight = 0;
         visible = true;
-        isOpen = true;
+        Qt.callLater(() => {
+            root.settledHeight = root.contentHeight;
+            root.isOpen = true;
+        });
     }
 
     function close() {
@@ -152,7 +178,9 @@ PopupWindow {
 
     // Limit input to the panel itself so the transparent elevation margin is
     // click-through instead of an invisible dead zone around the popup.
-    mask: Region { item: shell }
+    mask: Region {
+        item: shell
+    }
 
     Rectangle {
         id: shell
@@ -163,13 +191,35 @@ PopupWindow {
             top: parent.top
             margins: root.elevationMargin
         }
-        height: root.contentHeight
+        height: root.settledHeight
         opacity: root.shellOpacity
-        transform: Translate { y: root.slideOffset }
+        transform: Translate {
+            y: root.slideOffset
+        }
         color: root.contentColor
         radius: root.radius
         border.width: root.contentBorderWidth
         border.color: root.contentBorderColor
+
+        // Clip so content cannot spill past the rounded panel while the height
+        // eases. Safe here because the shell is inset `elevationMargin` from the
+        // surface on every side, so its AA edge never lands on the last surface
+        // pixel column (the #589 stale-line case). The security dropdown in the
+        // editor stays inside the editor's own height, so clipping is harmless.
+        clip: true
+
+        // Height changes (device/network list, editor swap) are animated instead
+        // of snapping. The layer surface is a fixed tall size for the whole open
+        // (sized once in open()), so only this inner shell animates — never a
+        // surface reconfigure. Animation is disabled while closed so open() can
+        // set the initial height instantly.
+        Behavior on height {
+            enabled: root.isOpen
+            NumberAnimation {
+                duration: 260
+                easing.type: Easing.OutCubic
+            }
+        }
 
         focus: true
         Keys.onEscapePressed: root.close()

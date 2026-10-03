@@ -66,6 +66,17 @@ PanelWindow {
 
         readonly property color dim: Qt.rgba(0, 0, 0, 0.4)
 
+        // The frozen frame grabbed the instant area mode started. Displaying it
+        // (rather than the live desktop) is what makes the screen look frozen.
+        // The freeze is the whole desktop composited, so this overlay shows its
+        // own slice by offsetting the image to the monitor origin at native size.
+        Image {
+            source: Screenshot.freezeUrl
+            x: -root.screen.x
+            y: -root.screen.y
+            cache: false
+        }
+
         // When idle (no drag yet) cover the whole screen with one dim layer.
         Rectangle {
             anchors.fill: parent
@@ -129,7 +140,7 @@ PanelWindow {
             y: Math.max(0, root.selY - 26)
             width: label.implicitWidth + 16
             height: 22
-            radius: 6
+            radius: height / 2
             color: Colors.surface_container
             opacity: 0.95
 

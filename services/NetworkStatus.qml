@@ -45,4 +45,44 @@ Singleton {
             return "\u{f0922}";
         return "\u{f0921}";
     }
+
+    // Discovery owns a scan window (mirrors BluetoothStatus): `scanning` is our
+    // intent flag, cleared when the scan window elapses or the device stops the
+    // scanner. No adapter power-state hazard like bluetooth, but keeps the
+    // refresh button spinner logic identical across panels.
+    readonly property bool ready: !!wifiDevice && Networking.wifiEnabled
+        && !wifiHardwareBlocked
+    property bool scanning: false
+    readonly property int scanWindowMs: 20000
+
+    function startScan() {
+        if (!ready)
+            return;
+        scanning = true;
+        wifiDevice.scannerEnabled = true;
+        scanTimer.restart();
+    }
+
+    function stopScan() {
+        scanTimer.stop();
+        scanning = false;
+        if (wifiDevice)
+            wifiDevice.scannerEnabled = false;
+    }
+
+    Timer {
+        id: scanTimer
+        interval: root.scanWindowMs
+        onTriggered: root.stopScan()
+    }
+
+    Connections {
+        target: root.wifiDevice
+        function onScannerEnabledChanged() {
+            if (root.wifiDevice && !root.wifiDevice.scannerEnabled) {
+                scanTimer.stop();
+                root.scanning = false;
+            }
+        }
+    }
 }

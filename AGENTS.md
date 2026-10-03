@@ -15,6 +15,15 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 5. Do NOT test output, images, or anything else until told to. Verification =
    run `qs` to check the config loads without errors (simple things only). Debug
    QML with `console.log` only. Never take/read screenshots unless told directly.
+6. Design philosophy: **completely round + Material Design**. Every button, row,
+   chip and control is fully rounded (`radius: height / 2` for pills/rows,
+   `radius: height/2` or full circle for square items) unless a shape is
+   explicitly required otherwise (e.g. popup panels, thumbnails, tracks). No
+   square corners on interactive controls. Follow Material colour roles
+   (`primary`/`on_primary`, `surface_container*`, `outline*`) and Material
+   state layers (hover tint, selection = `primary` bg + `on_primary` text),
+   elevation/transparent-frame spacing. This rule applies to all current and
+   future components.
 
 ## Tasks
 - Rust program in `qsnative/` for low-level IO (read/write files).
@@ -41,7 +50,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   ├── src/main.rs
 │   └── target/release/qsnative
 ├── services/
-│   ├── qmldir             singletons: Colors, NetStatus, BluetoothStatus, Wallpapers, Panels, Notifications, Launcher, Screenshot
+│   ├── qmldir             singletons: Colors, NetStatus, BluetoothStatus, Wallpapers, Panels, Notifications, Launcher, Screenshot, Osd, Power
 │   ├── Colors.qml         Singleton: color props + IpcHandler target "colors"
 │   ├── NetworkStatus.qml  Singleton `NetStatus`: wifi/wired derived status
 │   ├── BluetoothStatus.qml Singleton `BluetoothStatus`: adapter/device derived
@@ -49,8 +58,13 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   ├── Panels.qml         Singleton: overlay panel state, IpcHandler target "panel"
 │   ├── Notifications.qml  Singleton: NotificationServer + queue + sqlite3
 │   ├── Launcher.qml       Singleton: app index (DesktopEntries) + fzf ranking
-│   └── Screenshot.qml     Singleton: grim capture + save + clipboard, IpcHandler target "screenshot"
+│   ├── Screenshot.qml     Singleton: grim capture + save + clipboard, IpcHandler target "screenshot"
+│   └── Osd.qml            Singleton: volume/mic/brightness listener + show/hide state
+│   └── Power.qml          Singleton: power profile state + openomen fan control
 ├── components/
+│   ├── ControlCenter/
+│   │   ├── ControlTile.qml    square toggle tile (left/right click)
+│   │   └── MediaBlock.qml     media player placeholder (no logic yet)
 │   ├── Bar/
 │   │   ├── Bar.qml        top bar (PanelWindow, per-screen)
 │   │   ├── Workspaces.qml workspace pills + sliding indicator
@@ -82,18 +96,25 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   │   ├── SecurityPicker.qml security dropdown
 │   │   ├── ToggleSwitch.qml   pill toggle
 │   │   ├── IconButton.qml     round glyph button
-│   │   └── ActionButton.qml   text button
+│   │   ├── ActionButton.qml   text button
+│   │   └── Spinner.qml        rotating glyph for busy ops (shared, swaps for IconButton)
 │   ├── Bluetooth/
-│   │   └── BluetoothRow.qml   one device row (icon/name/battery/actions)
+│   │   ├── BluetoothRow.qml   one device row (icon/name/battery/actions)
+│   │   └── BluetoothEditor.qml device edit (name/trust/wake/block/forget)
+│   ├── Power/
+│   │   └── OptionRow.qml      selectable row: state dot + label + trailing text
 │   └── Popups/
 │       ├── PopupBase.qml  shared PopupWindow base (anchor/slide/close)
 │       ├── NetworkPanel.qml wifi panel (scan/list/edit)
-│       ├── BluetoothPanel.qml bt panel (discover/list/connect/forget)
+│       ├── BluetoothPanel.qml bt panel (discover/list/edit/forget)
 │       ├── TrayPanel.qml  system tray grid (4 cols) + item menus
 │       ├── CalendarPanel.qml month grid popup (under clock)
 │       ├── WallpaperPanel.qml wallpaper carousel popup (under clock)
 │       ├── NotificationPanel.qml notification shade (under bell)
-│       └── LauncherPanel.qml  app launcher popup (under clock)
+│       ├── LauncherPanel.qml  app launcher popup (under clock)
+│       ├── PowerPanel.qml     battery status + power profile + fan (under battery)
+│       ├── ControlCenterPanel.qml 2x3 quick tiles + media placeholder
+│       └── OsdPopup.qml       volume/mic/brightness OSD pill (under clock)
 ```
 
 ## QML wiring notes
@@ -137,7 +158,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 - `stateRevision` counter bumped on `Hyprland.toplevels/workspaces.valuesChanged` +
   `Hyprland.rawEvent` to force re-eval of filtered/sorted JS-bound lists.
 - Theme: `Colors.primary` indicator, `Colors.on_primary` active text,
-  `Colors.on_surface_variant` idle text. Bar bg `Colors.surface_container`.
+  `Colors.on_surface_variant` idle text. Bar bg `Colors.surface`.
 
 ## Popups
 - Base: `components/Popups/PopupBase.qml` extends `PopupWindow`. Derived popups
@@ -153,12 +174,16 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   the anchor item's bottom. Bar items have different heights (clock vs trays),
   so using `anchorItem.y + height` gave each popup a different gap. Horizontal
   still centers on the anchor item.
-- Open/close: `open()` / `close()` / `toggle()`. The shell geometry is
-  **constant** (`shell.height: contentHeight`); open/close animates only a
+- Open/close: `open()` / `close()` / `toggle()`. Open/close animates only a
   `Translate` `slideOffset` (0 ↔ `-popInOffset`) and `shellOpacity` (1 ↔ 0),
-  both 300ms OutCubic. Do NOT animate shell height while clipping: the animated
-  clip region + rounded AA edge leaves a stale 1px column on the right until the
-  window hides (quickshell issue #589). So the shell also does NOT set `clip`.
+  both 300ms OutCubic — it does NOT animate geometry during the open/close
+  transition (an animated clip region + rounded AA edge on the surface edge
+  leaves a stale 1px column until the window hides, quickshell issue #589).
+- **Height changes** are animated separately via `Behavior on height` on the
+  shell (see "Animated + debounced height" below); the shell sets `clip: true`
+  for that. This is safe because the shell is inset `elevationMargin` from the
+  surface on every side, so its rounded AA edge never lands on the last surface
+  pixel column (the #589 case).
 - **Transparent frame**: the window is `elevationMargin` (8px) larger than the
   panel on every side; the shell is anchored with `margins: elevationMargin`.
   The rounded panel must NOT touch the surface boundary or its AA edge lands on
@@ -168,6 +193,10 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   shell }` keeps the transparent margin click-through. (Same pattern as
   caelestia/end-4 `elevationMargin`.)
 - Dismiss: `HyprlandFocusGrab` when `isOpen && focusGrab`; Esc closes.
+- **Colour model (rule 6)**: the panel/bar background is `Colors.surface`;
+  content inside a panel is built from `surface_container*` variants (e.g. tiles
+  `surface_container_high`, media container `surface_container_low`).
+  `PopupBase.contentColor` defaults to `Colors.surface`.
 - No border on any panel: `contentBorderWidth: 0` (default). The shell Rectangle
   still keeps `contentBorderColor` but draws nothing while the width is 0.
 - Wire: bar invokes `popup.toggle()` from a MouseArea; popup sets `anchorWindow`
@@ -175,17 +204,43 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 - Dynamic height: derived popup sets `contentHeight` from `layout.implicitHeight`
   (+ padding); a `ListView` is capped at `maxListHeight` and scrolls past it.
   Content anchored top/left/right with `anchors.margins` = padding.
-- Window resize is decoupled from the shell animation: resize the layer-shell
-  surface every frame is laggy. `windowHeight` grows immediately (shell animates
-  inside a larger transparent surface, no clipping) and shrinks only after the
-  collapse animation finishes (single resize via `shrinkTimer`).
+- **The layer surface is a fixed tall size for the whole open** (`windowHeight =
+  panelMaxHeight` = screenHeight − bar − gap − 24, set once in `open()`,
+  `Component.onCompleted`). It is NEVER resized while open — resizing a
+  layer-shell surface makes the compositor reconfigure/remap it and the panel
+  flashes (content vanishes for a frame, redraws). The tall transparent surface
+  is free: the panel is top-anchored, `mask: Region { item: shell }` clips input
+  to the shell, everything below is click-through. This is the fix for the
+  expand/shrink glitch on the editor/settings pages.
+- **Animated height**: the shell Rectangle's `height` binds to `settledHeight`
+  (NOT `windowHeight`) with a 260ms OutCubic `Behavior on height`, `enabled:
+  isOpen` so the `open()`-time set lands instantly. `settledHeight` tracks
+  `contentHeight` directly (NO debounce), so list add/remove and view swaps ease
+  in at once. `contentHeight` never touches the surface, so animating it cannot
+  reconfigure the window.
+- **List add/remove animates**: `ListView.model` is a `ScriptModel { values:
+  … }`, NOT the raw array. A raw array rebuilds every delegate on any change, so
+  the list snaps; ScriptModel only creates/destroys the changed delegates, which
+  lets the `add` (fade in), `remove` (fade out) and `displaced` (y slide)
+  transitions run. Used in both `BluetoothPanel` and `NetworkPanel`.
+- Editor/list swaps and settings-page growth animate for free since both drive
+  `contentHeight`. The shell sets `clip: true` to hide content during the ease;
+  safe because it is inset `elevationMargin` from the surface edge (never the
+  #589 case).
+- **`open()`** maps the window first (`visible = true`), then sets the height in
+  a `Qt.callLater` and flips `isOpen`. A hidden window is not polished, so
+  `contentHeight` is stale until the window is mapped; measuring before mapping
+  made the panel take its real height only after being opened once. Setting the
+  height while `isOpen` is still false (Behavior disabled) makes it land
+  instantly; the fade-in follows. The surface is sized once per open.
 - Child item stacking: a full-size `MouseArea` (row click/hover) MUST be declared
   BEFORE the clickable children, else it covers their MouseAreas and eats clicks.
 
 ## Calendar
 - Pure QML, no backend (Rust only if events/holidays/remote ever needed).
-- `Clock` (bar) is clickable (`signal clicked`, hover tint `primary`) ->
-  `calendarPanel.toggle()`; panel anchors under the centered clock.
+- `Clock` (bar) is clickable (`signal clicked`, hover bg `surface_container_high`
+  pill + hover tint `primary`) -> `calendarPanel.toggle()`; panel anchors under
+  the centered clock.
 - `CalendarPanel.qml` (PopupBase): state `viewDate` (1st of shown month) +
   `selectedDate`; `gridDays` JS array = leading blank days + month days + trailing
   pad to full weeks (Mon-first offset `(new Date(y,m,1).getDay()+6)%7`).
@@ -238,14 +293,21 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 - Device: `.type` (`DeviceType.Wifi`/`Wired`), `.connected`, `.networks.values`.
 - WifiDevice: `.scannerEnabled` (rw; true starts scan), set true on panel open /
   false on close (scan only while open).
+- `NetStatus` mirrors the bluetooth scan model: `ready` (= wifi on, hw not
+  blocked, device present), `scanning` intent flag, `startScan()`/`stopScan()`
+  with a 20s `scanTimer`; `onScannerEnabledChanged` syncs `scanning` false when
+  the device stops scanning. Panel header swaps the refresh glyph for the shared
+  `Spinner` while `scanning` (fixed header height) and cannot re-press it.
 - WifiNetwork: `.name .connected .known .state .stateChanging .signalStrength`
   (0..1) `.security .nmSettings`, `.connect() .connectWithPsk(psk) .disconnect()
   .forget()`. `nmSettings[0]` is `NMSettings` (`.read() .write(map) .forget()`).
 - `NetStatus.status`: "wired" | "wifi" | "wifi-off" | "wifi-disconnected".
 - "networking disabled" == no devices / backend None (pure Quickshell API, no
   global NM toggle). Saved-but-out-of-range history is NOT listed by the API.
-- Panel: scan on open, refresh, connect (ask PSK inline when unknown+secure),
-  reconnect, edit (name / hidden checkbox / security + password), forget.
+- Panel (`contentWidth: 360`): scan on open, refresh, connect (ask PSK inline
+  when unknown+secure), reconnect, edit (name / hidden checkbox / security +
+  password), forget; empty text is `scanning ? "searching for networks…" :
+  "no networks found"`.
 
 ## Bluetooth
 - Source: `Quickshell.Bluetooth` (`Bluetooth` singleton + `BluetoothAdapter`
@@ -256,18 +318,70 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   (`BluetoothAdapterState`: Disabled/Enabled/Disabling/Blocked/Enabling),
   `.devices` (all known: paired/bonded + discovered).
 - Device: `.name` (rw alias) `.deviceName .address .connected .paired .bonded
-  .pairing .trusted .blocked .batteryAvailable .battery` (0..1) `.icon` `.state`
-  (`BluetoothDeviceState`: Conn/ing/Disconnecting/Disconnected),
-  `.connect() .disconnect() .pair() .forget()`.
+  .pairing .trusted` (rw) `.blocked` (rw) `.wakeAllowed` (rw) `.batteryAvailable
+  .battery` (0..1) `.icon` `.state`
+  (`BluetoothDeviceState`: Connecting/Connected/Disconnecting/Disconnected),
+  `.connect() .disconnect() .pair() .cancelPair() .forget()`.
 - Bluetooth has NO rfkill-style "hardware blocked" like wifi; only `Blocked`
   state. Derive status from `enabled` + adapter state.
-- Panel: discover on open (`adapter.discovering = isOpen`), refresh, toggle
-  adapter, list known devices, row click connect/disconnect, forget (paired only).
-  No edit page (unlike wifi).
+- **Power-state gate (root cause of "Resource Not Ready")**: writing
+  `adapter.discovering` while the adapter is Enabling/Disabling/Disabled/Blocked
+  makes BlueZ reject it. `BluetoothStatus.ready` = `adapterState === Enabled`;
+  every discovery/adapter write goes through it. The old code set
+  `discovering = isOpen` directly, which fired during the power-on transition.
+- **Discovery owns a scan window**: `BluetoothStatus.scanning` is our intent flag
+  (NOT `adapter.discovering`); `startScan()` gates on `ready`, sets it true and
+  starts a 20s `scanTimer`, `stopScan()` clears both (and `discovering` only if
+  still Enabled). `onDiscoveringChanged` syncs `scanning` back to false whenever
+  BlueZ stops discovery (device found / hardware timeout) so the spinner always
+  clears. Panel `onIsOpenChanged`: `startScan()` on open, `stopScan()` on close +
+  `closeEditor()`.
+- `BluetoothStatus.activate(device)` = single entry point for the row action:
+  `pairing → cancelPair()`, `connected → disconnect()`, `paired||bonded →
+  connect()`, else `pair()`. Panel/row never call the raw device fns directly
+  except the explicit forget/disconnect/cancel signals.
+- `BluetoothStatus.sortedDevices` = connected-first, then paired/bonded, then
+  A→Z (reads device fields inside the binding so it re-sorts on connect/pair).
+- Panel (`components/Popups/BluetoothPanel.qml`, `contentWidth: 380`):
+  header (`devices` / `bluetooth off` / `bluetooth blocked` / `no adapter`) +
+  **refresh button that becomes a `Spinner` while `scanning` and cannot be
+  pressed again** (the `Spinner` is non-interactive by default, so a click on
+  it does nothing) + **discoverable toggle** (`\u{ea70}` glyph, `sizeFactor: 1.2`
+  same as refresh, `tint primary` when `adapter.discoverable`; toggling sets
+  `discoverableTimeout: 120` then `discoverable = true` and calls
+  `markHeightImmediate()`, and a status line at the **bottom** of the column (so
+  it eases in from below as the panel grows) shows `discoverable as “<name>”`) +
+  power `ToggleSwitch`; `ListView` of `BluetoothRow`; empty text is
+  `scanning ? "searching for devices…" : "no devices found"`.
+- `BluetoothRow`: row click = connect/disconnect, **right click or gear
+  (`\u{f013}`) opens the editor**, explicit `pair`/`connect`/`cancel`/
+  `disconnect` `ActionButton` (label from device state) + forget (`trash`) when
+  paired. Editor = `view: "edit"` in the panel via a `Loader` (same pattern as
+  `NetworkPanel`).
+- `components/Bluetooth/BluetoothEditor.qml`: back header + address + alias
+  `FieldLabel` (empty falls back to `deviceName`) + `CheckRow`s for
+  `trusted` / `wakeAllowed` / `blocked` + save & forget; commit writes the
+  properties directly (empty alias → device-provided name).
+- `components/Networking/Spinner.qml` (shared with the network panel): rotating
+  `f0450` glyph, `running: visible`, box sized like `IconButton` (`0.7 *
+  barHeight * sizeFactor`) so it swaps in place without changing layout. It is
+  non-interactive by default (`MouseArea.enabled: interactive`), so a click on a
+  scanning spinner is a no-op; set `interactive: true` to make it emit
+  `activated` (only `BluetoothRow` does, to cancel a pair/connect). Used in the
+  panel headers and inside rows for busy ops.
+- Hover feedback on primary/accent buttons: `Qt.lighter(Colors.primary, 1.18)`
+  (never `primary_container`, which reads as an unrelated color next to
+  `primary`). Applied in `ActionButton` and the notification action buttons.
 - Device icons mapped from the `.icon` freedesktop string in
   `BluetoothStatus.iconFor()`.
-- NEVER set `adapter.discovering = true` unless `enabled && !blocked`; otherwise
-  BlueZ logs "Resource Not Ready" repeatedly. Gate on adapter state in the panel.
+- IPC: `qs ipc call panel toggle bluetooth` → `Panels.bluetooth` →
+  focused bar → `Bar.toggleBluetoothPanel()` (same routing as launcher/wallpaper).
+- Glyph codepoints verified present in IosevkaTerm Nerd Font (cmap fmt-12):
+  refresh/refresh-spin `f0450`, broadcast `ea70`, gear `f013`, trash `f01b4`,
+  chevron-left `f0141`, bluetooth `f00af`, bluetooth-off `f00b2`, headphones
+  `f02cb`, keyboard `f030c`, mouse `f037d`, phone `f03e3`, watch `f05f6`.
+- NEVER set `adapter.discovering = true` unless `ready`; otherwise BlueZ logs
+  "Resource Not Ready" repeatedly. Gate on adapter state (see `BluetoothStatus`).
 
 ## System tray
 - Source: `Quickshell.Services.SystemTray` (`SystemTray.items` ObjectModel of
@@ -294,15 +408,38 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   (`entries`, newest first, cap 100), the toast queue (`queue`, cap 3 visible),
   and all SQLite access.
 - Server caps on: actions/actionIcons/body/bodyMarkup/bodyHyperlinks/
-  bodyImages/image. `keepOnReload: false` — the DB is our history, so reloads
-  must not re-emit old notifications (would duplicate rows).
+  bodyImages/image/inlineReply/persistence. `keepOnReload: false` — the DB is
+  our history, so reloads must not re-emit old notifications (would duplicate
+  rows).
+- Do Not Disturb: `Notifications.doNotDisturb` (rw bool) suppresses **toasts
+  only**; records are still saved. Toggled from the panel header `IconButton`
+  (bell `f0f3` / bell-off `f1f6`) and reflected on the bar bell.
 - `onNotification(n)`: drop empty ones (`tracked = false`); UPSERT by
-  `(app, n.id)`; else `entryComponent.createObject` + prepend + `enqueue`.
+  `(app, n.id)`; else `entryComponent.createObject` + prepend. Only toast when
+  `!entry.isTransient && !doNotDisturb` — `transient` notifications are never
+  remembered (no panel row, no DB).
 - `NotificationEntry` (`components/Notifications/`): QtObject caching every
   rendered field off the live `Notification` (its props churn) + owns the toast
   timer. Toast lifecycle `toastState: "waiting" | "visible" | "hiding" | "gone"`.
-  NOTE: `transient` is a **QML reserved keyword** — read the notification's with
-  `notification["transient"]` if ever needed.
+  Caches live `actionObjects` (`NotificationAction` handles) next to the
+  `{identifier,text}` copies — invoking goes through `actionObjects` because a
+  rebuilt/restored record has no live server object. Also caches `progress`
+  (from `hints.value`/`hints.progress`, else -1), `hasInlineReply`,
+  `inlineReplyPlaceholder`, `hasActionIcons`, `isTransient`.
+  NOTE: `transient` is a **QML reserved keyword** — the entry property is
+  `isTransient`, read off the notification with `notification["transient"]`.
+- **`imageSource()`**: returns the value verbatim when it contains `://` or
+  starts with `/` (e.g. Telegram's `image://qsimage/N`); only bare names go
+  through `Quickshell.iconPath`. The old code ran provider URLs through
+  iconPath, resolving to nothing → the blank rectangle. Bodies have embedded
+  `<img>` stripped (anti-tracking) and render with `Text.StyledText` + clickable
+  links.
+- **Close semantics** (`Notifications.close(entry, reason)`): `onClosed(reason)`
+  nulls the live ref then routes to the service. `CloseRequested` (the app closed
+  it, e.g. you read the message in Telegram) and `Expired` both **remove** the
+  record from the panel + DB; `Dismissed` hides the toast only (user already
+  acted). `remove()`'s own `dismiss()` re-enters `close()` with `Dismissed`, but
+  `entry.removing` makes that a no-op.
 - Toast timer: strict **5000ms** for Low/Normal. `beginCountdown()` sets
   `remaining = timeout`, `startedAt = Date.now()`. `pauseCountdown()` (hover)
   subtracts the elapsed ms; `resumeCountdown()` (unhover) restarts from the
@@ -320,8 +457,8 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   **Does not call `notification.dismiss()`.**
 - `remove(e)` = drop from `entries`, `dequeue`, `notification.dismiss()`,
   `dbDelete(app, nid)` (values read BEFORE anything is torn down), then
-  `Qt.callLater(() => e.destroy())`. Used by panel row X and by `invokeAction`
-  (unless `resident`).
+  `Qt.callLater(() => e.destroy())`. Used by the panel row trash icon and by
+  `invokeAction` (unless `resident`).
 - `clearAll()` = empty `entries`/`queue` first, mark every entry `removing`,
   `DELETE FROM notifications`, defer `destroy()`, then `dismiss()` the live
   notifications.
@@ -330,7 +467,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   freeing objects while bindings/delegates still referenced them:
   - `entry.destroy()` is **never** called synchronously from an event handler —
     always `Qt.callLater`, so no delegate destroys itself mid-MouseArea.
-  - `entry.removing` guards `remove()`/`forget()`/`finishHide()`/`receive()` so
+  - `entry.removing` guards `remove()`/`close()`/`finishHide()`/`receive()` so
     a record being torn down cannot be revived or double-destroyed.
   - `NotificationEntry.onClosed` sets `root.notification = null` immediately —
     the server frees the `Notification` as soon as that signal returns, so
@@ -338,11 +475,14 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   - Model arrays are emptied before any `destroy()`, so no delegate can observe
     a freed entry.
 - `open(e)`: prefer an action whose `identifier === "default"` (apps use it to
-  raise their window) → `invoke()`; else `focusApp()`: match
+  raise their window) from `actionObjects` → `invoke()`; else `focusApp()`: match
   `Hyprland.toplevels[].lastIpcObject.class/initialClass` against
   `DesktopEntry.startupClass` / `name` / `desktopEntry` / `appName` (lowercased)
   → `Hyprland.dispatch('hl.dsp.focus({ window = "address:0x…" })')`; else
   `Quickshell.execDetached(entry.command)`.
+- `invokeAction(id)` runs the matching `actionObjects` handle, then `remove()`
+  unless `resident`. `sendReply(text)` calls `notification.sendInlineReply` then
+  `remove()`.
 - SQLite: **sqlite3 CLI via `Process`** (argv array, no `sh -c`, no escaping
   bugs beyond `'` → `''`). DB: `~/.config/quickshell/notifications.db`.
   `UNIQUE(app, nid)` + `INSERT … ON CONFLICT(app,nid) DO UPDATE`. `actions`
@@ -350,6 +490,10 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   Read side uses `sqlite3 -json db "SELECT …"` → `JSON.parse`.
   Schema: `ensureSchema()` on `Component.onCompleted`; `load()` runs after
   schema (`schemaProc.onExited`).
+- **Ephemeral images are not persisted**: `persistableImage()` blanks values
+  starting `image://qsimage/` (the client's data is gone after the
+  notification), both on write and on DB load, so restored rows can never show a
+  blank box.
 - DB writes are **serialized** through `writeQueue` + `pumpWrite()`: assigning
   `running = true` on an already-running `Process` silently drops the command,
   so one write runs at a time and `writeProc.onExited` pumps the next.
@@ -398,16 +542,24 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 - Toast card: Low/Normal identical, **no border** + countdown bar pinned to the
   card bottom; Critical = `border.width: 2` + `Colors.error`, no countdown, no
   auto-expire. Close button top-right → `dismissToast`. Body click → `open()`.
+  Circular app icon; real image thumbnail only when `imageSource() !== ""`;
+  action buttons (icon from `hasActionIcons`); inline reply `TextInput` when
+  `hasInlineReply`; client progress bar when `progress >= 0`, else countdown.
+  The old left urgency accent strip was removed — Critical is signalled only by
+  the error border. Everything fully rounded (rule 6).
 - Countdown bar is **inset and centered** (`anchors.horizontalCenter`,
   `bottomMargin: 8`, `width = (cardWidth - 22) * progress`), so it shrinks
   symmetrically toward the middle. A full-width left-anchored bar looks like it
   leaks past the rounded corner. Track `Rectangle`s are deliberately avoided
   here (an inner item in a `ClippingRectangle` trips a render crash).
-- Panel: `NotificationPanel.qml` (`PopupBase`, anchored to the bell): header +
-  count + **clear** button, `ListView` of `NotificationRow` (cap
-  `barHeight * 9`, scrolls).
-- Bar: `NotificationIcon.qml` bell glyph `f0f3` + `error` badge for
-  `Notifications.unread`, anchored `left: clock.right` (center of bar).
+- Panel: `NotificationPanel.qml` (`PopupBase`, anchored to the bell): header
+  (title + count, DND `IconButton`, trash `IconButton` `\u{f01b4}`) +
+  `ScriptModel` `ListView` of `NotificationRow` with add/remove/displaced
+  transitions. List `height = Math.min(list.contentHeight, maxListHeight)` — rows
+  are content-sized, so counting rows was wrong.
+- Bar: `NotificationIcon.qml` bell glyph `f0f3` / bell-off `f1f6` when
+  `doNotDisturb`, `error` badge for `Notifications.unread`, anchored
+  `left: clock.right` (center of bar).
 - `shell.qml` holds a hard ref (`readonly property var notificationService: Notifications`)
   so the singleton instantiates at startup and claims the DBus name before any
   app sends a notification. `ToastHost {}` instantiated there too.
@@ -486,32 +638,38 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 - `services/Screenshot.qml` singleton, `IpcHandler { target: "screenshot" }`:
   - `full(): void`  -> grim all outputs composited into one PNG (grim does this).
   - `monitor(): void` -> `grim -o <Hyprland.focusedMonitor.name>`.
-  - `area(): void` -> sets `regionActive = true` (arms the overlays).
-  - `confirmArea(x, y, w, h): int` (NOT exposed over IPC) -> stores
-    `pendingGeometry`, clears `regionActive`, 120ms `confirmTimer` then captures.
-    The delay lets the overlay surfaces unmap first, otherwise grim captures the
-    dimmed selection UI itself.
+  - `area(): void` -> FREEZE first: run `grim -t png <cache screenshot-freeze.png>`
+    (whole desktop), and only when that `freezeProc` exits 0 set
+    `regionActive = true`. Overlays must never show before the freeze exists.
+  - `confirmArea(x, y, w, h)` (NOT over IPC) -> clears `regionActive`, crops the
+    frozen file with `magick -crop WxH+x+y +repage` and saves+copies it.
+  - `cancelArea()` -> clears `regionActive` + `freezePath`.
+- **Freeze model**: the frozen full-desktop PNG is shown inside the overlays, so
+  the screen looks frozen while dragging, and the saved image is a `-crop` of that
+  static file — NOT a fresh grim grab. This also removes the old race where the
+  overlay UI could bleed into the capture, so no unmount delay is needed.
+  Freeze file = `Quickshell.cachePath("screenshot-freeze.png")` (per-shell cache).
 - Save path: `~/Pictures/Screenshots/Screenshot_<yyyy-MM-dd_HH-mm-ss>.png`
   (`Quickshell.env("HOME")`), then `wl-copy -t image/png < file`. Note `~` and
   `$HOME` are NOT expanded in a positional argv, so the absolute dir is built in QML.
-- `capture()` runs `sh -c 'd="$1"; n="$2"; shift 2; mkdir -p "$d"; grim "$@"
-  "$d/$n" && wl-copy -t image/png < "$d/$n" >/dev/null 2>&1' sh <dir> <name>
-  <grim-args...>`: dir/name/flags are positional ARGUMENTS, never interpolated,
-  so nothing drawn by the user can inject shell. `grim` is hardcoded inside the
-  script, the rest of argv is its args (this is why dir/name come first, `shift 2`,
-  then `"$@"` = grim flags+geometry). NOT `command: [grim, ...]` — the sh wrapper
-  is needed for mkdir + wl-copy.
-- `grim -g` wants `"x,y WxH"` and `pendingGeometry` is stored in exactly that form
-  (no stripping). grim positions multi-mon at the output origin; single-monitor
-  correct.
+- Two `sh -c` wrappers, both with dir/name as `$1/$2` positional ARGUMENTS (never
+  interpolated, so nothing drawn can inject shell), `mkdir -p` inside:
+  - `capture()` (full/monitor): `sh -c 'd="$1"; n="$2"; shift 2; mkdir -p "$d";
+    grim "$@" "$d/$n" && wl-copy ...' sh <dir> <name> <grim-flags...>` — grim
+    hardcoded, rest of argv is its flags (`shift 2`).
+  - crop (area): `sh -c '... magick "$s" -crop "$g" +repage "$d/$n" && wl-copy ...'
+    sh <dir> <name> <freeze-path> <geom>` — `-crop` geometry is `WxH+x+y`.
+  NOT `command: [grim, ...]` — the sh wrapper is needed for mkdir + wl-copy.
 - **`wl-copy` forks a background daemon** (unless `-f`): it inherits the sh
   process's stdout/stderr, so without `>/dev/null 2>&1` the `Process` never sees
   EOF and the NEXT capture is silently dropped (assigning `running = true` on a
   running Process is a no-op). The redirect is required, not cosmetic.
 - `components/Screenshot/RegionSelect.qml`: per-screen fullscreen `PanelWindow`,
   `WlrLayer.Overlay`, `WlrKeyboardFocus.Exclusive`, `ExclusionMode.Ignore`,
-  `focusable: true`. Four dim `Rectangle`s (top/bottom/left/right) leave the
-  selection lit; border `Colors.primary`; live `WxH` label. Drag = draw,
+  `focusable: true`. Shows the frozen frame as an `Image` offset by
+  `-screen.x/-screen.y` at native size (full-desktop image, own slice per monitor);
+  four dim `Rectangle`s (top/bottom/left/right) leave the selection lit; border
+  `Colors.primary`; live `WxH` label. Drag = draw,
   release = `confirmArea(screen.x+selX, screen.y+selY, w, h)` (local→global),
   Esc / right-click = `cancelArea()`. Focus via `Qt.callLater(bg.forceActiveFocus)`
   in `onVisibleChanged` (layer surface must be mapped first).
@@ -521,6 +679,148 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 - Hyprland: `Print` -> `qs ipc call screenshot area`, `CTRL + Print` -> `... full`,
   `SUPER + Print` -> `... monitor` (`~/.config/hypr/hyprland.lua`; noctalia
   screenshot bindings removed).
+
+## OSD
+- Pure LISTENER, no IPC/keybinds: volume/mic/brightness are already driven by
+  `wpctl`/`brightnessctl` from `~/.config/hypr/hyprland.lua`; this only observes
+  the resulting state and shows a popup.
+- `services/Osd.qml` singleton (registered in `services/qmldir`): state
+  `type` (`"volume"|"mic"|"brightness"|""`), `value` (0..1), `muted`, `visible`,
+  computed `icon`; `show(kind, level, muted)` / `hide()`; signals `shown`/`hidden`;
+  2500ms `hideTimer`. `visible` is the semantic "should be on screen" flag that the
+  bar follows (`shown` → open popup, `hidden` → close); it is NOT the popup's
+  transient `isOpen`.
+- Audio: `Quickshell.Services.Pipewire`. `PwObjectTracker { objects:
+  [Pipewire.defaultAudioSink, Pipewire.defaultAudioSource] }` is REQUIRED or
+  `PwNodeAudio.volume`/`.muted` are invalid. `sinkNode =
+  Pipewire.defaultAudioSink.audio`, `sourceNode = ...defaultAudioSource.audio`.
+  `Connections` on each for `onVolumeChanged`/`onMutedChanged` → `show(...)`.
+  Per-node first-load flags (`firstSinkVolume` etc.) skip the initial sync event
+  (and a fresh bind after a device swap) so the OSD does not pop on startup.
+- Brightness: no Pipewire API. `Process` `ls /sys/class/backlight | head -1` to
+  detect the device; two `FileView` reading `max_brightness` and `brightness`;
+  `Process udevadm monitor --kernel --subsystem-match=backlight` (SplitParser) →
+  on a line containing `change`, `brightnessFile.reload()` → `show("brightness",
+  val/max, false)`. `brightnessFile.onLoaded` ignores reads until `maxBrightness
+  > 0` (the file can load before `max_brightness`; scaling against the default
+  made the next correct read look like a change → spurious boot OSD). A
+  `brightnessReady` flag skips the first valid read.
+- **Startup suppression**: `show()` early-returns until `startupDone`, set true by
+  a 1200ms timer after startup, so the initial Pipewire/sysfs sync and any boot
+  uevent cannot pop an OSD when nothing was changed.
+- No `brightnessctl` invocation here — only reads sysfs; the keybind changes it.
+- Icons are raw Nerd Font codepoints (NOT `Quickshell.iconPath`), matching the bar:
+  high `U+F057E`, medium `U+F0580`, low `U+F057F`, mute `U+F075F`,
+  mic `U+F036C`, mic-off `U+F036D`, brightness `U+F00E0`
+  (`U+F00E0` = `md-brightness-6`). All verified present in IosevkaTerm Nerd Font.
+- `components/Popups/OsdPopup.qml` (`PopupBase`, anchored to the clock):
+  `focusGrab: false` — the OSD must never steal typing focus nor be dismissed by a
+  click (PopupBase's `HyprlandFocusGrab` would). Content `RowLayout`: a FIXED
+  `Item` slot (24px) holding the icon centred both ways (so a glyph's width can
+  never resize the slider; icon + slot stay static), then an 8px track
+  (`surface_container_highest`, `Layout.fillWidth`, `Layout.alignment:
+  Qt.AlignVCenter`) whose left-anchored fill has `width = track.width * Osd.value`,
+  coloured `Osd.muted ? Colors.outline : Colors.primary`. `contentWidth: 220`,
+  `contentHeight: 44`, `radius: contentHeight/2` → full pill. Everything
+  vertically centred (`Layout.alignment: Qt.AlignVCenter`). NO percentage text.
+- `components/Bar/Bar.qml`: instantiates one `OsdPopup` (anchor clock) and a
+  `Connections { target: Osd }` gated to the focused monitor
+  (`Hyprland.focusedMonitor.name === bar.hyprMonitor.name`), so the OSD appears
+  only on the monitor with focus — same routing idea as the launcher/wallpaper IPC.
+- `shell.qml`: hard ref `readonly property var osdService: Osd` so the singleton
+  (and its Pipewire tracker / backlight watcher) binds at startup.
+
+## Power
+- Menu opens from the bar's battery indicator: it is a `PopupBase` (`PowerPanel`),
+  anchored to the `Battery` item, same routing model as bluetooth/network.
+  Battery has a hover background (`surface_container_high`, pill radius) + click;
+  IPC `qs ipc call panel toggle power` → `Panels.power` → focused bar →
+  `Bar.togglePowerPanel()`.
+- **Power mode = Quickshell-native, no extra tool.** `Quickshell.Services.UPower`
+  exports singleton `PowerProfiles` with `profile` (rw enum
+  `PowerProfile.{PowerSaver,Balanced,Performance}`), `hasPerformanceProfile`
+  (ro), `degradationReason` (ro, `PerformanceDegradationReason.{None,LapDetected,
+  HighTemperature}`), `holds` (ro). Writing `profile` drives power-profiles-daemon,
+  which on this machine maps `PlatformDriver=platform_profile` → the ACPI
+  `platform_profile` (same knob openomen's `power` command would touch).
+- **Fan = external `openomen`, no Quickshell API.** `services/Power.qml` shells
+  out. Reads (`openomen fan status`) need no privileges; writes via the existing
+  NOPASSWD sudoers rule: `["sudo","-n","/usr/local/bin/openomen","fan",
+  "max"|"auto"]`. `pwm1_enable` at `/sys/devices/platform/hp-wmi/hwmon/hwmon7` is
+  root-only, hence sudo.
+- `services/Power.qml`: `fanMax` (bool), `fanReady`, `fanBusy`,
+  `fanStatusText` (`"max"`/`"auto"`). **No polling and no RPM tracking** —
+  `openomen fan status` forks a whole interpreter, so polling it burns CPU.
+  `refresh()` runs ONE status read (to learn the current mode so the toggle flips
+  the right way) on panel open; `setFanMax(v)` runs the set command once, then a
+  single `refresh()`. `applyFanStatus()` parses only the `Fan Status:` line.
+- `components/Power/OptionRow.qml`: shared button for BOTH the mode selection
+  and the fan toggle. No radio/toggle widget: the whole row's background turns
+  `primary` (text + leading `glyph` `on_primary`) when `selected`, transparent/
+  hover otherwise. `glyph` + optional `label` + optional `trailing` text.
+  `signal activated`.
+- `components/Popups/PowerPanel.qml` (`contentWidth: 340`): header = battery icon
+  + big `%` + state text (`charging`/`discharging`/`fully charged`/…) + `timeToFull`
+  (`Xh Ym to full`) / `timeToEmpty` (`Xh Ym remaining`) + a rounded level bar
+  (`error` fill ≤15%, else `primary`) + secondary line `energy/capacity Wh ·
+  changeRate W · health %`; then "power mode" rows (power saver / balanced /
+  performance, each with its profile glyph `\udb83\ude63` / `\uf24e` /
+  `\udb81\udcc5`; performance disabled unless `hasPerformanceProfile`) + a
+  degradation note when `degradationReason != None`; then "fan" section with the
+  single max/auto `OptionRow` (`glyph \udb85\udf97`). Fan RPM is deliberately NOT
+  shown.
+- `Bar.qml`: `Battery { open: powerPanel.isOpen; onClicked: powerPanel.toggle() }`
+  + one `PowerPanel` anchored to it.
+
+## Control Center
+- Opens by **right-clicking empty bar space** (no bar button). The bar's
+  background `Rectangle` carries a `MouseArea { acceptedButtons: Qt.RightButton }`
+  declared BEFORE the bar items, so item MouseAreas sit on top and win; only
+  empty bar area reaches it. Same routing model as the other panels: it is a
+  `PopupBase` (`ControlCenterPanel`) anchored to `anchorItem: null` → hairline
+  centered over the screen (PopupBase centers on the whole monitor width when no
+  anchor item is given). IPC: `qs ipc call panel toggle controlcenter` →
+  `Panels.controlCenter` → focused bar → `Bar.toggleControlCenterPanel()`.
+- `components/ControlCenter/ControlTile.qml`: square tile (radius 24, matching
+  the notification cards), `glyph`/`detail`/`active`/`interactive`; `activated`
+  (left) + `secondaryActivated` (right) via one contained MouseArea with
+  `acceptedButtons: Left | Right`. Selected → `primary` bg + `on_primary`
+  glyph; idle → `surface_container_high`; hover → `surface_container_highest`.
+  **No labels**: state is shown by the glyph + colour. Optional `detail` line
+  (connected wifi/bluetooth device name) sits under the icon; blank hides it.
+  Glyph is centred, nudged up when a detail line is present; glyph cross-fades
+  on change.
+- `components/ControlCenter/MediaBlock.qml`: **UI placeholder only**, no Mpris
+  wiring. Art placeholder (`surface_container_highest`, music glyph), title/artist
+  lines, static seek bar, and prev / play-pause / next round `IconButton`s
+  (`f04ae`/`f040a`/`f04ad`). Signals `previous`/`playPause`/`next` are emitted but
+  ignored until a player service lands. (`Quickshell.Services.Mpris` exists if
+  needed later.) Wrapped in its own `surface_container_low` rounded container.
+- `components/Popups/ControlCenterPanel.qml` (`contentWidth: 340`): 2x3 `Grid` of
+  `ControlTile` + media container below. Tile map:
+  1 network  L: toggle `Networking.wifiEnabled` (gated on
+    `!NetStatus.wifiHardwareBlocked`)  R: open `NetworkPanel`; detail = connected
+    SSID (or wired device name); blank when off/disconnected
+  2 bluetooth L: toggle `BluetoothStatus.adapter.enabled`  R: open
+    `BluetoothPanel`; detail = name of first connected device; blank when
+    off/none
+  3 power    L: cycle `PowerProfiles.profile`
+    saver→balanced→performance→saver (skips performance when
+    `!hasPerformanceProfile`)  R: open `PowerPanel`; glyph follows the current
+    profile (see icons below)
+  4 night light L: placeholder toggle (visual only, no effect yet)
+  5 dnd       L: toggle `Notifications.doNotDisturb`
+  6 display   L: placeholder (visual only, no effect yet)
+- Power-profile glyphs (verified present in IosevkaTerm): power saver
+  `\udb83\ude63`, balanced `\uf24e`, performance `\udb81\udcc5`; control-center
+  power tile is `active` only when the profile is NOT balanced (balanced = idle,
+  the "normal" state).
+- Opening a panel from a tile: the tile calls `ControlCenterPanel.requestPanel(name)`
+  which closes the control center and emits `panelRequested(name)`; the **Bar**
+  handles it and opens the matching panel (panels live in the Bar, not in the
+  control center, so a single focus grab stays alive at a time).
+- `components/Bar/Bar.qml`: one `ControlCenterPanel` (anchor `null`) +
+  `toggleControlCenterPanel()`; `onPanelRequested` maps network/bluetooth/power.
 
 ## Communication design
 - Transport: Quickshell IPC (`qs ipc call`). Native/stable interface, zero coupling

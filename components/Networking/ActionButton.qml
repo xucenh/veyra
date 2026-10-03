@@ -12,12 +12,16 @@ Rectangle {
 
     implicitWidth: Math.max(text.implicitWidth + 32, Math.round(barHeight * 2.4))
     implicitHeight: Math.round(barHeight * 0.9)
-    radius: 10
+    radius: height / 2
     color: root.accent
-        ? (hover.containsMouse ? Colors.primary_container : Colors.primary)
+        ? (hover.containsMouse ? Qt.lighter(Colors.primary, 1.18) : Colors.primary)
         : (hover.containsMouse ? Colors.surface_container_highest : Colors.surface_container_high)
     border.width: 1
     border.color: root.accent ? Colors.primary : Colors.outline_variant
+
+    Behavior on color {
+        ColorAnimation { duration: 140; easing.type: Easing.InOutQuad }
+    }
 
     Text {
         id: text

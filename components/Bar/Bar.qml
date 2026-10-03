@@ -26,6 +26,14 @@ PanelWindow {
         id: background
         anchors.fill: parent
         color: Colors.surface
+
+        // Right-click on empty bar space opens the control center. Declared
+        // before the bar items so their own MouseAreas sit on top and win.
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.RightButton
+            onClicked: controlCenterPanel.toggle()
+        }
     }
 
     Workspaces {
@@ -89,6 +97,8 @@ PanelWindow {
         anchors.rightMargin: 10
         anchors.verticalCenter: parent.verticalCenter
         barHeight: bar.height
+        open: powerPanel.isOpen
+        onClicked: powerPanel.toggle()
     }
 
     NetworkPanel {
@@ -140,11 +150,71 @@ PanelWindow {
         barHeight: bar.height
     }
 
+    OsdPopup {
+        id: osdPopup
+        anchorWindow: bar
+        anchorItem: clock
+        barHeight: bar.height
+    }
+
+    PowerPanel {
+        id: powerPanel
+        anchorWindow: bar
+        anchorItem: battery
+        barHeight: bar.height
+    }
+
+    ControlCenterPanel {
+        id: controlCenterPanel
+        anchorWindow: bar
+        anchorItem: null
+        barHeight: bar.height
+
+        // Open the requested panel on this same bar, under its tray item.
+        onPanelRequested: name => {
+            if (name === "network")
+                networkPanel.toggle();
+            else if (name === "bluetooth")
+                bluetoothPanel.toggle();
+            else if (name === "power")
+                powerPanel.toggle();
+        }
+    }
+
+    // Show the OSD on the monitor that owns the focused workspace only, so a
+    // volume/brightness change does not light up every bar at once.
+    Connections {
+        target: Osd
+        enabled: bar.hyprMonitor !== null
+            && Hyprland.focusedMonitor !== null
+            && Hyprland.focusedMonitor.name === bar.hyprMonitor.name
+
+        function onShown() {
+            osdPopup.open();
+        }
+
+        function onHidden() {
+            osdPopup.close();
+        }
+    }
+
     function toggleWallpaperPanel() {
         wallpaperPanel.toggle();
     }
 
     function toggleLauncherPanel() {
         launcherPanel.toggle();
+    }
+
+    function toggleBluetoothPanel() {
+        bluetoothPanel.toggle();
+    }
+
+    function togglePowerPanel() {
+        powerPanel.toggle();
+    }
+
+    function toggleControlCenterPanel() {
+        controlCenterPanel.toggle();
     }
 }
