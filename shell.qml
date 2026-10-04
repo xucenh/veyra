@@ -32,6 +32,18 @@ ShellRoot {
         running: true
     }
 
+    // Native blue-light filter daemon. It binds Hyprland's CTM protocol and
+    // stays alive for as long as the shell runs; NightLight talks to it over a
+    // Unix socket. The daemon's single-instance guard survives shell reloads.
+    Process {
+        id: nightLightDaemon
+        command: [qsnative, "nightlight", "daemon"]
+        running: true
+    }
+
+    // Keep the singleton (and its socket client) instantiated from startup.
+    readonly property var nightLightService: NightLight
+
     Variants {
         model: Quickshell.screens
         WallpaperBackground {}
@@ -99,6 +111,11 @@ ShellRoot {
             const target = root.focusedBar();
             if (target)
                 target.toggleControlCenterPanel();
+        }
+        function onNightLightChanged() {
+            const target = root.focusedBar();
+            if (target)
+                target.toggleNightLightPanel();
         }
     }
 

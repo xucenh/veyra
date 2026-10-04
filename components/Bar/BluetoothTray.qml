@@ -27,8 +27,11 @@ Item {
         return Colors.on_surface;
     }
 
-    implicitWidth: Math.round(barHeight * 0.72) + 12
+    readonly property bool shown: BluetoothStatus.enabled
+
+    implicitWidth: shown ? Math.round(barHeight * 0.72) + 12 : 0
     implicitHeight: barHeight
+    visible: shown
 
     Rectangle {
         anchors.fill: parent

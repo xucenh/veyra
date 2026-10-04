@@ -164,6 +164,13 @@ PanelWindow {
         barHeight: bar.height
     }
 
+    NightLightPanel {
+        id: nightLightPanel
+        anchorWindow: bar
+        anchorItem: clock
+        barHeight: bar.height
+    }
+
     ControlCenterPanel {
         id: controlCenterPanel
         anchorWindow: bar
@@ -178,6 +185,8 @@ PanelWindow {
                 bluetoothPanel.toggle();
             else if (name === "power")
                 powerPanel.toggle();
+            else if (name === "nightlight")
+                nightLightPanel.toggle();
         }
     }
 
@@ -216,5 +225,9 @@ PanelWindow {
 
     function toggleControlCenterPanel() {
         controlCenterPanel.toggle();
+    }
+
+    function toggleNightLightPanel() {
+        nightLightPanel.toggle();
     }
 }

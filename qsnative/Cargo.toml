@@ -3,11 +3,8 @@ name = "qsnative"
 version = "0.1.0"
 edition = "2021"
 
-[[bin]]
-name = "qsnative"
-path = "src/main.rs"
-
-[profile.release]
-opt-level = "z"
-lto = true
-strip = true
+[dependencies]
+wayland-client = { version = "0.31", default-features = false }
+wayland-backend = { version = "0.3", default-features = false }
+wayland-protocols = { version = "0.32", default-features = false, features = ["client"] }
+wayland-scanner = { version = "0.31", default-features = false }

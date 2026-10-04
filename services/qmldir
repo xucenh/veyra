@@ -9,3 +9,4 @@ singleton Launcher 1.0 Launcher.qml
 singleton Screenshot 1.0 Screenshot.qml
 singleton Osd 1.0 Osd.qml
 singleton Power 1.0 Power.qml
+singleton NightLight 1.0 NightLight.qml

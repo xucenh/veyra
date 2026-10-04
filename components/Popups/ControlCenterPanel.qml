@@ -14,7 +14,7 @@ import qs.components.ControlCenter
 //   1 network  left: toggle wifi   right: open NetworkPanel
 //   2 bluetooth left: toggle adapter right: open BluetoothPanel
 //   3 power    left: cycle profile right: open PowerPanel
-//   4 night    left: placeholder toggle (no effect yet)
+//   4 night    left: toggle night light  right: open NightLightPanel
 //   5 dnd      left: toggle notifications do-not-disturb
 //   6 display  left: placeholder (no effect yet)
 //
@@ -30,9 +30,6 @@ PopupBase {
     readonly property int tileWidth: Math.round(
         (contentWidth - root.padding * 2 - root.tileGap * (root.columns - 1)) / root.columns)
     readonly property int tileHeight: Math.round(root.tileWidth * 0.82)
-
-    // Night light is a placeholder: this only drives the visual toggle.
-    property bool nightLight: false
 
     contentWidth: 340
     contentHeight: layout.implicitHeight + root.padding * 2
@@ -155,8 +152,9 @@ PopupBase {
                 height: root.tileHeight
                 barHeight: root.barHeight
                 glyph: "\u{f0594}"
-                active: root.nightLight
-                onActivated: root.nightLight = !root.nightLight
+                active: NightLight.enabled
+                onActivated: NightLight.toggle()
+                onSecondaryActivated: root.requestPanel("nightlight")
             }
 
             ControlTile {

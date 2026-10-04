@@ -5,6 +5,8 @@ use std::process::Command;
 use std::thread;
 use std::time::{Duration, SystemTime};
 
+mod nightlight;
+
 const DEFAULT_REL: &str = ".config/quickshell/matugen.colors";
 const WALLPAPER_REL: &str = ".config/quickshell/wallpaper.state";
 const POLL: Duration = Duration::from_millis(1000);
@@ -154,7 +156,19 @@ fn main() {
             },
             other => Err(format!("unknown wallpaper mode {other:?} (get|set)")),
         },
-        other => Err(format!("unknown mode '{other}' (read|send|watch|wallpaper)")),
+        "nightlight" => match env::args().nth(2).as_deref() {
+            Some("daemon") => nightlight::daemon(),
+            Some("set") => {
+                let args: Vec<String> = env::args().skip(3).collect();
+                nightlight::set(&args)
+            }
+            other => Err(format!(
+                "unknown nightlight mode {other:?} (daemon|set <kelvin> [gamma])"
+            )),
+        },
+        other => Err(format!(
+            "unknown mode '{other}' (read|send|watch|wallpaper|nightlight)"
+        )),
     };
     if let Err(e) = result {
         eprintln!("qsnative: {e}");

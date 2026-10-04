@@ -3,6 +3,7 @@ qsnative/target/
 
 # Runtime state (machine-local, absolute paths)
 wallpaper.state
+nightlight.state
 
 # Notification history DB (machine-local)
 notifications.db

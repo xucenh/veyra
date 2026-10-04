@@ -45,12 +45,14 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 ├── AGENTS.md
 ├── shell.qml              root: startup sync, watch daemon, UI tree
 ├── matugen.colors         matugen-generated (source of truth)
-├── qsnative/              rust helper (stdlib only)
+├── qsnative/              rust helper (wayland-client + wayland-scanner)
 │   ├── Cargo.toml
-│   ├── src/main.rs
+│   ├── protocols/         vendored hyprland-ctm-control-v1.xml
+│   ├── src/main.rs        CLI dispatch (read/watch/send/wallpaper/nightlight)
+│   ├── src/nightlight.rs  native blue-light filter daemon (CTM protocol)
 │   └── target/release/qsnative
 ├── services/
-│   ├── qmldir             singletons: Colors, NetStatus, BluetoothStatus, Wallpapers, Panels, Notifications, Launcher, Screenshot, Osd, Power
+│   ├── qmldir             singletons: Colors, NetStatus, BluetoothStatus, Wallpapers, Panels, Notifications, Launcher, Screenshot, Osd, Power, NightLight
 │   ├── Colors.qml         Singleton: color props + IpcHandler target "colors"
 │   ├── NetworkStatus.qml  Singleton `NetStatus`: wifi/wired derived status
 │   ├── BluetoothStatus.qml Singleton `BluetoothStatus`: adapter/device derived
@@ -61,6 +63,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   ├── Screenshot.qml     Singleton: grim capture + save + clipboard, IpcHandler target "screenshot"
 │   └── Osd.qml            Singleton: volume/mic/brightness listener + show/hide state
 │   └── Power.qml          Singleton: power profile state + openomen fan control
+│   └── NightLight.qml     Singleton: blue-light filter state + qsnative socket client
 ├── components/
 │   ├── ControlCenter/
 │   │   ├── ControlTile.qml    square toggle tile (left/right click)
@@ -71,7 +74,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   │   ├── Clock.qml      centered time (SystemClock, Minutes)
 │   │   ├── Battery.qml    right side: AC/charge icon + %
 │   │   ├── NetworkTray.qml network status icon
-│   │   ├── BluetoothTray.qml bluetooth status icon
+│   │   ├── BluetoothTray.qml bluetooth status icon (hidden when adapter off)
 │   │   ├── TrayIcon.qml   system tray toggle button
 │   │   └── NotificationIcon.qml bell + unread badge (right of clock)
 │   ├── Calendar/
@@ -97,7 +100,8 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   │   ├── ToggleSwitch.qml   pill toggle
 │   │   ├── IconButton.qml     round glyph button
 │   │   ├── ActionButton.qml   text button
-│   │   └── Spinner.qml        rotating glyph for busy ops (shared, swaps for IconButton)
+│   │   ├── Spinner.qml        rotating glyph for busy ops (shared, swaps for IconButton)
+│   │   └── SliderRow.qml      labelled slider (glyph/label/value + fill track)
 │   ├── Bluetooth/
 │   │   ├── BluetoothRow.qml   one device row (icon/name/battery/actions)
 │   │   └── BluetoothEditor.qml device edit (name/trust/wake/block/forget)
@@ -114,6 +118,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │       ├── LauncherPanel.qml  app launcher popup (under clock)
 │       ├── PowerPanel.qml     battery status + power profile + fan (under battery)
 │       ├── ControlCenterPanel.qml 2x3 quick tiles + media placeholder
+│       ├── NightLightPanel.qml blue-light filter panel (under clock)
 │       └── OsdPopup.qml       volume/mic/brightness OSD pill (under clock)
 ```
 
@@ -313,6 +318,8 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 - Source: `Quickshell.Bluetooth` (`Bluetooth` singleton + `BluetoothAdapter`
   `BluetoothDevice`). Singleton here is `BluetoothStatus`
   (`services/BluetoothStatus.qml`).
+- Bar `BluetoothTray` is **hidden entirely when the adapter is off**
+  (`visible: BluetoothStatus.enabled`); the network tray is unaffected.
 - `Bluetooth.defaultAdapter`, `.devices` (all connected across adapters).
   Adapter: `.enabled` (rw), `.discovering` (rw), `.state`
   (`BluetoothAdapterState`: Disabled/Enabled/Disabling/Blocked/Enabling),
@@ -772,6 +779,46 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 - `Bar.qml`: `Battery { open: powerPanel.isOpen; onClicked: powerPanel.toggle() }`
   + one `PowerPanel` anchored to it.
 
+## Night Light
+- Native blue-light filter, no external tool (no hyprsunset/gammastep/screen
+  shader). `qsnative nightlight` binds Hyprland's privileged
+  `hyprland_ctm_control_manager_v1` protocol and sets a 3x3 CTM per `wl_output`
+  — the same mechanism hyprsunset uses. Filter applies only while the binding
+  client is alive, so it runs as a **persistent daemon**.
+- `qsnative/src/nightlight.rs`: `matrix_for_kelvin()` = Tanner Helland
+  black-body approximation (6500K = neutral, all 1.0); `ctm_for()` builds the
+  diagonal row-major CTM, `kelvin == 0` = identity (off). `daemon()` binds CTM
+  manager + all `wl_output`s, listens on a Unix socket
+  (`$XDG_RUNTIME_DIR/qsnative-nightlight.sock`), reapplies to every output
+  (incl. hotplugged — `wl_registry Global` handler). A **single-instance
+  guard** (connect-probe) stops shell reloads from stacking daemons (a second
+  daemon exiting would reset the CTM). `libc poll()` (hand-declared, no deps)
+  multiplexes wayland fd + listener + all client fds; holds one connection per
+  shell so QML's persistent `Socket` never sees `PeerClosedError`. Protocol XML
+  vendored in `qsnative/protocols/`, loaded via `wayland_scanner` macros
+  (no `build.rs`; `protocols/` path is relative to the crate root).
+- CLI: `qsnative nightlight daemon` (persistent), `qsnative nightlight set
+  <kelvin> [gamma]` (one-shot: connect, send `<kelvin>|<gamma>`, exit).
+- `services/NightLight.qml` singleton: `enabled` (bool), `temperature` (K,
+  1900..6500, default 4000; kept even while disabled), `tempLabel`
+  (candlelight/cozy/warm/soft/neutral/daylight). `apply()` writes
+  `"<kelvin>|100\n"` to the socket (kelvin 0 = off); `toggle()`/`setEnabled()`
+  /`setTemperature()` apply + persist. `persist()` writes `<0|1> <kelvin>` to
+  `~/.config/quickshell/nightlight.state` (gitignored runtime state); startup
+  `restoreProc` reads it back, then `apply()`. `Socket` auto-reconnects
+  (`retryTimer` 1500ms) until the daemon is up. Only warmth is exposed by
+  design — no brightness/gamma UI.
+- `shell.qml`: `Process { command: [qsnative, "nightlight", "daemon"] }` +
+  `readonly property var nightLightService: NightLight` (instantiate at boot).
+- `components/Popups/NightLightPanel.qml` (`PopupBase`, anchor clock): header
+  glyph `\u{f0594}` + title "night light" + `ToggleSwitch`; `SliderRow` for
+  warmth (glyph `\u{f00e0}`, `valueText` kelvin + tempLabel); 5 preset chips
+  (candle 2700 / cozy 3400 / warm 4000 / soft 5000 / day 6500) — clicking a
+  preset enables the filter; status line at bottom.
+- Control Center tile 4: `NightLight.toggle()` on left click (`active:
+  NightLight.enabled`), `requestPanel("nightlight")` on right. `Panels.nightLight`
+  → `shell.qml` Connections → focused bar → `Bar.toggleNightLightPanel()`.
+
 ## Control Center
 - Opens by **right-clicking empty bar space** (no bar button). The bar's
   background `Rectangle` carries a `MouseArea { acceptedButtons: Qt.RightButton }`
@@ -808,7 +855,8 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
     saver→balanced→performance→saver (skips performance when
     `!hasPerformanceProfile`)  R: open `PowerPanel`; glyph follows the current
     profile (see icons below)
-  4 night light L: placeholder toggle (visual only, no effect yet)
+  4 night light L: toggle `NightLight.toggle()`  R: open `NightLightPanel`
+    (`\u{f0594}` glyph)
   5 dnd       L: toggle `Notifications.doNotDisturb`
   6 display   L: placeholder (visual only, no effect yet)
 - Power-profile glyphs (verified present in IosevkaTerm): power saver
@@ -842,6 +890,8 @@ qsnative watch            # poll mtime; on change -> qs ipc call colors update <
 qsnative send             # read + push once via qs ipc (manual/debug)
 qsnative wallpaper get    # print saved wallpaper path ("" if none)
 qsnative wallpaper set P  # save P to ~/.config/quickshell/wallpaper.state
+qsnative nightlight daemon            # persistent CTM blue-light daemon (Unix socket)
+qsnative nightlight set K [gamma]     # one-shot: send <kelvin>|gamma to the daemon
 ```
 
 ## Important
