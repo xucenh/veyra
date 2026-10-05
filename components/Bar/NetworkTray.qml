@@ -1,5 +1,6 @@
 import QtQuick
 import qs.services
+import qs.components.Networking
 
 Item {
     id: root
@@ -7,20 +8,7 @@ Item {
     required property int barHeight
     signal clicked
 
-    readonly property string icon: {
-        switch (NetStatus.status) {
-        case "wired":
-            return "\u{f0200}";
-        case "wifi-off":
-            return "\u{f05aa}";
-        case "wifi":
-            return NetStatus.wifiConnected
-                ? NetStatus.strengthIcon(NetStatus.wifiDevice.signalStrength)
-                : "\u{f05a9}";
-        default:
-            return "\u{f05a9}";
-        }
-    }
+    readonly property string icon: NetStatus.trayIcon
 
     readonly property color tint: {
         if (NetStatus.status === "wifi-off")
@@ -38,14 +26,14 @@ Item {
         color: hover.containsMouse ? Colors.surface_container_high : "transparent"
     }
 
-    Text {
+    TintedIcon {
         anchors.centerIn: parent
-        text: root.icon
-        color: root.tint
-        font.family: "IosevkaTerm Nerd Font"
-        font.pixelSize: Math.round(root.barHeight * 0.46)
+        width: Math.round(root.barHeight * 0.46)
+        height: width
+        path: root.icon
+        tint: root.tint
 
-        Behavior on color {
+        Behavior on tint {
             ColorAnimation { duration: 200; easing.type: Easing.InOutQuad }
         }
     }

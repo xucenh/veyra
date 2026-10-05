@@ -1,0 +1,191 @@
+import QtQuick
+import Quickshell.Services.Mpris
+import qs.services
+import qs.components.Networking
+
+PopupBase {
+    id: root
+
+    readonly property int padding: 16
+    readonly property int gap: 12
+
+    readonly property var player: Media.active
+    readonly property bool seekable: player !== null
+        && player.canSeek && player.positionSupported && player.lengthSupported
+        && player.length > 0
+
+    contentWidth: 340
+    contentHeight: layout.implicitHeight + root.padding * 2
+
+    function loopGlyph() {
+        if (!player || !player.loopSupported)
+            return "\u{f045e}";
+        if (player.loopState === MprisLoopState.Track)
+            return "\u{f045f}";
+        if (player.loopState === MprisLoopState.Playlist)
+            return "\u{f0460}";
+        return "\u{f045e}";
+    }
+
+    Column {
+        id: layout
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.margins: root.padding
+        spacing: root.gap
+        height: Math.max(implicitHeight, 0)
+
+        Row {
+            width: layout.width
+            spacing: 12
+
+            Rectangle {
+                id: art
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.round(root.barHeight * 2.2)
+                height: width
+                radius: 16
+                color: Colors.surface_container_highest
+
+                Text {
+                    anchors.centerIn: parent
+                    visible: Media.artUrl === ""
+                    text: "\u{f075a}"
+                    color: Colors.on_surface_variant
+                    font.family: "IosevkaTerm Nerd Font"
+                    font.pixelSize: Math.round(root.barHeight * 0.85)
+                }
+
+                Image {
+                    anchors.fill: parent
+                    visible: Media.artUrl !== ""
+                    source: Media.artUrl
+                    fillMode: Image.PreserveAspectCrop
+                    smooth: true
+                }
+            }
+
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - art.width - 12
+                spacing: 4
+
+                Text {
+                    width: parent.width
+                    text: Media.hasTrack ? Media.title : "nothing playing"
+                    color: Colors.on_surface
+                    font.pixelSize: Math.round(root.barHeight * 0.42)
+                    font.bold: true
+                    elide: Text.ElideRight
+                }
+
+                Text {
+                    width: parent.width
+                    visible: Media.hasTrack
+                    text: Media.artist
+                    color: Colors.on_surface_variant
+                    font.pixelSize: Math.round(root.barHeight * 0.32)
+                    elide: Text.ElideRight
+                }
+
+                Text {
+                    width: parent.width
+                    visible: Media.hasTrack && Media.album !== ""
+                    text: Media.album
+                    color: Colors.on_surface_variant
+                    font.pixelSize: Math.round(root.barHeight * 0.28)
+                    elide: Text.ElideRight
+                }
+
+                Text {
+                    width: parent.width
+                    visible: player !== null
+                    text: player ? (player.identity || player.dbusName) : ""
+                    color: Colors.on_surface_variant
+                    font.pixelSize: Math.round(root.barHeight * 0.28)
+                    elide: Text.ElideRight
+                }
+            }
+        }
+
+        SliderRow {
+            width: layout.width
+            barHeight: root.barHeight
+            glyph: ""
+            label: ""
+            valueText: root.seekable
+                ? Media.fmt(Media.position) + " / " + Media.fmt(Media.length) : ""
+            from: 0
+            to: root.seekable ? Media.length : 1
+            value: root.seekable ? Media.position : 0
+            onMoved: v => Media.seekTo(v)
+        }
+
+        Row {
+            anchors.horizontalCenter: parent.horizontalCenter
+            spacing: 8
+
+            IconButton {
+                barHeight: root.barHeight
+                sizeFactor: 1.2
+                glyph: "\u{f074e}"
+                tint: (player && player.shuffleSupported && player.shuffle)
+                    ? Colors.primary : Colors.on_surface_variant
+                onActivated: {
+                    if (player && player.canControl && player.shuffleSupported)
+                        player.shuffle = !player.shuffle;
+                }
+            }
+
+            IconButton {
+                barHeight: root.barHeight
+                sizeFactor: 1.2
+                glyph: "\u{f04ae}"
+                tint: (player && player.canGoPrevious)
+                    ? Colors.on_surface_variant : Colors.outline
+                onActivated: {
+                    if (player && player.canGoPrevious)
+                        player.previous();
+                }
+            }
+
+            IconButton {
+                barHeight: root.barHeight
+                sizeFactor: 1.4
+                glyph: Media.isPlaying ? "\u{f03e4}" : "\u{f040a}"
+                tint: Colors.primary
+                onActivated: Media.toggle()
+            }
+
+            IconButton {
+                barHeight: root.barHeight
+                sizeFactor: 1.2
+                glyph: "\u{f04ad}"
+                tint: (player && player.canGoNext)
+                    ? Colors.on_surface_variant : Colors.outline
+                onActivated: {
+                    if (player && player.canGoNext)
+                        player.next();
+                }
+            }
+
+            IconButton {
+                barHeight: root.barHeight
+                sizeFactor: 1.2
+                glyph: root.loopGlyph()
+                tint: (player && player.loopSupported && player.loopState !== MprisLoopState.None)
+                    ? Colors.primary : Colors.on_surface_variant
+                onActivated: Media.cycleLoop()
+            }
+
+            IconButton {
+                barHeight: root.barHeight
+                sizeFactor: 1.2
+                glyph: "\u{f04db}"
+                tint: Colors.on_surface_variant
+                onActivated: Media.stop()
+            }
+        }
+    }
+}

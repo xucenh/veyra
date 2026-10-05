@@ -331,6 +331,10 @@ pub fn daemon() -> Result<(), String> {
                 Ok(n) => {
                     if let Ok(text) = std::str::from_utf8(&buf[..n]) {
                         for line in text.lines() {
+                            if line.trim() == "ping" {
+                                let _ = c.write_all(b"pong\n");
+                                continue;
+                            }
                             if let Some(s) = parse_cmd(line) {
                                 state.state = s;
                                 changed = true;
@@ -394,4 +398,26 @@ pub fn set(args: &[String]) -> Result<(), String> {
         .map_err(|e| format!("write: {e}"))?;
     let _ = stream.flush();
     Ok(())
+}
+
+/// Liveness probe: what the single-instance guard should have been.
+/// `connect()` alone cannot tell a stale socket file from a live daemon;
+/// `ping` only succeeds if someone actually answers with `pong`.
+pub fn ping() -> Result<(), String> {
+    let path = socket_path();
+    let mut stream = UnixStream::connect(&path)
+        .map_err(|e| format!("connect {}: {e}", path.display()))?;
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_millis(500)))
+        .map_err(|e| format!("set timeout: {e}"))?;
+    stream
+        .write_all(b"ping\n")
+        .map_err(|e| format!("write: {e}"))?;
+    stream.flush().map_err(|e| format!("flush: {e}"))?;
+    let mut buf = [0u8; 16];
+    match stream.read(&mut buf) {
+        Ok(n) if std::str::from_utf8(&buf[..n]).unwrap_or("").contains("pong") => Ok(()),
+        Ok(_) => Err("unexpected ping reply".into()),
+        Err(e) => Err(format!("read: {e}")),
+    }
 }

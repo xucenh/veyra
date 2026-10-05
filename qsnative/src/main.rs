@@ -5,6 +5,7 @@ use std::process::Command;
 use std::thread;
 use std::time::{Duration, SystemTime};
 
+mod clipboard;
 mod nightlight;
 
 const DEFAULT_REL: &str = ".config/quickshell/matugen.colors";
@@ -123,6 +124,109 @@ fn cmd_watch() -> Result<(), String> {
     }
 }
 
+fn spawn_detached_daemon() -> Result<(), String> {
+    // Detached spawn: double-fork + setsid so the daemon is reparented to
+    // init, NOT a child of the shell. A QML `Process { running: true }`
+    // daemon dies with every shell reload (both `qs` and `quickshell --reload`
+    // tear down child processes), which was the alternating empty-state bug.
+    let exe = env::current_exe().map_err(|e| format!("current_exe: {e}"))?;
+    let mut cmd = Command::new(exe);
+    cmd.args(["daemon"]);
+    cmd.stdin(std::process::Stdio::null());
+    cmd.stdout(std::process::Stdio::null());
+    cmd.stderr(std::process::Stdio::null());
+    // SAFETY: pre_exec runs in the forked child before exec; setsid()+fork()
+    // detach it into a new session so shell exit can never signal it.
+    unsafe {
+        use std::os::unix::process::CommandExt;
+        cmd.pre_exec(|| {
+            if libc_setsid() < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            match libc_fork() {
+                0 => Ok(()), // grandchild: the real daemon, reparented to init
+                n if n > 0 => std::process::exit(0), // middle child exits at once
+                _ => Err(std::io::Error::last_os_error()),
+            }
+        });
+    }
+    let mut child = cmd.spawn().map_err(|e| format!("spawn daemon: {e}"))?;
+    child.wait().map_err(|e| format!("wait daemon: {e}"))?;
+    Ok(())
+}
+
+fn ensure_daemon(kind: &str) -> Result<(), String> {
+    // Ping first: only a live daemon answers `pong`. A stale socket file
+    // (previous daemon killed mid-reload before unlinking) fails the ping.
+    // Compat shim: one daemon now owns every socket, so any dead subsystem
+    // spawns the whole merged daemon.
+    let alive = match kind {
+        "nightlight" => nightlight::ping(),
+        "clipboard" => clipboard::ping(),
+        other => return Err(format!("unknown daemon {other:?} (nightlight|clipboard)")),
+    };
+    if alive.is_ok() {
+        return Ok(());
+    }
+    spawn_detached_daemon()
+}
+
+fn ensure_all() -> Result<(), String> {
+    // The normal boot path: the single daemon owns all sockets, so spawn it
+    // (detached) when any of them is dead.
+    if nightlight::ping().is_ok() && clipboard::ping().is_ok() {
+        return Ok(());
+    }
+    spawn_detached_daemon()
+}
+
+/// Merged daemon: watch + nightlight + clipboard as three threads in ONE
+/// process. Each subsystem keeps its own socket, protocol, Wayland
+/// connection, poll loop, and single-instance guard — only the process is
+/// shared, so a crash/debug story per subsystem is unchanged.
+fn cmd_daemon() -> Result<(), String> {
+    let workers: Vec<(&str, fn() -> Result<(), String>)> =
+        vec![("watch", cmd_watch), ("nightlight", nightlight::daemon), ("clipboard", clipboard::daemon)];
+    let mut handles = Vec::new();
+    for (name, run) in workers {
+        handles.push(thread::spawn(move || {
+            match run() {
+                Ok(()) => {
+                    // Either this socket is already owned by a live daemon
+                    // (the guard returned early) or the loop broke. Park the
+                    // thread instead of exiting: the surviving subsystems
+                    // keep running in this process.
+                    eprintln!("qsnative daemon/{name}: not owner or loop ended; parking thread");
+                    loop {
+                        thread::sleep(Duration::from_secs(3600));
+                    }
+                }
+                Err(e) => {
+                    eprintln!("qsnative daemon/{name}: fatal: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }));
+    }
+    for h in handles {
+        let _ = h.join();
+    }
+    Ok(())
+}
+
+extern "C" {
+    fn setsid() -> i32;
+    fn fork() -> i32;
+}
+
+fn libc_setsid() -> i32 {
+    unsafe { setsid() }
+}
+
+fn libc_fork() -> i32 {
+    unsafe { fork() }
+}
+
 fn wallpaper_get() -> Result<(), String> {
     let path = wallpaper_path();
     match fs::read_to_string(&path) {
@@ -148,6 +252,8 @@ fn main() {
         "read" => cmd_read(),
         "send" => cmd_send(),
         "watch" => cmd_watch(),
+        "daemon" => cmd_daemon(),
+        "ensure-daemon" => ensure_all(),
         "wallpaper" => match env::args().nth(2).as_deref() {
             Some("get") => wallpaper_get(),
             Some("set") => match env::args().nth(3) {
@@ -158,16 +264,26 @@ fn main() {
         },
         "nightlight" => match env::args().nth(2).as_deref() {
             Some("daemon") => nightlight::daemon(),
+            Some("ping") => nightlight::ping(),
             Some("set") => {
                 let args: Vec<String> = env::args().skip(3).collect();
                 nightlight::set(&args)
             }
             other => Err(format!(
-                "unknown nightlight mode {other:?} (daemon|set <kelvin> [gamma])"
+                "unknown nightlight mode {other:?} (daemon|ping|set <kelvin> [gamma])"
             )),
         },
+        "clipboard" => match env::args().nth(2).as_deref() {
+            Some("daemon") => clipboard::daemon(),
+            Some("ping") => clipboard::ping(),
+            other => Err(format!("unknown clipboard mode {other:?} (daemon|ping)")),
+        },
+        "ensure" => match env::args().nth(2).as_deref() {
+            Some(kind @ ("nightlight" | "clipboard")) => ensure_daemon(kind),
+            other => Err(format!("unknown ensure target {other:?} (nightlight|clipboard)")),
+        },
         other => Err(format!(
-            "unknown mode '{other}' (read|send|watch|wallpaper|nightlight)"
+            "unknown mode '{other}' (read|send|watch|daemon|wallpaper|nightlight|clipboard|ensure|ensure-daemon)"
         )),
     };
     if let Err(e) = result {

@@ -12,6 +12,8 @@ Singleton {
     property bool power: false
     property bool controlCenter: false
     property bool nightLight: false
+    property bool clipboard: false
+    property bool media: false
 
     function toggle(name: string): void {
         if (name === "wallpapers")
@@ -26,5 +28,9 @@ Singleton {
             root.controlCenter = !root.controlCenter;
         else if (name === "nightlight")
             root.nightLight = !root.nightLight;
+        else if (name === "clipboard")
+            root.clipboard = !root.clipboard;
+        else if (name === "media")
+            root.media = !root.media;
     }
 }

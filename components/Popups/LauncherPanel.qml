@@ -40,7 +40,7 @@ PopupBase {
         // open lands on nothing and keystrokes go to the previous window.
         Qt.callLater(() => {
             keys.forceActiveFocus();
-            searchField.forceActiveFocus();
+            searchField.focusInput();
         });
     }
 
@@ -65,7 +65,7 @@ PopupBase {
             const text = Quickshell.clipboardText || "";
             searchField.text = text;   // triggers Launcher.setQuery via onTextChanged
             root.mode = "search";
-            searchField.forceActiveFocus();
+            searchField.focusInput();
             event.accepted = true;
         } else if (ctrl && event.key === Qt.Key_C) {
             root.close();
@@ -80,7 +80,7 @@ PopupBase {
             event.accepted = true;
         } else if ((event.key === Qt.Key_Slash || event.key === Qt.Key_I) && !root.searching) {
             root.mode = "search";
-            searchField.forceActiveFocus();
+            searchField.focusInput();
             event.accepted = true;
         } else if (event.key === Qt.Key_J && !root.searching) {
             root.selectRelative(1);
@@ -119,51 +119,16 @@ PopupBase {
             Keys.onPressed: event => root.handleKey(event)
         }
 
-        Rectangle {
-            width: parent.width
-            height: Math.round(root.barHeight * 1.05)
-            radius: height / 2
-            color: Colors.surface_container_high
-            border.width: root.searching ? 1 : 0
-            border.color: Colors.primary
-
-            Text {
-                anchors.left: parent.left
-                anchors.leftMargin: 16
-                anchors.verticalCenter: parent.verticalCenter
-                visible: searchField.text.length === 0
-                text: root.searching ? "search applications…" : "press / to search"
-                color: Colors.on_surface_variant
-                font.pixelSize: Math.round(root.barHeight * 0.38)
-            }
-
-            TextInput {
-                id: searchField
-                anchors.left: parent.left
-                anchors.right: countLabel.left
-                anchors.leftMargin: 16
-                anchors.rightMargin: 10
-                anchors.verticalCenter: parent.verticalCenter
-                focus: root.searching
-                color: Colors.on_surface
-                font.pixelSize: Math.round(root.barHeight * 0.42)
-                selectionColor: Colors.primary
-                selectedTextColor: Colors.on_primary
-                clip: true
-                onTextChanged: Launcher.setQuery(text)
-                Keys.onPressed: event => root.handleKey(event)
-            }
-
-            Text {
-                id: countLabel
-                anchors.right: parent.right
-                anchors.rightMargin: 16
-                anchors.verticalCenter: parent.verticalCenter
-                text: Launcher.count > 0
-                    ? (Launcher.selectedIndex + 1) + " / " + Launcher.count : ""
-                color: Colors.on_surface_variant
-                font.pixelSize: Math.round(root.barHeight * 0.34)
-            }
+        SearchField {
+            id: searchField
+            barHeight: root.barHeight
+            active: root.searching
+            idlePlaceholder: "press / to search"
+            activePlaceholder: "search applications\u2026"
+            countText: Launcher.count > 0 ? (Launcher.selectedIndex + 1) + " / " + Launcher.count : ""
+            onEdited: query => Launcher.setQuery(query)
+            onKeyPressed: event => root.handleKey(event)
+            onFocusGained: root.mode = "search"
         }
 
         ListView {

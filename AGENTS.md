@@ -48,11 +48,12 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 ├── qsnative/              rust helper (wayland-client + wayland-scanner)
 │   ├── Cargo.toml
 │   ├── protocols/         vendored hyprland-ctm-control-v1.xml
-│   ├── src/main.rs        CLI dispatch (read/watch/send/wallpaper/nightlight)
+│   ├── src/main.rs        CLI dispatch (read/watch/send/daemon/ensure-daemon/wallpaper/nightlight/clipboard)
 │   ├── src/nightlight.rs  native blue-light filter daemon (CTM protocol)
+│   ├── src/clipboard.rs   native clipboard-history daemon (ext-data-control)
 │   └── target/release/qsnative
 ├── services/
-│   ├── qmldir             singletons: Colors, NetStatus, BluetoothStatus, Wallpapers, Panels, Notifications, Launcher, Screenshot, Osd, Power, NightLight
+│   ├── qmldir             singletons: Colors, NetStatus, BluetoothStatus, Wallpapers, Panels, Notifications, Launcher, Screenshot, Osd, Power, NightLight, Clipboard, Media, Polkit
 │   ├── Colors.qml         Singleton: color props + IpcHandler target "colors"
 │   ├── NetworkStatus.qml  Singleton `NetStatus`: wifi/wired derived status
 │   ├── BluetoothStatus.qml Singleton `BluetoothStatus`: adapter/device derived
@@ -64,12 +65,16 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   └── Osd.qml            Singleton: volume/mic/brightness listener + show/hide state
 │   └── Power.qml          Singleton: power profile state + openomen fan control
 │   └── NightLight.qml     Singleton: blue-light filter state + qsnative socket client
+│   └── Clipboard.qml      Singleton: clipboard history mirror + qsnative socket client
+│   └── Media.qml          Singleton `Media`: active MprisPlayer pick + transport helpers
+│   └── Polkit.qml         Singleton `Polkit`: owns the one PolkitAgent + active flow
 ├── components/
 │   ├── ControlCenter/
 │   │   ├── ControlTile.qml    square toggle tile (left/right click)
-│   │   └── MediaBlock.qml     media player placeholder (no logic yet)
+│   │   └── MediaBlock.qml     media player block (live `Media`, click opens panel)
 │   ├── Bar/
 │   │   ├── Bar.qml        top bar (PanelWindow, per-screen)
+│   │   ├── MediaTray.qml  track pill right of workspaces (left: panel, right: toggle)
 │   │   ├── Workspaces.qml workspace pills + sliding indicator
 │   │   ├── Clock.qml      centered time (SystemClock, Minutes)
 │   │   ├── Battery.qml    right side: AC/charge icon + %
@@ -81,6 +86,8 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   │   └── DayCell.qml    one calendar day cell
 │   ├── Launcher/
 │   │   └── LauncherRow.qml  one app row (icon + name)
+│   ├── Clipboard/
+│   │   └── ClipboardRow.qml  one clipboard entry row (glyph + snippet)
 │   ├── Screenshot/
 │   │   └── RegionSelect.qml  fullscreen drag-to-select overlay (per screen)
 │   ├── Wallpaper/
@@ -101,6 +108,8 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   │   ├── IconButton.qml     round glyph button
 │   │   ├── ActionButton.qml   text button
 │   │   ├── Spinner.qml        rotating glyph for busy ops (shared, swaps for IconButton)
+│   │   ├── TintedIcon.qml     sharp svg host (ALL svg go through here)
+│   │   ├── PasswordField.qml  shared pill secret field (polkit / wifi PSK / any secret)
 │   │   └── SliderRow.qml      labelled slider (glyph/label/value + fill track)
 │   ├── Bluetooth/
 │   │   ├── BluetoothRow.qml   one device row (icon/name/battery/actions)
@@ -109,6 +118,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   │   └── OptionRow.qml      selectable row: state dot + label + trailing text
 │   └── Popups/
 │       ├── PopupBase.qml  shared PopupWindow base (anchor/slide/close)
+│       ├── SearchField.qml    shared pill search field (launcher/wallpaper/clipboard)
 │       ├── NetworkPanel.qml wifi panel (scan/list/edit)
 │       ├── BluetoothPanel.qml bt panel (discover/list/edit/forget)
 │       ├── TrayPanel.qml  system tray grid (4 cols) + item menus
@@ -118,7 +128,10 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │       ├── LauncherPanel.qml  app launcher popup (under clock)
 │       ├── PowerPanel.qml     battery status + power profile + fan (under battery)
 │       ├── ControlCenterPanel.qml 2x3 quick tiles + media placeholder
+│       ├── MediaPanel.qml     media player panel (under media tray: seek + transport)
 │       ├── NightLightPanel.qml blue-light filter panel (under clock)
+│       ├── ClipboardPanel.qml clipboard history panel: list + preview (under clock)
+│       ├── PolkitPanel.qml    polkit auth prompt (top-center, like launcher)
 │       └── OsdPopup.qml       volume/mic/brightness OSD pill (under clock)
 ```
 
@@ -277,8 +290,8 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   center tile `scale 1.2` + `primary` border, `Behavior on x/scale OutCubic`,
   `visible: |delta| <= 2` (half/full/selected/full/half visible in clipped viewport).
   Keys on zero-height `keys` Item (forceActiveFocus on open): `h`/`l` move
-  (wrapped), `Return` apply+close, `/` focus search `TextInput` (jumpToMatch on
-  text change), `Esc` (PopupBase shell) closes. Click: side = select, center = apply.
+  (wrapped), `Return` apply+close, `/` or `i` focus shared `SearchField` (`searchKey`,
+  `jumpToMatch` on edit), `Esc` in the field clears + exits search. Click: side = select, center = apply.
 - IPC: `qs ipc call panel toggle wallpapers` -> `services/Panels.qml` singleton
   (IpcHandler target `panel`, `function toggle(name: string): void`) flips
   `Panels.wallpapers`; `shell.qml` Connections -> focused bar (screen name match
@@ -313,6 +326,14 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   when unknown+secure), reconnect, edit (name / hidden checkbox / security +
   password), forget; empty text is `scanning ? "searching for networks…" :
   "no networks found"`.
+- Icons: SVG set in `icons/network/` (excellent/good/quarter/weak x
+  plain/secure/nonet + idle/off/ethernet). `signalStrength` lives on each
+  `WifiNetwork`, NOT on `WifiDevice` (device read = undefined = always weak);
+  `NetStatus.connectedStrength` scans `networks.values` for the connected entry.
+  Tray tile/row all use `TintedIcon` (see SVG rule below).
+- `NetStatus.noInternet` = `Networking.connectivity` Limited/Portal/None.
+  Secure `-secure` variant only for unconnected password networks (PSK prompt);
+  connected rows show plain or `-nonet`.
 
 ## Bluetooth
 - Source: `Quickshell.Bluetooth` (`Bluetooth` singleton + `BluetoothAdapter`
@@ -592,7 +613,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   coalesced through a 250ms `rebuildTimer` — otherwise startup re-sorted and
   forked fzf hundreds of times.
 - `LauncherPanel.qml` (`PopupBase`, anchored to the clock, `contentColor:
-  Colors.surface`): search field + vertical `ListView` of `LauncherRow`
+  Colors.surface`): shared `SearchField` + vertical `ListView` of `LauncherRow`
   (cap `barHeight * 9`). Palette: selected row `primary` bg + `on_primary` text,
   idle `on_surface`, panel `surface`.
 - Two modes, `mode: "search" | "select"` (search is the default on open):
@@ -631,9 +652,13 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   `HyprlandFocusGrab` and the grab's restore-to-previous overrides the dispatch,
   so the decision always happens after the poll, once the panel is gone.
 - Key handling is ONE shared function `handleKey(event)` attached to both the
-  zero-height `keys` item (select mode) and the `TextInput` (search mode): an
+  zero-height `keys` item (select mode) and the `SearchField` (`onKeyPressed`, search mode): an
   unhandled key in a focused TextInput propagates to its *parents*, not to
   sibling items, so a single `Keys.onPressed` on the panel would never fire.
+- Mouse-clicking the shared `SearchField` focuses its TextInput directly, so
+  each panel flips back to search mode via `onFocusGained` (emitted on the
+  input's `activeFocusChanged`). Without it a click left the panel in
+  vim/select mode and `j`/`k` moved the list instead of typing.
 - `LauncherRow`: hover selects (`onEntered`), click launches, `Quickshell.iconPath`
   for the icon; list follows the selection via `onCurrentIndexChanged`.
 - Open with `qs ipc call panel toggle launcher` (`Panels.launcher` → focused bar
@@ -808,7 +833,13 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   `restoreProc` reads it back, then `apply()`. `Socket` auto-reconnects
   (`retryTimer` 1500ms) until the daemon is up. Only warmth is exposed by
   design — no brightness/gamma UI.
-- `shell.qml`: `Process { command: [qsnative, "nightlight", "daemon"] }` +
+- `shell.qml`: one-shot `Process { command: [qsnative, "ensure-daemon"] }`
+  at boot (NOT `running: true` daemons — those die with every shell reload,
+  and the replacement tripped on the stale socket file = alternating empty
+  state). `ensure-daemon` pings all sockets (`ping` subcommand, expects `pong`;
+  plain `connect()` cannot tell stale socket from live) and only spawns the
+  detached single-process daemon (setsid + double-fork, reparented to init)
+  when something is dead.
   `readonly property var nightLightService: NightLight` (instantiate at boot).
 - `components/Popups/NightLightPanel.qml` (`PopupBase`, anchor clock): header
   glyph `\u{f0594}` + title "night light" + `ToggleSwitch`; `SliderRow` for
@@ -818,6 +849,74 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 - Control Center tile 4: `NightLight.toggle()` on left click (`active:
   NightLight.enabled`), `requestPanel("nightlight")` on right. `Panels.nightLight`
   → `shell.qml` Connections → focused bar → `Bar.toggleNightLightPanel()`.
+
+## Clipboard
+- Native clipboard-history manager. **No external tools** (no wl-clipboard, no
+  cliphist, no `wl-paste`/`wl-copy`): `qsnative` binds the Wayland
+  `ext_data_control_manager_v1` protocol (staging) itself — the same protocol
+  wl-clipboard uses — and acts as the clipboard manager. The user explicitly
+  required an all-native implementation.
+- Why not Quickshell: `Quickshell.clipboardText` is empty unless a quickshell
+  window is focused and there is no clipboard-watch type, so QML cannot observe
+  the clipboard in the background.
+- `qsnative/src/clipboard.rs` (`qsnative clipboard daemon`): binds the manager +
+  a `ext_data_control_device_v1` per seat (a headless daemon with no outputs must
+  still run), watches the **regular** `selection` event only (primary selection
+  is intentionally not tracked — it would flood history). On each change it
+  scrubs the offer to a cache file and a SQLite row, then serves any paste of
+  its own selection back over the pipe. `wayland_protocols::ext::data_control::v1`
+  is used directly (behind the `staging` feature) — no vendored XML.
+- **Gotchas (hard-won)**:
+  - `registry_queue_init` consumes the initial registry events, so
+    `Dispatch<WlRegistry>` never sees pre-existing globals — enumerate
+    `globals.contents().clone_list()` to bind seats (same as nightlight).
+  - `data_offer` creates a child object: `Dispatch<ExtDataControlDeviceV1>` MUST
+    provide `event_created_child!(…)` (else wayland-rs panics
+    "Missing event_created_child specialization").
+  - Capture reads the offer payload from a pipe, which **blocks the single
+    event-loop thread** until the source writes. The daemon's own source must
+    answer a `send` on that same thread, so re-capturing our own just-set
+    selection would deadlock. A **time-windowed self-copy guard** (`last_set`,
+    `Instant`, 400ms) skips the echo of our own `set_selection`; dedupe-by-sha1
+    covers anything else.
+  - Dedupe: re-copying identical content `DELETE`+`INSERT`s (bumps id) so it
+    rises to the top instead of duplicating. `trim_history` caps at 200 rows and
+    unlinks orphaned cache files.
+- Persistence: `clipboard` table in the **existing** `notifications.db`
+  (created idempotently by the daemon, which is the *single* reader/writer — QML
+  never touches the DB for clipboard). Survives shell reloads because the daemon
+  outlives the shell. Cache files: `~/.cache/quickshell/clipboard/<sha1>.<txt|png>`
+  (transient; NOT `Quickshell.cacheDir`, which is per-shell).
+- Socket protocol (one `\n`-delimited line per message,
+  `$XDG_RUNTIME_DIR/qsnative-clipboard.sock`):
+  `list` -> `item\t<id>\t<ctype>\t<sha1>\t<file>\t<ts>\t<snippet>` lines + `done`;
+  `copy\t<id>` / `remove\t<id>` / `clear`; daemon -> client `sync` (history
+  changed, client re-requests `list`). The snippet is sanitised to a single line
+  so a tab/newline can never break the field split; snippet is the last field.
+- `services/Clipboard.qml` singleton: `Socket` + `SplitParser` (default `\n`),
+  auto-reconnect `retryTimer` (like NightLight). Mirrors `entries` (newest
+  first): `{id, ctype, file, path, ts, snippet}`, re-requests `list` on connect
+  and on every `sync`. Search is QML-side: `query` + `filtered` (snippet substring,
+  `image` matches image rows); `count`/`selected`/`select()` all operate on `filtered`.
+  `selectedIndex` / `selected`, `move()`, `copySelected()`, `removeSelected()`, `clearAll()`.
+- `components/Clipboard/ClipboardRow.qml`: pill row, leading glyph
+  (`\u{f0f0e}` text / `\u{f03e}` image), snippet or the literal word "image".
+- `components/Popups/ClipboardPanel.qml` (`PopupBase`, anchor clock,
+  `contentWidth: 640`): left pane = `ScriptModel` `ListView` of rows (~250px),
+  right pane = preview. Text preview is a read-only wrapping `TextEdit` inside a
+  `Flickable` (scrolls when long); image preview is an `Image`
+  (`PreserveAspectFit`). Full text is read synchronously with
+  `FileView { blockLoading: true }.text()` (native, no Process). No header buttons
+  (copy + clear removed): `y` (select mode) or Enter copies the selection. Search +
+  select modes mirror LauncherPanel: search mode types to filter (↑/↓ move, Enter copy),
+  Esc drops to select mode (`j`/`k` move, `y` copy + close, `g`/`G` first/last,
+  `/`/`i` back to search), Esc/Ctrl+C close.
+- Wiring: `services/Panels.qml` `clipboard` flag; `shell.qml` `ensure-daemon`
+  (single detached process, survives reloads — see Night Light) + hard-refs
+  `Clipboard`;
+  `Connections` -> `focusedBar()` ->
+  `Bar.toggleClipboardPanel()`. Open with
+  `qs ipc call panel toggle clipboard` (IPC keybind only — no bar/tile entry).
 
 ## Control Center
 - Opens by **right-clicking empty bar space** (no bar button). The bar's
@@ -837,12 +936,12 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   (connected wifi/bluetooth device name) sits under the icon; blank hides it.
   Glyph is centred, nudged up when a detail line is present; glyph cross-fades
   on change.
-- `components/ControlCenter/MediaBlock.qml`: **UI placeholder only**, no Mpris
-  wiring. Art placeholder (`surface_container_highest`, music glyph), title/artist
-  lines, static seek bar, and prev / play-pause / next round `IconButton`s
-  (`f04ae`/`f040a`/`f04ad`). Signals `previous`/`playPause`/`next` are emitted but
-  ignored until a player service lands. (`Quickshell.Services.Mpris` exists if
-  needed later.) Wrapped in its own `surface_container_low` rounded container.
+- `components/ControlCenter/MediaBlock.qml`: live `Media` player block. Art thumb
+  (`trackArtUrl`) or music glyph, title/artist lines (`"nothing playing"` idle),
+  live seek bar (`position/length` frac), prev / play-pause / next round
+  `IconButton`s (`f04ae`/`f040a`/`f03e4`/`f04ad`). Click art emits
+  `panelRequested` → opens `MediaPanel`. Wrapped in its own
+  `surface_container_low` rounded container.
 - `components/Popups/ControlCenterPanel.qml` (`contentWidth: 340`): 2x3 `Grid` of
   `ControlTile` + media container below. Tile map:
   1 network  L: toggle `Networking.wifiEnabled` (gated on
@@ -870,6 +969,88 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 - `components/Bar/Bar.qml`: one `ControlCenterPanel` (anchor `null`) +
   `toggleControlCenterPanel()`; `onPanelRequested` maps network/bluetooth/power.
 
+## Media
+- Source: `Quickshell.Services.Mpris` (`Mpris.players` ObjectModel of
+  `MprisPlayer`). Pure QML, no qsnative. Singleton `Media`
+  (`services/Media.qml`).
+- `Media.active` = first `isPlaying`, else first with non-empty `trackTitle`,
+  else `players.values[0]`, else null. Helpers: `title/artist/album/artUrl`,
+  `length/position`, `hasPlayer/hasTrack/isPlaying`, `toggle()` (guard
+  `canTogglePlaying`), `stop()`, `seekTo(v)` (guard `canSeek &&
+  positionSupported`), `cycleLoop()` (`None → Track → Playlist → None`, guard
+  `canControl && loopSupported`), `fmt(s)` (`m:ss`).
+- `position` does not tick by itself: a `FrameAnimation` (`running: isPlaying`)
+  calls `active.positionChanged()` every frame so seek bars move.
+- `components/Bar/MediaTray.qml`: pill right of workspaces (`anchors.left:
+  workspaces.right`). Round art thumb or glyph + `title — artist` (cap 320px,
+  elide) or `"nothing playing"`. Left click → `clicked()` (opens panel), right
+  click → `Media.toggle()`. Hover/`open` bg `surface_container_high` pill.
+- `components/Popups/MediaPanel.qml` (`PopupBase`, anchor `mediaTray`,
+  `contentWidth: 340`): art + title/artist/album + player identity line; seek
+  `SliderRow` (`position/length`, `mm:ss / mm:ss`, `seekable` =
+  `canSeek && positionSupported && lengthSupported && length > 0`); transport
+  row: shuffle (`f074e`, `primary` when on) / prev (`f04ae`) / play-pause
+  (`f040a`/`f03e4`, `primary`) / next (`f04ad`) / loop (glyph by state:
+  `f045e` none / `f045f` track / `f0460` playlist, `primary` when looped) /
+  stop (`f04db`). Every button gated on its `can*` (`outline` tint when
+  unavailable). No volume control by design.
+- Control center: `MediaBlock` click on art → `panelRequested` →
+  `requestPanel("media")` → Bar opens `MediaPanel` (single focus grab rule).
+- IPC: `qs ipc call panel toggle media` → `Panels.media` → focused bar →
+  `Bar.toggleMediaPanel()`.
+
+## Polkit
+- Native agent, no custom DBus/qsnative. `Quickshell.Services.Polkit`:
+  `PolkitAgent` (single instance only — never put it per-bar) owns the session;
+  `AuthFlow` exposes `message`/`iconName` (resolve via
+  `Quickshell.iconPath(name, true)`)/`identities`/`selectedIdentity`/
+  `isResponseRequired`/`inputPrompt`/`responseVisible`/
+  `supplementaryMessage`/`supplementaryIsError`/`failed`, plus
+  `submit(string)`/`cancelAuthenticationRequest()`. Requests queue FIFO, one
+  flow active; a wrong password auto-starts a fresh session (`failed` stays true).
+- `services/Polkit.qml` singleton (in `services/qmldir`): owns the one
+  `PolkitAgent`; exposes `active`/`flow`/`registered`/`interactionAvailable`,
+  `cleanMessage` (strip trailing `.`), `cleanPrompt` (trim, strip `:`,
+  fallback `Password`/`Input`), `submit()`/`cancel()`/`selectIdentity()`.
+  Password stays in-process (straight into libpolkit PAM); never log
+  password/cookie/flow object.
+- `components/Popups/PolkitPanel.qml` (`PopupBase`, `anchorItem: null` =
+  top-center like Launcher, `contentWidth: 400`): app icon + bold message,
+  supplementary error/info line, retry line when `flow.failed`, shared
+  `PasswordField`, Authenticate (accent) / Cancel `ActionButton`s, identity
+  line only when `identities.length > 1`, `enter confirm · esc cancel` hint.
+  Enter submits + clears, Esc cancels. `onIsOpenChanged` + `onInteractionAvailableChanged`
+  clear + `Qt.callLater(focusInput)`; `onActiveChanged` clears when done.
+- `components/Networking/PasswordField.qml`: shared pill secret field
+  (`text` alias, `placeholder`, `secret` bool → `Password`/`Normal` echo,
+  `active`, `edited`/`accepted`/`keyPressed`/`focusGained`, `focusInput()`/
+  `clear()`). Use for every future secret input (wifi PSK etc.).
+- Wiring (daemon-driven, NOT user-toggled, no `Panels` flag): `shell.qml`
+  hard-refs `Polkit` at boot (claims the agent name) + `Connections` on
+  `Polkit.active` → `focusedBar()` → `Bar.showPolkit()`/`hidePolkit()`
+  (focused monitor only, Osd pattern). Each `Bar` owns one `PolkitPanel`.
+- Verify: `qmllint` new files; `qs log` shows clean `Configuration Loaded`,
+  no polkit errors; live test `pkexec true` → top-center prompt, hidden
+  password, correct auth runs it, wrong password → error + retry, Esc cancels.
+  Reload mid-request cancels (accepted, same as `keepOnReload: false`).
+
+## Popup anchor audit (TODO)
+- Launcher + ControlCenter both use `anchorItem: null` (top-center); user
+  suspects this is wrong — decide the correct anchor for each and fix.
+- Known-good: Calendar under clock, Media under media tray. Polkit deliberately
+  matches Launcher (top-center) until this audit lands.
+
+## SVG icons
+- ALL svg icons render through `components/Networking/TintedIcon.qml`
+  (`path` + `tint` props): `Image` with `sourceSize = size x
+  Screen.devicePixelRatio` (rasterize at display size, no upscale blur) +
+  `MultiEffect` in-shader tint (`brightness: 1`, `colorization: 1`, `colorizationColor: tint`).
+- NEVER raw `Image { anchors.fill }` without `sourceSize` (rasterizes at
+  intrinsic size, then upscales = blur); NEVER `ColorOverlay` (offscreen
+  resample); NEVER `scale:` transforms on icons.
+- SVG files: `viewBox` only, no hardcoded `width`/`height`; `currentColor`
+  fill so tint works.
+
 ## Communication design
 - Transport: Quickshell IPC (`qs ipc call`). Native/stable interface, zero coupling
   to quickshell internals, daemon survives quickshell restarts.
@@ -880,18 +1061,24 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   `qs ipc call colors update '<json>'`.
 - Startup sync (order-independent): quickshell spawns one-shot `qsnative read` via
   `Process`, binds stdout JSON -> Colors. Works no matter start order.
-- Live sync: `qsnative watch` daemon started by quickshell itself (Process), detects
-  file change -> reads -> `qs ipc call colors update`.
+- Live sync: the color-watch thread inside the single `qsnative daemon`
+  detects file change -> reads -> `qs ipc call colors update`.
 
 ## qsnative CLI
 ```
 qsnative read             # parse matugen.colors, print JSON to stdout (startup sync)
 qsnative watch            # poll mtime; on change -> qs ipc call colors update <json>
 qsnative send             # read + push once via qs ipc (manual/debug)
+qsnative daemon           # SINGLE process: watch + nightlight + clipboard threads
+qsnative ensure-daemon    # ping all sockets, spawn detached `daemon` if any is dead
 qsnative wallpaper get    # print saved wallpaper path ("" if none)
 qsnative wallpaper set P  # save P to ~/.config/quickshell/wallpaper.state
-qsnative nightlight daemon            # persistent CTM blue-light daemon (Unix socket)
+qsnative nightlight daemon            # standalone CTM daemon (kept for compat/debug)
+qsnative nightlight ping              # liveness probe (expects pong; stale socket fails)
 qsnative nightlight set K [gamma]     # one-shot: send <kelvin>|gamma to the daemon
+qsnative clipboard daemon    # standalone clipboard daemon (kept for compat/debug)
+qsnative clipboard ping      # liveness probe (expects pong; stale socket fails)
+qsnative ensure <nightlight|clipboard>  # compat shim: ping one, spawn merged daemon if dead
 ```
 
 ## Important
@@ -904,6 +1091,11 @@ qsnative nightlight set K [gamma]     # one-shot: send <kelvin>|gamma to the dae
 - IPC target name: `colors`. QML `IpcHandler` target `colors`, fn `update(json)`.
 - qsnative binary path for quickshell Process:
   `~/.config/quickshell/qsnative/target/release/qsnative`.
-- qsnative deps: NONE (stdlib only). mtime polling via `std::fs`; JSON built by hand
-  (values are hex strings, no escaping needed).
-- Daemon autostart: quickshell starts `qsnative watch` via `Process` (not hyprland).
+- qsnative deps: color/wallpaper/watch paths are stdlib-only (mtime polling via
+  `std::fs`; JSON built by hand). Wayland features add:
+  `wayland-client`/`wayland-backend`/`wayland-protocols`/`wayland-scanner`
+  (nightlight CTM + clipboard ext-data-control, `staging` feature);
+  `rusqlite` (bundled, in-process SQLite for the clipboard history);
+  `sha1`. No external CLI tools for these features.
+- Daemon autostart: quickshell one-shots `qsnative ensure-daemon` via `Process`
+  (not hyprland). One detached process owns watch + nightlight + clipboard.

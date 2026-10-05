@@ -96,7 +96,7 @@ Item {
                 (parent.width - width) * Math.max(0, Math.min(1, root.fraction)))
 
             Behavior on x {
-                enabled: !dragArea.drag.active
+                enabled: !dragArea.pressed
                 NumberAnimation { duration: 80 }
             }
         }
@@ -110,13 +110,13 @@ Item {
             cursorShape: Qt.PointingHandCursor
 
             function valueAt(mx) {
-                const f = Math.max(0, Math.min(1, mx / width));
+                const f = Math.max(0, Math.min(1, mx / track.width));
                 return root.snap(root.from + f * (root.to - root.from));
             }
 
             onPressed: mouse => root.moved(valueAt(mouse.x))
             onPositionChanged: mouse => {
-                if (mouse.pressed)
+                if (pressed)
                     root.moved(valueAt(mouse.x));
             }
         }

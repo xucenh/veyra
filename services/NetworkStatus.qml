@@ -36,14 +36,60 @@ Singleton {
         return "wifi-disconnected";
     }
 
-    function strengthIcon(strength: real): string {
+    // SVG icon dir (icons/network/): tray/row/tile use file paths, not glyphs.
+    readonly property string iconDir: Quickshell.shellDir + "/icons/network"
+
+    // Bucket 0..1 signal strength into excellent/good/quarter/weak.
+    function strengthName(strength: real): string {
         if (strength > 0.75)
-            return "\u{f0926}";
+            return "excellent";
         if (strength > 0.5)
-            return "\u{f0925}";
+            return "good";
         if (strength > 0.25)
-            return "\u{f0922}";
-        return "\u{f0921}";
+            return "quarter";
+        return "weak";
+    }
+
+    // Nonet = connected to wifi but no internet (Limited/Portal/None).
+    readonly property bool noInternet: {
+        const c = Networking.connectivity;
+        return c === NetworkConnectivity.Limited
+            || c === NetworkConnectivity.Portal
+            || c === NetworkConnectivity.None;
+    }
+
+    // Strength of the currently connected network (0 when none).
+    // NOTE: signalStrength lives on each WifiNetwork, NOT on WifiDevice —
+    // reading it off the device yields undefined -> 0 -> always "weak".
+    readonly property real connectedStrength: {
+        if (!wifiDevice)
+            return 0;
+        for (const n of wifiDevice.networks.values)
+            if (n.connected)
+                return n.signalStrength;
+        return 0;
+    }
+
+    // Tray icon: wired > wifi-off > wifi-connected > wifi-idle.
+    readonly property string trayIcon: {
+        if (wiredConnected)
+            return iconDir + "/ethernet.svg";
+        if (wifiOff)
+            return iconDir + "/wifi-off.svg";
+        if (wifiConnected)
+            return wifiIcon(connectedStrength, false, noInternet);
+        return iconDir + "/wifi-idle.svg";
+    }
+
+    // Row icon for a scanned wifi network. Secure variant only for
+    // unconnected networks needing a password; connected shows plain/non.
+    function wifiIcon(strength: real, secure: bool, nonet: bool): string {
+        let name = "wifi-" + strengthName(strength);
+        if (nonet)
+            name += "-nonet";
+        else if (secure)
+            name += "-secure";
+        return iconDir + "/" + name + ".svg";
     }
 
     // Discovery owns a scan window (mirrors BluetoothStatus): `scanning` is our

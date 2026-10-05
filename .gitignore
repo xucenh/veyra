@@ -14,6 +14,7 @@ matugen.colors
 # Editor / tooling
 .idea/
 .vscode/
+.claude/
 *.swp
 *~
 

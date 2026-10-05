@@ -45,12 +45,17 @@ Rectangle {
         anchors.rightMargin: 6
         spacing: 8
 
-        Text {
+        TintedIcon {
             anchors.verticalCenter: parent.verticalCenter
-            text: NetStatus.strengthIcon(root.strength)
-            color: root.connected ? Colors.on_primary : Colors.on_surface_variant
-            font.family: "IosevkaTerm Nerd Font"
-            font.pixelSize: Math.round(root.barHeight * 0.44)
+            width: Math.round(root.barHeight * 0.44)
+            height: width
+            // Secure badge only for unconnected password networks (PSK
+            // prompt); connected rows show plain or nonet variant.
+            path: NetStatus.wifiIcon(
+                root.strength,
+                root.secure && !root.connected && !root.known,
+                root.connected && NetStatus.noInternet)
+            tint: root.connected ? Colors.on_primary : Colors.on_surface_variant
         }
 
         Column {

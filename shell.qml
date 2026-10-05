@@ -26,23 +26,24 @@ ShellRoot {
         }
     }
 
+    // Single qsnative daemon process: color watch + nightlight CTM + clipboard
+    // history run as three threads in one detached binary (survives shell
+    // reloads). One-shot `ensure-daemon` pings all sockets and spawns only
+    // when something is dead — never `running: true` (a child daemon would
+    // die with every reload, the old alternating empty-state bug).
     Process {
-        id: watchDaemon
-        command: [qsnative, "watch"]
+        id: qsnativeDaemon
+        command: [qsnative, "ensure-daemon"]
         running: true
     }
 
-    // Native blue-light filter daemon. It binds Hyprland's CTM protocol and
-    // stays alive for as long as the shell runs; NightLight talks to it over a
-    // Unix socket. The daemon's single-instance guard survives shell reloads.
-    Process {
-        id: nightLightDaemon
-        command: [qsnative, "nightlight", "daemon"]
-        running: true
-    }
-
-    // Keep the singleton (and its socket client) instantiated from startup.
+    // Keep the singletons (and their socket clients) instantiated from startup.
     readonly property var nightLightService: NightLight
+
+    // Native clipboard history. The daemon binds ext_data_control itself (no
+    // wl-clipboard/cliphist) and owns the SQLite history; Clipboard.qml
+    // mirrors it over a Unix socket. Spawned via `qsnativeDaemon` above.
+    readonly property var clipboardService: Clipboard
 
     Variants {
         model: Quickshell.screens
@@ -64,6 +65,24 @@ ShellRoot {
     // OSD service: keep the singleton alive at startup so its Pipewire tracker
     // and backlight watcher bind before the first volume/brightness change.
     readonly property var osdService: Osd
+
+    // PolicyKit agent: instantiate at boot so the agent registers on the
+    // session bus before any app asks for authorization. Daemon-driven — the
+    // popup shows on the focused bar whenever a request arrives.
+    readonly property var polkitService: Polkit
+
+    Connections {
+        target: Polkit
+        function onActiveChanged() {
+            const target = root.focusedBar();
+            if (!target)
+                return;
+            if (Polkit.active)
+                target.showPolkit();
+            else
+                target.hidePolkit();
+        }
+    }
 
     Variants {
         id: regionSelects
@@ -116,6 +135,16 @@ ShellRoot {
             const target = root.focusedBar();
             if (target)
                 target.toggleNightLightPanel();
+        }
+        function onClipboardChanged() {
+            const target = root.focusedBar();
+            if (target)
+                target.toggleClipboardPanel();
+        }
+        function onMediaChanged() {
+            const target = root.focusedBar();
+            if (target)
+                target.toggleMediaPanel();
         }
     }
 

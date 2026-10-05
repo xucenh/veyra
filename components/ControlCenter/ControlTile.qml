@@ -1,5 +1,6 @@
 import QtQuick
 import qs.services
+import qs.components.Networking
 
 // Reusable square control-center tile. Left click = toggle/cycle (primary
 // action), right click = secondary action (e.g. network: open panel).
@@ -13,6 +14,8 @@ Rectangle {
 
     required property int barHeight
     property string glyph: ""
+    property string iconSource: ""
+    readonly property bool isSvg: root.iconSource !== ""
     property string detail: ""
     property bool active: false
     property bool interactive: true
@@ -23,27 +26,40 @@ Rectangle {
     readonly property bool hasDetail: root.detail !== ""
 
     radius: 24
-    color: root.active
-        ? Colors.primary
-        : (hover.containsMouse ? Colors.surface_container_highest
-                               : Colors.surface_container_high)
+    color: root.active ? Colors.primary : (hover.containsMouse ? Colors.surface_container_highest : Colors.surface_container_high)
     opacity: root.interactive ? 1 : 0.6
 
     Behavior on color {
-        ColorAnimation { duration: 150 }
+        ColorAnimation {
+            duration: 150
+        }
+    }
+
+    TintedIcon {
+        id: svgIcon
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.verticalCenter: parent.verticalCenter
+        visible: root.isSvg
+        width: Math.round(parent.height * 0.54)
+        height: width
+        path: root.iconSource
+        tint: root.active ? Colors.on_primary : Colors.on_surface
     }
 
     Text {
         id: glyphText
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.verticalCenter: parent.verticalCenter
+        visible: !root.isSvg
         text: root.glyph
         color: root.active ? Colors.on_primary : Colors.on_surface
         font.family: "IosevkaTerm Nerd Font"
         font.pixelSize: Math.round(parent.height * 0.324)
 
         Behavior on color {
-            ColorAnimation { duration: 150 }
+            ColorAnimation {
+                duration: 150
+            }
         }
 
         Behavior on text {
@@ -54,7 +70,7 @@ Rectangle {
                     to: 0
                     duration: 90
                 }
-                PropertyAction { }
+                PropertyAction {}
                 NumberAnimation {
                     target: glyphText
                     property: "opacity"
@@ -67,7 +83,7 @@ Rectangle {
 
     Text {
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: glyphText.bottom
+        anchors.top: root.isSvg ? svgIcon.bottom : glyphText.bottom
         anchors.topMargin: Math.round(root.barHeight * 0.14)
         width: parent.width - 16
         visible: root.hasDetail
@@ -78,7 +94,9 @@ Rectangle {
         elide: Text.ElideRight
 
         Behavior on color {
-            ColorAnimation { duration: 150 }
+            ColorAnimation {
+                duration: 150
+            }
         }
     }
 

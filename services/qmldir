@@ -10,3 +10,6 @@ singleton Screenshot 1.0 Screenshot.qml
 singleton Osd 1.0 Osd.qml
 singleton Power 1.0 Power.qml
 singleton NightLight 1.0 NightLight.qml
+singleton Clipboard 1.0 Clipboard.qml
+singleton Media 1.0 Media.qml
+singleton Polkit 1.0 Polkit.qml

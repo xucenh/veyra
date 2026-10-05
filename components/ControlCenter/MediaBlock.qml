@@ -1,22 +1,22 @@
 import QtQuick
+import Quickshell.Services.Mpris
 import qs.services
 import qs.components.Networking
 
-// Media player block. UI placeholder only — no Mpris wiring yet. Shows an
-// album-art placeholder, title/artist lines, a seek bar, and transport buttons.
-// Replace the static text and ignore the button signals when the real player
-// lands.
 Item {
     id: root
 
     required property int barHeight
-    // Taller than one bar: the block sits beside a 2-row tile grid, so the art
-    // is scaled up to read as a peer of the control tiles.
     implicitHeight: art.height
 
-    signal previous
-    signal playPause
-    signal next
+    signal panelRequested
+
+    readonly property var player: Media.active
+    readonly property real frac: {
+        if (!player || !player.lengthSupported || player.length <= 0)
+            return 0;
+        return Math.max(0, Math.min(1, player.position / player.length));
+    }
 
     Rectangle {
         id: art
@@ -27,10 +27,25 @@ Item {
 
         Text {
             anchors.centerIn: parent
-            text: "\u{f075a}"
-            color: Colors.on_surface_variant
+            visible: Media.artUrl === ""
+            text: Media.isPlaying ? "\u{f040a}" : "\u{f075a}"
+            color: Media.isPlaying ? Colors.primary : Colors.on_surface_variant
             font.family: "IosevkaTerm Nerd Font"
             font.pixelSize: Math.round(root.barHeight * 0.9)
+        }
+
+        Image {
+            anchors.fill: parent
+            visible: Media.artUrl !== ""
+            source: Media.artUrl
+            fillMode: Image.PreserveAspectCrop
+            smooth: true
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.panelRequested()
         }
     }
 
@@ -43,7 +58,7 @@ Item {
 
         Text {
             width: parent.width
-            text: "No media playing"
+            text: Media.hasTrack ? Media.title : "nothing playing"
             color: Colors.on_surface
             font.pixelSize: Math.round(root.barHeight * 0.42)
             font.bold: true
@@ -52,13 +67,12 @@ Item {
 
         Text {
             width: parent.width
-            text: "—"
+            text: Media.hasTrack ? Media.artist : "\u2014"
             color: Colors.on_surface_variant
             font.pixelSize: Math.round(root.barHeight * 0.32)
             elide: Text.ElideRight
         }
 
-        // Seek bar (static placeholder).
         Rectangle {
             width: parent.width
             height: 5
@@ -66,7 +80,7 @@ Item {
             color: Colors.surface_container_highest
 
             Rectangle {
-                width: parent.width * 0.35
+                width: parent.width * root.frac
                 height: parent.height
                 radius: parent.radius
                 color: Colors.primary
@@ -80,22 +94,32 @@ Item {
                 barHeight: root.barHeight
                 sizeFactor: 1.2
                 glyph: "\u{f04ae}"
-                onActivated: root.previous()
+                tint: (root.player && root.player.canGoPrevious)
+                    ? Colors.on_surface_variant : Colors.outline
+                onActivated: {
+                    if (root.player && root.player.canGoPrevious)
+                        root.player.previous();
+                }
             }
 
             IconButton {
                 barHeight: root.barHeight
                 sizeFactor: 1.2
-                glyph: "\u{f040a}"
+                glyph: Media.isPlaying ? "\u{f03e4}" : "\u{f040a}"
                 tint: Colors.primary
-                onActivated: root.playPause()
+                onActivated: Media.toggle()
             }
 
             IconButton {
                 barHeight: root.barHeight
                 sizeFactor: 1.2
                 glyph: "\u{f04ad}"
-                onActivated: root.next()
+                tint: (root.player && root.player.canGoNext)
+                    ? Colors.on_surface_variant : Colors.outline
+                onActivated: {
+                    if (root.player && root.player.canGoNext)
+                        root.player.next();
+                }
             }
         }
     }

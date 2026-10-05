@@ -55,10 +55,22 @@ PopupBase {
         close();
     }
 
+    function searchKey(event) {
+        if (event.key === Qt.Key_Escape) {
+            root.searching = false;
+            searchField.text = "";
+            keys.forceActiveFocus();
+            event.accepted = true;
+        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+            root.applyCurrent();
+            event.accepted = true;
+        }
+    }
+
     onIsOpenChanged: {
         if (isOpen) {
             searching = false;
-            searchInput.text = "";
+            searchField.text = "";
             Wallpapers.scan();
             keys.forceActiveFocus();
         }
@@ -89,66 +101,24 @@ PopupBase {
                 } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                     root.applyCurrent();
                     event.accepted = true;
-                } else if (event.key === Qt.Key_Slash) {
+                } else if (event.key === Qt.Key_Slash || event.key === Qt.Key_I) {
                     root.searching = true;
-                    searchInput.forceActiveFocus();
+                    searchField.focusInput();
                     event.accepted = true;
                 }
             }
         }
 
-        Rectangle {
-            width: parent.width
-            height: Math.round(root.barHeight * 0.95)
-            radius: height / 2
-            color: Colors.surface_container_high
-            border.width: root.searching ? 1 : 0
-            border.color: Colors.primary
-
-            Text {
-                anchors.left: parent.left
-                anchors.leftMargin: 14
-                anchors.verticalCenter: parent.verticalCenter
-                visible: searchInput.text.length === 0
-                text: root.searching ? "type to search…" : "press / to search"
-                color: Colors.on_surface_variant
-                font.pixelSize: Math.round(root.barHeight * 0.38)
-            }
-
-            TextInput {
-                id: searchInput
-                anchors.left: parent.left
-                anchors.right: countLabel.left
-                anchors.leftMargin: 14
-                anchors.rightMargin: 10
-                anchors.verticalCenter: parent.verticalCenter
-                focus: root.searching
-                color: Colors.on_surface
-                font.pixelSize: Math.round(root.barHeight * 0.42)
-                selectionColor: Colors.primary
-                selectedTextColor: Colors.on_primary
-                clip: true
-                onTextChanged: root.jumpToMatch(text)
-
-                Keys.onEscapePressed: {
-                    root.searching = false;
-                    searchInput.text = "";
-                    keys.forceActiveFocus();
-                }
-                Keys.onReturnPressed: root.applyCurrent()
-                Keys.onEnterPressed: root.applyCurrent()
-            }
-
-            Text {
-                id: countLabel
-                anchors.right: parent.right
-                anchors.rightMargin: 16
-                anchors.verticalCenter: parent.verticalCenter
-                text: Wallpapers.count > 0
-                    ? (Wallpapers.selectedIndex + 1) + " / " + Wallpapers.count : ""
-                color: Colors.on_surface_variant
-                font.pixelSize: Math.round(root.barHeight * 0.34)
-            }
+        SearchField {
+            id: searchField
+            barHeight: root.barHeight
+            active: root.searching
+            idlePlaceholder: "press / to search"
+            activePlaceholder: "type to search\u2026"
+            countText: Wallpapers.count > 0 ? (Wallpapers.selectedIndex + 1) + " / " + Wallpapers.count : ""
+            onEdited: query => root.jumpToMatch(query)
+            onKeyPressed: event => root.searchKey(event)
+            onFocusGained: root.searching = true
         }
 
         Item {

@@ -36,69 +36,95 @@ PanelWindow {
         }
     }
 
-    Workspaces {
-        id: workspaces
+    Row {
+        id: leftZone
         anchors.left: parent.left
         anchors.leftMargin: 8
         anchors.verticalCenter: parent.verticalCenter
-        barHeight: bar.height
-        monitor: bar.hyprMonitor
+        spacing: 8
+
+        Workspaces {
+            id: workspaces
+            anchors.verticalCenter: parent.verticalCenter
+            barHeight: bar.height
+            monitor: bar.hyprMonitor
+        }
+
+        MediaTray {
+            id: mediaTray
+            anchors.verticalCenter: parent.verticalCenter
+            barHeight: bar.height
+            open: mediaPanel.isOpen
+            onClicked: mediaPanel.toggle()
+        }
     }
 
-    Clock {
-        id: clock
+    Row {
+        id: centerZone
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.verticalCenter: parent.verticalCenter
-        barHeight: bar.height
-        onClicked: calendarPanel.toggle()
+        spacing: 1
+
+        Clock {
+            id: clock
+            anchors.verticalCenter: parent.verticalCenter
+            barHeight: bar.height
+            onClicked: calendarPanel.toggle()
+        }
+
+        NotificationIcon {
+            id: notificationIcon
+            anchors.verticalCenter: parent.verticalCenter
+            barHeight: bar.height
+            open: notificationPanel.isOpen
+            onClicked: notificationPanel.toggle()
+        }
     }
 
-    NotificationIcon {
-        id: notificationIcon
-        anchors.left: clock.right
-        anchors.leftMargin: 6
-        anchors.verticalCenter: parent.verticalCenter
-        barHeight: bar.height
-        open: notificationPanel.isOpen
-        onClicked: notificationPanel.toggle()
-    }
-
-    NetworkTray {
-        id: networkTray
-        anchors.right: battery.left
-        anchors.rightMargin: 8
-        anchors.verticalCenter: parent.verticalCenter
-        barHeight: bar.height
-        onClicked: networkPanel.toggle()
-    }
-
-    BluetoothTray {
-        id: bluetoothTray
-        anchors.right: networkTray.left
-        anchors.rightMargin: 2
-        anchors.verticalCenter: parent.verticalCenter
-        barHeight: bar.height
-        onClicked: bluetoothPanel.toggle()
-    }
-
-    TrayIcon {
-        id: trayIcon
-        anchors.right: bluetoothTray.left
-        anchors.rightMargin: 2
-        anchors.verticalCenter: parent.verticalCenter
-        barHeight: bar.height
-        open: trayPanel.isOpen
-        onClicked: trayPanel.toggle()
-    }
-
-    Battery {
-        id: battery
+    Row {
+        id: rightZone
         anchors.right: parent.right
         anchors.rightMargin: 10
         anchors.verticalCenter: parent.verticalCenter
+        layoutDirection: Qt.RightToLeft
+        spacing: 1
+
+        Battery {
+            id: battery
+            anchors.verticalCenter: parent.verticalCenter
+            barHeight: bar.height
+            open: powerPanel.isOpen
+            onClicked: powerPanel.toggle()
+        }
+
+        NetworkTray {
+            id: networkTray
+            anchors.verticalCenter: parent.verticalCenter
+            barHeight: bar.height
+            onClicked: networkPanel.toggle()
+        }
+
+        BluetoothTray {
+            id: bluetoothTray
+            anchors.verticalCenter: parent.verticalCenter
+            barHeight: bar.height
+            onClicked: bluetoothPanel.toggle()
+        }
+
+        TrayIcon {
+            id: trayIcon
+            anchors.verticalCenter: parent.verticalCenter
+            barHeight: bar.height
+            open: trayPanel.isOpen
+            onClicked: trayPanel.toggle()
+        }
+    }
+
+    MediaPanel {
+        id: mediaPanel
+        anchorWindow: bar
+        anchorItem: mediaTray
         barHeight: bar.height
-        open: powerPanel.isOpen
-        onClicked: powerPanel.toggle()
     }
 
     NetworkPanel {
@@ -171,6 +197,13 @@ PanelWindow {
         barHeight: bar.height
     }
 
+    ClipboardPanel {
+        id: clipboardPanel
+        anchorWindow: bar
+        anchorItem: clock
+        barHeight: bar.height
+    }
+
     ControlCenterPanel {
         id: controlCenterPanel
         anchorWindow: bar
@@ -187,16 +220,25 @@ PanelWindow {
                 powerPanel.toggle();
             else if (name === "nightlight")
                 nightLightPanel.toggle();
+            else if (name === "media")
+                mediaPanel.toggle();
         }
+    }
+
+    // PolicyKit prompt, top-center like the launcher (anchorItem: null).
+    // Daemon-driven: shell.qml opens/closes this on the focused bar.
+    PolkitPanel {
+        id: polkitPanel
+        anchorWindow: bar
+        anchorItem: null
+        barHeight: bar.height
     }
 
     // Show the OSD on the monitor that owns the focused workspace only, so a
     // volume/brightness change does not light up every bar at once.
     Connections {
         target: Osd
-        enabled: bar.hyprMonitor !== null
-            && Hyprland.focusedMonitor !== null
-            && Hyprland.focusedMonitor.name === bar.hyprMonitor.name
+        enabled: bar.hyprMonitor !== null && Hyprland.focusedMonitor !== null && Hyprland.focusedMonitor.name === bar.hyprMonitor.name
 
         function onShown() {
             osdPopup.open();
@@ -229,5 +271,23 @@ PanelWindow {
 
     function toggleNightLightPanel() {
         nightLightPanel.toggle();
+    }
+
+    function toggleMediaPanel() {
+        mediaPanel.toggle();
+    }
+
+    function toggleClipboardPanel() {
+        clipboardPanel.toggle();
+    }
+
+    function showPolkit() {
+        if (!polkitPanel.isOpen)
+            polkitPanel.open();
+    }
+
+    function hidePolkit() {
+        if (polkitPanel.isOpen)
+            polkitPanel.close();
     }
 }

@@ -70,14 +70,14 @@ PopupBase {
         return "";
     }
 
-    readonly property string networkGlyph: {
+    readonly property string networkIconSource: {
         if (NetStatus.status === "wired")
-            return "\u{f0200}";
+            return NetStatus.iconDir + "/ethernet.svg";
         if (NetStatus.status === "wifi-off")
-            return "\u{f05aa}";
+            return NetStatus.iconDir + "/wifi-off.svg";
         if (NetStatus.wifiConnected)
-            return NetStatus.strengthIcon(NetStatus.wifiDevice.signalStrength);
-        return "\u{f05a9}";
+            return NetStatus.wifiIcon(NetStatus.connectedStrength, false, NetStatus.noInternet);
+        return NetStatus.iconDir + "/wifi-idle.svg";
     }
 
     // Name of the network/device shown under the glyph, "" when not connected.
@@ -113,7 +113,8 @@ PopupBase {
                 width: root.tileWidth
                 height: root.tileHeight
                 barHeight: root.barHeight
-                glyph: root.networkGlyph
+                glyph: ""
+                iconSource: root.networkIconSource
                 detail: root.networkDetail
                 active: Networking.wifiEnabled && !NetStatus.wifiHardwareBlocked
                 onActivated: {
@@ -189,6 +190,7 @@ PopupBase {
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.margins: root.padding
                 barHeight: root.barHeight
+                onPanelRequested: root.requestPanel("media")
             }
         }
     }
