@@ -59,6 +59,19 @@ Singleton {
         matugenProc.startDetached();
         stateWrite.command = [qsnative, "wallpaper", "set", path];
         stateWrite.startDetached();
+        // Publish a world-readable copy for the greetd greeter (runs as user
+        // `greeter`, no root involved): /tmp is sticky + world-readable, and
+        // `install -m644` guarantees the greeter can read it. The greeter
+        // falls back to wallpaper.state when this is missing (fresh boot).
+        root.publishGreeter(path);
+    }
+
+    // Copy the wallpaper where the greeter can read it, no root needed.
+    function publishGreeter(path) {
+        if (!path)
+            return;
+        greeterWrite.command = ["install", "-m644", path, "/tmp/qs-greeter-wallpaper"];
+        greeterWrite.startDetached();
     }
 
     readonly property string qsnative: Quickshell.shellDir + "/qsnative/target/release/qsnative"
@@ -118,8 +131,12 @@ Singleton {
         stdout: StdioCollector {
             onStreamFinished: {
                 const p = this.text.trim();
-                if (p !== "")
+                if (p !== "") {
                     root.current = p;
+                    // Republish: /tmp is wiped on reboot, so the copy the
+                    // greeter reads may be gone while the state survived.
+                    root.publishGreeter(p);
+                }
             }
         }
     }
@@ -132,6 +149,12 @@ Singleton {
 
     Process {
         id: stateWrite
+        command: ["true"]
+        running: false
+    }
+
+    Process {
+        id: greeterWrite
         command: ["true"]
         running: false
     }

@@ -261,6 +261,22 @@ PanelWindow {
         bluetoothPanel.toggle();
     }
 
+    function toggleNetworkPanel() {
+        networkPanel.toggle();
+    }
+
+    function toggleTrayPanel() {
+        trayPanel.toggle();
+    }
+
+    function toggleCalendarPanel() {
+        calendarPanel.toggle();
+    }
+
+    function toggleNotificationPanel() {
+        notificationPanel.toggle();
+    }
+
     function togglePowerPanel() {
         powerPanel.toggle();
     }

@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
+import Quickshell.Wayland
 
 import qs.services
 import qs.components.Bar
@@ -11,6 +12,7 @@ import qs.components.Popups
 import qs.components.Wallpaper
 import qs.components.Notifications
 import qs.components.Screenshot
+import qs.components.Lock
 
 ShellRoot {
     id: root
@@ -71,6 +73,25 @@ ShellRoot {
     // popup shows on the focused bar whenever a request arrives.
     readonly property var polkitService: Polkit
 
+    // Session lock: instantiate at boot so `qs ipc call lock lock` always
+    // works. The ONE long-lived WlSessionLock — a second concurrent lock is
+    // ignored by design, and a crash bricks to solid color (secure by default).
+    readonly property var lockService: Lock
+
+    // Pre-warm screencopy so the lock screen's first frame capture succeeds
+    // (backend init fails if the first capture happens while locked).
+    ScreencopyView {
+        visible: false
+        captureSource: Quickshell.screens.length > 0 ? Quickshell.screens[0] : null
+        live: false
+    }
+
+    WlSessionLock {
+        id: sessionLock
+        locked: Lock.locked
+        LockSurface {}
+    }
+
     Connections {
         target: Polkit
         function onActiveChanged() {
@@ -120,6 +141,26 @@ ShellRoot {
             const target = root.focusedBar();
             if (target)
                 target.toggleBluetoothPanel();
+        }
+        function onNetworkChanged() {
+            const target = root.focusedBar();
+            if (target)
+                target.toggleNetworkPanel();
+        }
+        function onTrayChanged() {
+            const target = root.focusedBar();
+            if (target)
+                target.toggleTrayPanel();
+        }
+        function onCalendarChanged() {
+            const target = root.focusedBar();
+            if (target)
+                target.toggleCalendarPanel();
+        }
+        function onNotificationsChanged() {
+            const target = root.focusedBar();
+            if (target)
+                target.toggleNotificationPanel();
         }
         function onPowerChanged() {
             const target = root.focusedBar();

@@ -1,0 +1,22 @@
+#!/bin/bash
+set -euo pipefail
+
+# 1. Point to the new, globally readable config directory
+QUICKSHELL_CONFIG="/etc/greetd/quickshell"
+CAGE_ARGS="${CAGE_ARGS:--s}"
+
+# 2. CRITICAL: Unset existing display variables.
+# Cage needs to create its own DRM/KMS display. If WAYLAND_DISPLAY is set, 
+# it tries to run nested, fails to find the socket, and crashes.
+unset WAYLAND_DISPLAY
+unset DISPLAY
+unset WAYLAND_SOCKET
+
+# Tell Qt (Quickshell) to use Wayland. Cage will provide the actual WAYLAND_DISPLAY.
+export QT_QPA_PLATFORM="wayland"
+export XDG_SESSION_TYPE=wayland
+
+export QT_WAYLAND_DISABLE_WINDOWDECORATION="1"
+
+# Execute cage. Cage will set WAYLAND_DISPLAY for quickshell automatically.
+exec cage $CAGE_ARGS -- quickshell -c "$QUICKSHELL_CONFIG"

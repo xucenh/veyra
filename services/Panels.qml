@@ -9,6 +9,10 @@ Singleton {
     property bool wallpapers: false
     property bool launcher: false
     property bool bluetooth: false
+    property bool network: false
+    property bool tray: false
+    property bool calendar: false
+    property bool notifications: false
     property bool power: false
     property bool controlCenter: false
     property bool nightLight: false
@@ -22,6 +26,14 @@ Singleton {
             root.launcher = !root.launcher;
         else if (name === "bluetooth")
             root.bluetooth = !root.bluetooth;
+        else if (name === "network")
+            root.network = !root.network;
+        else if (name === "tray")
+            root.tray = !root.tray;
+        else if (name === "calendar")
+            root.calendar = !root.calendar;
+        else if (name === "notifications")
+            root.notifications = !root.notifications;
         else if (name === "power")
             root.power = !root.power;
         else if (name === "controlcenter")

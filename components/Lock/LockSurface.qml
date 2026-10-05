@@ -1,0 +1,154 @@
+import QtQuick
+import Quickshell
+import Quickshell.Wayland
+import QtQuick.Effects
+import qs.services
+import qs.components.Networking
+
+// One per screen while `Lock.locked`. Opaque (transparent lock surfaces are
+// ignored by most compositors). Background = frozen live-desktop frame,
+// blurred; falls back to the blurred wallpaper when screencopy has no content.
+WlSessionLockSurface {
+    id: surface
+
+    color: Colors.background
+
+    ScreencopyView {
+        id: shot
+        anchors.fill: parent
+        captureSource: surface.screen
+        live: false
+
+        Component.onCompleted: shot.captureFrame()
+    }
+
+    Image {
+        id: wallFallback
+        anchors.fill: parent
+        visible: !shot.hasContent
+        source: Wallpapers.fileUrl(Wallpapers.current)
+        fillMode: Image.PreserveAspectCrop
+        asynchronous: true
+    }
+
+    MultiEffect {
+        anchors.fill: parent
+        source: shot.hasContent ? shot : wallFallback
+        blurEnabled: true
+        blur: 1.0
+        blurMax: 64
+        brightness: -0.25
+        autoPaddingEnabled: false
+    }
+
+    // Click anywhere to focus the password box.
+    MouseArea {
+        anchors.fill: parent
+        onClicked: field.focusInput()
+    }
+
+    Item {
+        id: card
+        anchors.centerIn: parent
+        width: 340
+        height: layout.implicitHeight
+
+        transform: Translate {
+            id: cardShift
+        }
+
+        SequentialAnimation {
+            id: shake
+            NumberAnimation { target: cardShift; property: "x"; to: -14; duration: 60 }
+            NumberAnimation { target: cardShift; property: "x"; to: 12; duration: 60 }
+            NumberAnimation { target: cardShift; property: "x"; to: -8; duration: 60 }
+            NumberAnimation { target: cardShift; property: "x"; to: 6; duration: 60 }
+            NumberAnimation { target: cardShift; property: "x"; to: 0; duration: 60 }
+        }
+
+        Connections {
+            target: Lock
+            function onFailCountChanged() {
+                field.clear();
+                shake.start();
+            }
+        }
+
+        Column {
+            id: layout
+            anchors.left: parent.left
+            anchors.right: parent.right
+            spacing: 10
+
+            SystemClock {
+                id: clock
+                precision: SystemClock.Minutes
+            }
+
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: Qt.formatDateTime(clock.date, "HH:mm")
+                color: Colors.on_background
+                font.pixelSize: 76
+                font.bold: true
+            }
+
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: Qt.formatDateTime(clock.date, "dddd, MMMM d")
+                color: Colors.on_surface_variant
+                font.pixelSize: 17
+            }
+
+            Item { width: 1; height: 10 }
+
+            PasswordField {
+                id: field
+                barHeight: 40
+                width: parent.width
+                placeholder: "Password"
+                active: true
+                onAccepted: Lock.submit(field.text)
+                onKeyPressed: event => {
+                    if (event.key === Qt.Key_Escape)
+                        field.clear();
+                }
+            }
+
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: Lock.errorLine !== ""
+                text: Lock.errorLine
+                color: Colors.error
+                font.pixelSize: 14
+            }
+
+            Rectangle {
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: kbText.implicitWidth + 28
+                height: 30
+                radius: height / 2
+                color: Colors.surface_container_high
+
+                Text {
+                    id: kbText
+                    anchors.centerIn: parent
+                    text: Lock.kbLayout
+                    color: Colors.on_surface_variant
+                    font.pixelSize: 13
+                    font.bold: true
+                }
+            }
+
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: "press Enter to unlock"
+                color: Colors.on_surface_variant
+                font.pixelSize: 12
+            }
+        }
+    }
+
+    // Layer surface must be mapped before focus lands (same as launcher).
+    Component.onCompleted: Qt.callLater(field.focusInput)
+}

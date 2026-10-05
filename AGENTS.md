@@ -259,6 +259,8 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 - `Clock` (bar) is clickable (`signal clicked`, hover bg `surface_container_high`
   pill + hover tint `primary`) -> `calendarPanel.toggle()`; panel anchors under
   the centered clock.
+- IPC: `qs ipc call panel toggle calendar` → `Panels.calendar` →
+  focused bar → `Bar.toggleCalendarPanel()`.
 - `CalendarPanel.qml` (PopupBase): state `viewDate` (1st of shown month) +
   `selectedDate`; `gridDays` JS array = leading blank days + month days + trailing
   pad to full weeks (Mon-first offset `(new Date(y,m,1).getDay()+6)%7`).
@@ -334,6 +336,8 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 - `NetStatus.noInternet` = `Networking.connectivity` Limited/Portal/None.
   Secure `-secure` variant only for unconnected password networks (PSK prompt);
   connected rows show plain or `-nonet`.
+- IPC: `qs ipc call panel toggle network` → `Panels.network` →
+  focused bar → `Bar.toggleNetworkPanel()` (same routing as bluetooth).
 
 ## Bluetooth
 - Source: `Quickshell.Bluetooth` (`Bluetooth` singleton + `BluetoothAdapter`
@@ -428,6 +432,8 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   fixed 4-wide box. `NeedsAttention` draws a badge.
 - `TrayIcon` (bar toggle): down-arrow glyph `f0140`, rotates 180° when
   `open` (bound to `popup.isOpen`).
+- IPC: `qs ipc call panel toggle tray` → `Panels.tray` →
+  focused bar → `Bar.toggleTrayPanel()`.
 
 ## Notifications
 - Source: `Quickshell.Services.Notifications` (`NotificationServer` singleton).
@@ -588,6 +594,8 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 - Bar: `NotificationIcon.qml` bell glyph `f0f3` / bell-off `f1f6` when
   `doNotDisturb`, `error` badge for `Notifications.unread`, anchored
   `left: clock.right` (center of bar).
+- IPC: `qs ipc call panel toggle notifications` → `Panels.notifications` →
+  focused bar → `Bar.toggleNotificationPanel()`.
 - `shell.qml` holds a hard ref (`readonly property var notificationService: Notifications`)
   so the singleton instantiates at startup and claims the DBus name before any
   app sends a notification. `ToastHost {}` instantiated there too.
@@ -847,8 +855,9 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   (candle 2700 / cozy 3400 / warm 4000 / soft 5000 / day 6500) — clicking a
   preset enables the filter; status line at bottom.
 - Control Center tile 4: `NightLight.toggle()` on left click (`active:
-  NightLight.enabled`), `requestPanel("nightlight")` on right. `Panels.nightLight`
-  → `shell.qml` Connections → focused bar → `Bar.toggleNightLightPanel()`.
+  NightLight.enabled`), `requestPanel("nightlight")` on right.
+  IPC: `qs ipc call panel toggle nightlight` → `Panels.nightLight` →
+  focused bar → `Bar.toggleNightLightPanel()`.
 
 ## Clipboard
 - Native clipboard-history manager. **No external tools** (no wl-clipboard, no
@@ -1034,6 +1043,62 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   password, correct auth runs it, wrong password → error + retry, Esc cancels.
   Reload mid-request cancels (accepted, same as `keepOnReload: false`).
 
+## Lock screen
+- Real session lock, no overlay fake: ONE long-lived `WlSessionLock`
+  (`Quickshell.Wayland`, `ext_session_lock_v1`) hosted in `shell.qml`
+  (`locked: Lock.locked`); a second concurrent lock is ignored by design, and a
+  crash bricks to solid color (secure default, never exposes the session).
+- `services/Lock.qml` singleton (in `services/qmldir`): `locked`, `errorLine`,
+  `kbLayout`, `failCount`, one `PamContext` (default system `login` config,
+  password-only), one `IdleMonitor` (600s, `respectInhibitors: true` → idle
+  auto-lock), `IpcHandler { target: "lock" }` with `lock(): void` /
+  `isLocked(): bool` (NO ipc unlock — only `PamResult.Success` unlocks).
+- Auth flow: `submit(text)` stashes `pendingText`; `flush()` answers exactly
+  once when `responseRequired`. `completed`: Success → clear + `locked=false`;
+  Failed → error line + `failCount++` (surfaces clear + shake) + `start()`
+  again; MaxTries/Error → stay locked, Enter retries. Password cleared right
+  after `respond()`, never logged.
+- `components/Lock/LockSurface.qml` (per-screen `WlSessionLockSurface`, opaque
+  `Colors.background`): frozen `ScreencopyView` frame + `MultiEffect`
+  blur 64 / brightness -0.25 (falls back to blurred `Wallpapers.current` when
+  no capture); centered clock (`SystemClock`, 76 bold) + date + shared
+  `PasswordField` + error line + kb chip + hint. Enter submits, Esc clears,
+  click anywhere focuses, `Qt.callLater(focusInput)` on ready (launcher rule).
+- Keyboard chip: `hyprctl devices -j` poll for the `main` keyboard on lock +
+  refresh on `Hyprland.rawEvent` `activelayout` while locked; English→`en`,
+  Persian/Farsi→`fa`, else first 2 letters.
+- Pre-warm: hidden `ScreencopyView` in `shell.qml` at boot (first capture while
+  locked otherwise fails backend init).
+- Keybind: `SUPER+backspace` → `qs ipc call lock lock` (`hyprland.lua`).
+
+## Greeter (greetd + cage)
+- Separate config `/etc/greetd/quickshell/` (runs as user `greeter`):
+  `shell.qml` mirrors the lockscreen card (SHARP wallpaper, no blur, 76
+  bold clock + date, pill password, status line, kb chip). `Matugen.qml` is
+  matugen-generated — never hand-edit.
+- Logic = old working config: single `Greetd.createSession("xycenh")` +
+  `respond` on `responseRequired` + reset `sessionCreated=false` on failure.
+- Perms: dir `755`, both `.qml` `644` (greeter reads as other). Matugen
+  `quickshell_2` template has `post_hook = "chmod 644 …Matugen.qml"` so every
+  regen stays readable. Dir is user-writable, no root needed.
+- Multi-display: per-screen `PanelWindow` via `Variants`; first screen
+  (`screens[0]`, name match) owns the login form + `Exclusive` keyboard focus,
+  all others show wallpaper + clock only. This fixes the login box landing on
+  the seam between monitors (the old single `FloatingWindow` spanned them).
+- Wallpaper sync, no root anywhere: `Wallpapers.apply()` (+ restore, since
+  /tmp wipes on reboot) publishes `install -m644 <current> /tmp/qs-greeter-wallpaper`.
+  Greeter chain: /tmp copy → `wallpaper.state` path (greeter traverses via
+  ACL) → solid `Matugen.background`. `stateReady` (state file loaded or 2s
+  timer) gates the source so a slow state read can't lose the fresh-boot race.
+- Theme sync: matugen template already outputs
+  `/etc/greetd/quickshell/Matugen.qml` on every theme change (dir is
+  user-writable, no root).
+- Login: same `Greetd.createSession("xycenh")`/`respond` flow as before;
+  launches `start-hyprland` via `Greetd.launch(["start-hyprland"], env)` (PATH
+  entries fixed with the missing colon). kb chip from `localectl` X11 Layout.
+- Verify: `qmllint /etc/greetd/quickshell/shell.qml`; live test only at
+  logout/reboot (cage + greetd).
+
 ## Popup anchor audit (TODO)
 - Launcher + ControlCenter both use `anchorItem: null` (top-center); user
   suspects this is wrong — decide the correct anchor for each and fix.
@@ -1080,6 +1145,15 @@ qsnative clipboard daemon    # standalone clipboard daemon (kept for compat/debu
 qsnative clipboard ping      # liveness probe (expects pong; stale socket fails)
 qsnative ensure <nightlight|clipboard>  # compat shim: ping one, spawn merged daemon if dead
 ```
+
+## Hyprland keybinds
+- Panel toggles live in `~/.config/hypr/hyprland.lua` (`MY PROGRAMS` locals),
+  all via `qs ipc call panel toggle <name>`: `SUPER+D` launcher, `SUPER+A`
+  controlcenter, `SUPER+N` notifications, `SUPER+T` wallpapers, `SUPER+C`
+  clipboard. Screenshots: `Print` area, `CTRL+Print` full, `SUPER+Print` monitor
+  (`qs ipc call screenshot …`).
+- Still noctalia (no native equivalent here, left alone): `SUPER+Tab`/`ALT+Tab`
+  window switcher. Lock is native now: `SUPER+backspace` → `qs ipc call lock lock`.
 
 ## Important
 - Env: quickshell 0.3.1 (Qt6, Arch), matugen, cargo/rustc present.
