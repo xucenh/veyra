@@ -28,6 +28,7 @@ Rectangle {
         anchors.centerIn: parent
         text: root.label
         color: root.accent ? Colors.on_primary : Colors.on_surface
+        font.family: Fonts.regular
         font.pixelSize: Math.round(root.barHeight * 0.36)
         font.bold: root.accent
     }

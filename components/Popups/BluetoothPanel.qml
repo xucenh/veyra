@@ -92,6 +92,7 @@ PopupBase {
                     return "devices";
                 }
                 color: Colors.on_surface
+                font.family: Fonts.regular
                 font.pixelSize: Math.round(root.barHeight * 0.46)
                 font.bold: true
                 elide: Text.ElideRight
@@ -161,7 +162,8 @@ PopupBase {
                 : BluetoothStatus.blocked
                     ? "bluetooth hardware is blocked (rfkill)"
                     : "turn on bluetooth to see nearby devices"
-            color: Colors.on_surface_variant
+          color: Colors.on_surface_variant
+            font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.34)
             wrapMode: Text.WordWrap
         }
@@ -212,6 +214,7 @@ PopupBase {
             width: layout.width
             text: BluetoothStatus.scanning ? "searching for devices\u2026" : "no devices found"
             color: Colors.on_surface_variant
+            font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.34)
         }
 
@@ -226,6 +229,7 @@ PopupBase {
                 + (BluetoothStatus.adapter ? BluetoothStatus.adapter.name : "")
                 + "\u201d"
             color: Colors.primary
+            font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.3)
             elide: Text.ElideRight
         }

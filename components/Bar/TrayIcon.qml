@@ -28,7 +28,7 @@ Item {
         anchors.centerIn: parent
         text: "\u{f0140}"
         color: Colors.on_surface
-        font.family: "IosevkaTerm Nerd Font"
+        font.family: Fonts.icons
         font.pixelSize: Math.round(root.barHeight * 0.5)
         rotation: root.open ? 180 : 0
 

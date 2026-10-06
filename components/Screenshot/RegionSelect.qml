@@ -151,7 +151,7 @@ PanelWindow {
                 id: label
                 anchors.centerIn: parent
                 color: Colors.on_surface
-                font.family: "IosevkaTerm Nerd Font"
+                font.family: Fonts.fixed
                 font.pixelSize: 13
                 text: Math.round(root.selW) + " x " + Math.round(root.selH)
             }

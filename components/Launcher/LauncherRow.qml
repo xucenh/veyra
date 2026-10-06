@@ -45,6 +45,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         text: root.entry ? (root.entry.name || root.entry.id) : ""
         color: root.selected ? Colors.on_primary : Colors.on_surface
+        font.family: Fonts.regular
         font.pixelSize: 14
         elide: Text.ElideRight
     }

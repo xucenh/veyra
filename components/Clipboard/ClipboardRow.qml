@@ -30,7 +30,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         text: root.entry && root.entry.ctype === "image" ? "\u{f03e}" : "\u{f0f0e}"
         color: root.selected ? Colors.on_primary : Colors.on_surface_variant
-        font.family: "IosevkaTerm Nerd Font"
+        font.family: Fonts.icons
         font.pixelSize: 14
     }
 
@@ -44,6 +44,7 @@ Item {
             ? (root.entry.ctype === "image" ? "image" : (root.entry.snippet || "(empty)"))
             : ""
         color: root.selected ? Colors.on_primary : Colors.on_surface
+        font.family: Fonts.regular
         font.pixelSize: 14
         elide: Text.ElideRight
     }

@@ -238,6 +238,16 @@ The icon should be optically centered within the 24×24 canvas.
 
 Do not blindly center based only on mathematical bounds. Consider the visual mass of the icon.
 
+Reference measurement: the Wi-Fi fan artwork spans y 5.3–20.6 (ink center
+~12.95, i.e. ~1px below canvas center) while Bluetooth spans y 4.5–19.5
+(center exactly 12.0), which made Wi-Fi read as sitting low next to the other
+tray icons. Fix applied 2026-10-06: every `wifi-*.svg` (except `ethernet.svg`,
+whose ink 4.75–20 is already centered) wraps its artwork in
+`<g transform="translate(0 -1)">` so the whole family shares ink bounds
+y 4.3–19.6 and stays registered across signal states. When adding icons, match
+the Bluetooth bounds (ink vertically centered on y=12) rather than the raw
+Wi-Fi path coordinates.
+
 ---
 
 # Safe Area

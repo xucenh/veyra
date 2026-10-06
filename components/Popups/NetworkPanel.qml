@@ -20,8 +20,7 @@ PopupBase {
     readonly property int maxListHeight: Math.round(barHeight * 9)
 
     readonly property bool listActive: NetStatus.ready
-    readonly property int networkCount: NetStatus.wifiDevice
-        ? NetStatus.wifiDevice.networks.values.length : 0
+    readonly property int networkCount: NetStatus.wifiDevice ? NetStatus.wifiDevice.networks.values.length : 0
     readonly property int listHeight: {
         if (!listActive || networkCount === 0)
             return 0;
@@ -30,9 +29,7 @@ PopupBase {
 
     // Height adapts to content, capped by maxListHeight (list scrolls past it).
     // PopupBase animates the shell height, so list/editor swaps ease in.
-    contentHeight: (root.view === "edit" && editLoader.item
-                    ? editLoader.item.implicitHeight
-                    : layout.implicitHeight) + root.padding * 2
+    contentHeight: (root.view === "edit" && editLoader.item ? editLoader.item.implicitHeight : layout.implicitHeight) + root.padding * 2
 
     // Scan only while the panel is open; also leave the editor on close so the
     // panel always reopens on the network list.
@@ -85,6 +82,7 @@ PopupBase {
                     return "networks";
                 }
                 color: Colors.on_surface
+                font.family: Fonts.regular
                 font.pixelSize: Math.round(root.barHeight * 0.46)
                 font.bold: true
                 elide: Text.ElideRight
@@ -119,10 +117,9 @@ PopupBase {
         Text {
             visible: NetStatus.wifiHardwareBlocked || !Networking.wifiEnabled
             width: layout.width
-            text: NetStatus.wifiHardwareBlocked
-                ? "wireless hardware is disabled"
-                : "turn on wifi to see nearby networks"
+            text: NetStatus.wifiHardwareBlocked ? "wireless hardware is disabled" : "turn on wifi to see nearby networks"
             color: Colors.on_surface_variant
+            font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.34)
             wrapMode: Text.WordWrap
         }
@@ -132,6 +129,7 @@ PopupBase {
             width: layout.width
             text: "ethernet connected"
             color: Colors.primary
+            font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.34)
         }
 
@@ -153,13 +151,28 @@ PopupBase {
             }
 
             add: Transition {
-                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 220; easing.type: Easing.OutCubic }
+                NumberAnimation {
+                    property: "opacity"
+                    from: 0
+                    to: 1
+                    duration: 220
+                    easing.type: Easing.OutCubic
+                }
             }
             remove: Transition {
-                NumberAnimation { property: "opacity"; to: 0; duration: 180; easing.type: Easing.OutCubic }
+                NumberAnimation {
+                    property: "opacity"
+                    to: 0
+                    duration: 180
+                    easing.type: Easing.OutCubic
+                }
             }
             displaced: Transition {
-                NumberAnimation { property: "y"; duration: 220; easing.type: Easing.OutCubic }
+                NumberAnimation {
+                    property: "y"
+                    duration: 220
+                    easing.type: Easing.OutCubic
+                }
             }
 
             delegate: NetworkRow {
@@ -188,6 +201,7 @@ PopupBase {
             width: layout.width
             text: NetStatus.scanning ? "searching for networks\u2026" : "no networks found"
             color: Colors.on_surface_variant
+            font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.34)
         }
     }

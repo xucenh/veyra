@@ -39,6 +39,7 @@ Column {
             text: root.network && root.network.name
                 ? "edit \u201c" + root.network.name + "\u201d" : "edit connection"
             color: Colors.on_surface
+            font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.5)
             font.bold: true
             elide: Text.ElideRight

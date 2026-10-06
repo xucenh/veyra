@@ -22,7 +22,7 @@ Item {
 
     readonly property string icon: Power.batteryIcon(percentage, charging, onAc, ready)
 
-    readonly property color tint: onAc ? Colors.primary : Colors.on_surface
+    readonly property color tint: (root.ready && root.percentage < 20) ? Colors.error : Colors.on_surface
 
     implicitWidth: content.implicitWidth + 16
     implicitHeight: barHeight
@@ -46,7 +46,7 @@ Item {
 
         TintedIcon {
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.round(root.barHeight * 0.658)
+            width: Math.round(root.barHeight * 0.79)
             height: width
             path: root.icon
             tint: root.tint
@@ -63,6 +63,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             text: Math.round(root.percentage) + "%"
             color: root.tint
+            font.family: Fonts.fixed
             font.pixelSize: Math.round(root.barHeight * 0.4)
             font.bold: true
 

@@ -107,7 +107,7 @@ PopupBase {
                 width: Math.round(root.barHeight * 0.9)
                 height: width
                 path: Power.batteryIcon(root.pct, root.charging, !UPower.onBattery, root.ready)
-                tint: root.charging || root.full ? Colors.primary : Colors.on_surface
+                tint: root.ready && root.pct < 20 ? Colors.error : Colors.on_surface
             }
 
             Column {
@@ -122,6 +122,7 @@ PopupBase {
                         anchors.verticalCenter: parent.verticalCenter
                         text: root.pct + "%"
                         color: Colors.on_surface
+                        font.family: Fonts.regular
                         font.pixelSize: Math.round(root.barHeight * 0.62)
                         font.bold: true
                     }
@@ -130,7 +131,8 @@ PopupBase {
                         anchors.verticalCenter: parent.verticalCenter
                         text: root.stateText
                         color: root.charging || root.full
-                            ? Colors.primary : Colors.on_surface_variant
+      ? Colors.primary : Colors.on_surface_variant
+                        font.family: Fonts.regular
                         font.pixelSize: Math.round(root.barHeight * 0.34)
                     }
                 }
@@ -139,6 +141,7 @@ PopupBase {
                     visible: root.timeText !== ""
                     text: root.timeText
                     color: Colors.on_surface_variant
+                    font.family: Fonts.regular
                     font.pixelSize: Math.round(root.barHeight * 0.32)
                 }
             }
@@ -183,6 +186,7 @@ PopupBase {
             }
             visible: text !== ""
             color: Colors.on_surface_variant
+            font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.3)
             elide: Text.ElideRight
         }
@@ -193,6 +197,7 @@ PopupBase {
             topPadding: 4
             text: "power mode"
             color: Colors.on_surface_variant
+            font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.3)
             font.bold: true
         }
@@ -242,6 +247,7 @@ PopupBase {
                 + PerformanceDegradationReason.toString(
                     PowerProfiles.degradationReason).toLowerCase()
             color: Colors.error
+            font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.3)
             wrapMode: Text.WordWrap
         }
@@ -252,6 +258,7 @@ PopupBase {
             topPadding: 4
             text: "fan"
             color: Colors.on_surface_variant
+            font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.3)
             font.bold: true
         }

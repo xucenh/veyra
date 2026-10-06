@@ -23,7 +23,7 @@ Item {
         anchors.centerIn: parent
         text: "\u{f0450}"
         color: root.tint
-        font.family: "IosevkaTerm Nerd Font"
+        font.family: Fonts.icons
         font.pixelSize: Math.round(root.barHeight * 0.38 * root.sizeFactor)
 
         RotationAnimator on rotation {

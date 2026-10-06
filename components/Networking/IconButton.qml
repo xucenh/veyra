@@ -20,7 +20,7 @@ Rectangle {
         anchors.centerIn: parent
         text: root.glyph
         color: root.tint
-        font.family: "IosevkaTerm Nerd Font"
+        font.family: Fonts.icons
         font.pixelSize: Math.round(root.barHeight * 0.38 * root.sizeFactor)
     }
 

@@ -41,7 +41,7 @@ PopupBase {
                 anchors.verticalCenter: parent.verticalCenter
                 text: "\u{f0594}"
                 color: NightLight.enabled ? Colors.primary : Colors.on_surface
-                font.family: "IosevkaTerm Nerd Font"
+                font.family: Fonts.icons
                 font.pixelSize: Math.round(root.barHeight * 0.5)
 
                 Behavior on color {
@@ -54,6 +54,7 @@ PopupBase {
                 width: parent.width - x - toggle.width - 12
                 text: "night light"
                 color: Colors.on_surface
+                font.family: Fonts.regular
                 font.pixelSize: Math.round(root.barHeight * 0.46)
                 font.bold: true
                 elide: Text.ElideRight
@@ -116,6 +117,7 @@ PopupBase {
                         anchors.centerIn: parent
                         text: modelData.label
                         color: parent.selected ? Colors.on_primary : Colors.on_surface
+                        font.family: Fonts.regular
                         font.pixelSize: Math.round(root.barHeight * 0.32)
                         font.bold: parent.selected
                     }
@@ -141,6 +143,7 @@ PopupBase {
                 ? "filter active \u2014 screen whites are warmed"
                 : "off \u2014 tap a preset or the switch to enable"
             color: Colors.on_surface_variant
+            font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.28)
             elide: Text.ElideRight
         }

@@ -82,6 +82,7 @@ PopupBase {
                 wrapMode: Text.Wrap
                 text: Polkit.cleanMessage !== "" ? Polkit.cleanMessage : "Authentication required"
                 color: Colors.on_surface
+                font.family: Fonts.regular
                 font.pixelSize: Math.round(root.barHeight * 0.4)
                 font.bold: true
             }
@@ -92,7 +93,8 @@ PopupBase {
             wrapMode: Text.Wrap
             visible: text !== ""
             text: (Polkit.flow && Polkit.flow.supplementaryMessage) || ""
-            color: (Polkit.flow && Polkit.flow.supplementaryIsError) ? Colors.error : Colors.on_surface_variant
+            color: (Polkit.flow && Polkit.flow.supplementaryIsError)? Colors.error : Colors.on_surface_variant
+            font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.34)
         }
 
@@ -102,6 +104,7 @@ PopupBase {
             visible: Polkit.flow && Polkit.flow.failed
             text: "Sorry, that didn't work. Please try again."
             color: Colors.error
+            font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.34)
         }
 
@@ -146,15 +149,17 @@ PopupBase {
                 text: "authenticating as " + (Polkit.flow && Polkit.flow.selectedIdentity
                     ? Polkit.flow.selectedIdentity.displayName : "")
                 color: Colors.on_surface_variant
+                font.family: Fonts.regular
                 font.pixelSize: Math.round(root.barHeight * 0.3)
             }
         }
 
         Text {
-            width: parent.width
+ width: parent.width
             horizontalAlignment: Text.AlignHCenter
             text: "enter confirm · esc cancel"
             color: Colors.on_surface_variant
+            font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.3)
         }
     }

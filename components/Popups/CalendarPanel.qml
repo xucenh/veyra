@@ -100,6 +100,7 @@ PopupBase {
                 horizontalAlignment: Text.AlignHCenter
                 text: Qt.formatDate(root.viewDate, "MMMM yyyy")
                 color: Colors.on_surface
+                font.family: Fonts.regular
                 font.pixelSize: Math.round(root.barHeight * 0.46)
                 font.bold: true
 
@@ -133,7 +134,8 @@ PopupBase {
                     Text {
                         anchors.centerIn: parent
                         text: modelData
-                        color: Colors.on_surface_variant
+          color: Colors.on_surface_variant
+                        font.family: Fonts.regular
                         font.pixelSize: Math.round(root.barHeight * 0.32)
                         font.bold: true
                     }

@@ -37,7 +37,7 @@ Rectangle {
                 visible: root.checked
                 text: "\u{f012c}"
                 color: Colors.on_primary
-                font.family: "IosevkaTerm Nerd Font"
+                font.family: Fonts.icons
                 font.pixelSize: Math.round(root.barHeight * 0.32)
             }
         }
@@ -46,6 +46,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             text: root.label
             color: Colors.on_surface
+            font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.38)
         }
     }

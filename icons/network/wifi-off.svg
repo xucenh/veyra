@@ -2,6 +2,8 @@
     xmlns="http://www.w3.org/2000/svg"
     viewBox="0 0 24 24"
 >
+    <!-- optical y-centering: ink spans y 5.3-20.6, shifted up 1 (see icons/AGENTS.md) -->
+    <g transform="translate(0 -1)">
     <rect
         fill="currentColor"
         x="10.6"
@@ -38,4 +40,5 @@
         fill-opacity="0.35"
         d="M 2.31 9.31 A 13.70 13.70 0 0 1 21.69 9.31 A 1.40 1.40 0 0 1 19.71 11.29 A 10.90 10.90 0 0 0 4.29 11.29 A 1.40 1.40 0 0 1 2.31 9.31 Z"
     />
+    </g>
 </svg>

@@ -30,7 +30,7 @@ Item {
             visible: Media.artUrl === ""
             text: Media.isPlaying ? "\u{f040a}" : "\u{f075a}"
             color: Media.isPlaying ? Colors.primary : Colors.on_surface_variant
-            font.family: "IosevkaTerm Nerd Font"
+            font.family: Fonts.icons
             font.pixelSize: Math.round(root.barHeight * 0.9)
         }
 
@@ -60,6 +60,7 @@ Item {
             width: parent.width
             text: Media.hasTrack ? Media.title : "nothing playing"
             color: Colors.on_surface
+            font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.42)
             font.bold: true
             elide: Text.ElideRight
@@ -68,7 +69,8 @@ Item {
         Text {
             width: parent.width
             text: Media.hasTrack ? Media.artist : "\u2014"
-            color: Colors.on_surface_variant
+      color: Colors.on_surface_variant
+            font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.32)
             elide: Text.ElideRight
         }

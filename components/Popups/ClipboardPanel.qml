@@ -56,8 +56,7 @@ PopupBase {
     function refreshPreview() {
         const s = root.sel;
         if (s && s.ctype === "text") {
-            previewFile.path = s.path;      // blockLoading: loaded by the next line
-            root.previewText = previewFile.text();
+            previewFile.path = s.path; // text lands via onLoaded below
         } else {
             previewFile.path = "";
             root.previewText = "";
@@ -119,6 +118,7 @@ PopupBase {
     FileView {
         id: previewFile
         blockLoading: true
+        onLoaded: root.previewText = previewFile.text()
     }
 
     Column {
@@ -205,6 +205,7 @@ PopupBase {
                     visible: Clipboard.count === 0
                     text: Clipboard.loading ? "loading…" : (Clipboard.query === "" ? "clipboard is empty" : "no matches found")
                     color: Colors.on_surface_variant
+                    font.family: Fonts.regular
                     font.pixelSize: Math.round(root.barHeight * 0.34)
                 }
             }
@@ -238,7 +239,8 @@ PopupBase {
                         text: root.previewText
                         color: Colors.on_surface
                         selectionColor: Colors.primary
-                        selectedTextColor: Colors.on_primary
+          selectedTextColor: Colors.on_primary
+                        font.family: Fonts.regular
                         font.pixelSize: Math.round(root.barHeight * 0.36)
                         // scrollbar affordance: content height drives the flic
                     }
@@ -264,6 +266,7 @@ PopupBase {
                     visible: root.sel === null
                     text: Clipboard.count === 0 ? "" : "select an item"
                     color: Colors.on_surface_variant
+                    font.family: Fonts.regular
                     font.pixelSize: Math.round(root.barHeight * 0.34)
                 }
             }
@@ -276,6 +279,7 @@ PopupBase {
                 ? "↑/↓ select · enter copy · esc vim mode"
                 : "j/k select · y copy · g/G first/last · / search · esc close"
             color: Colors.on_surface_variant
+            font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.3)
         }
     }

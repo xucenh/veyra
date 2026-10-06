@@ -46,6 +46,7 @@ Rectangle {
         elide: Text.ElideRight
         text: root.placeholder
         color: Colors.on_surface_variant
+        font.family: Fonts.regular
         font.pixelSize: Math.round(root.barHeight * 0.38)
     }
 
@@ -59,6 +60,7 @@ Rectangle {
         focus: root.active
         echoMode: root.secret ? TextInput.Password : TextInput.Normal
         color: Colors.on_surface
+        font.family: Fonts.regular
         font.pixelSize: Math.round(root.barHeight * 0.42)
         selectionColor: Colors.primary
         selectedTextColor: Colors.on_primary

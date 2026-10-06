@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Bluetooth
+import qs.services
 
 Singleton {
     id: root
@@ -22,6 +23,52 @@ Singleton {
     readonly property var knownDevices: adapter ? adapter.devices.values : []
     readonly property int connectedCount: connectedDevices.length
     readonly property int knownCount: knownDevices.length
+
+    // SVG icon dir (icons/bluetooth/): tray uses file paths, not glyphs.
+    // off = adapter off/blocked, on = idle, active = transferring data.
+    readonly property string iconDir: Quickshell.shellDir + "/icons/bluetooth"
+
+    // True when the device looks like an audio sink (freedesktop `.icon`).
+    function isAudio(device): bool {
+        if (!device)
+            return false;
+        const ic = (device.icon || "").toLowerCase();
+        return ic.indexOf("headset") >= 0 || ic.indexOf("headphone") >= 0
+            || ic.indexOf("audio") >= 0 || ic.indexOf("speaker") >= 0;
+    }
+
+    readonly property bool hasAudioConnected: {
+        for (const d of connectedDevices)
+            if (isAudio(d))
+                return true;
+        return false;
+    }
+
+    // BlueZ-visible activity: a pair/connect/disconnect in flight. BlueZ
+    // exposes no byte counters, so real payload traffic (OBEX file transfer)
+    // is invisible here; consumers OR this with audio+playing for `active`.
+    readonly property bool busy: {
+        for (const d of knownDevices)
+            if (d.pairing || d.state === BluetoothDeviceState.Connecting
+                || d.state === BluetoothDeviceState.Disconnecting)
+                return true;
+        return false;
+    }
+
+    // Active = data flowing as far as BlueZ/MPRIS can show: a pair/connect
+    // in flight (busy), or an audio device connected while media plays
+    // (music streaming). Plain connected-but-idle stays `on`.
+    readonly property bool transferring: busy
+        || (hasAudioConnected && Media.isPlaying)
+
+    // Single shared pick for tray + control-center tile.
+    readonly property string stateIcon: {
+        if (blocked || !enabled)
+            return iconDir + "/bluetooth-off.svg";
+        if (transferring)
+            return iconDir + "/bluetooth-active.svg";
+        return iconDir + "/bluetooth-on.svg";
+    }
 
     // Connected first, then paired/bonded, then available; alphabetical inside
     // each group. Reading device fields inside the binding makes the list
@@ -100,24 +147,6 @@ Singleton {
             if (root.scanning && root.adapterState !== BluetoothAdapterState.Enabled)
                 root.stopScan();
         }
-    }
-
-    function iconFor(device): string {
-        if (!device)
-            return "\u{f00af}";
-        const ic = (device.icon || "").toLowerCase();
-        if (ic.indexOf("headset") >= 0 || ic.indexOf("headphone") >= 0
-            || ic.indexOf("audio") >= 0 || ic.indexOf("speaker") >= 0)
-            return "\u{f02cb}";
-        if (ic.indexOf("keyboard") >= 0)
-            return "\u{f030c}";
-        if (ic.indexOf("mouse") >= 0)
-            return "\u{f037d}";
-        if (ic.indexOf("phone") >= 0)
-            return "\u{f03e3}";
-        if (ic.indexOf("watch") >= 0)
-            return "\u{f05f6}";
-        return "\u{f00af}";
     }
 
     function statusFor(device): string {

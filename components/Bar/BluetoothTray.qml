@@ -1,5 +1,6 @@
 import QtQuick
 import qs.services
+import qs.components.Networking
 
 Item {
     id: root
@@ -7,15 +8,7 @@ Item {
     required property int barHeight
     signal clicked
 
-    readonly property string icon: {
-        if (BluetoothStatus.blocked)
-            return "\u{f00b2}";
-        if (!BluetoothStatus.enabled)
-            return "\u{f00af}";
-        if (BluetoothStatus.connectedCount > 0)
-            return BluetoothStatus.iconFor(BluetoothStatus.connectedDevices[0]);
-        return "\u{f00af}";
-    }
+    readonly property string icon: BluetoothStatus.stateIcon
 
     readonly property color tint: {
         if (BluetoothStatus.blocked)
@@ -40,14 +33,14 @@ Item {
         color: hover.containsMouse ? Colors.surface_container_high : "transparent"
     }
 
-    Text {
+    TintedIcon {
         anchors.centerIn: parent
-        text: root.icon
-        color: root.tint
-        font.family: "IosevkaTerm Nerd Font"
-        font.pixelSize: Math.round(root.barHeight * 0.46)
+        width: Math.round(root.barHeight * 0.506)
+        height: width
+        path: root.icon
+        tint: root.tint
 
-        Behavior on color {
+        Behavior on tint {
             ColorAnimation { duration: 200; easing.type: Easing.InOutQuad }
         }
     }

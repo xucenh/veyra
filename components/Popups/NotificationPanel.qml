@@ -43,6 +43,7 @@ PopupBase {
                 text: Notifications.count > 0
                     ? "notifications (" + Notifications.count + ")" : "notifications"
                 color: Colors.on_surface
+                font.family: Fonts.regular
                 font.pixelSize: Math.round(root.barHeight * 0.46)
                 font.bold: true
                 elide: Text.ElideRight
@@ -73,7 +74,8 @@ PopupBase {
             text: Notifications.doNotDisturb
                 ? "do not disturb \u2014 notifications will not pop up"
                 : "no notifications"
-            color: Colors.on_surface_variant
+          color: Colors.on_surface_variant
+            font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.34)
             wrapMode: Text.WordWrap
         }

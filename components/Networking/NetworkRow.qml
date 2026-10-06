@@ -67,6 +67,7 @@ Rectangle {
                 width: parent.width
                 text: root.network ? (root.network.name || "unknown") : ""
                 color: root.connected ? Colors.on_primary : Colors.on_surface
+                font.family: Fonts.regular
                 font.pixelSize: Math.round(root.barHeight * 0.4)
                 font.bold: root.connected
                 elide: Text.ElideRight
@@ -79,7 +80,8 @@ Rectangle {
                     : root.secure ? "secured" : "open"
                 color: root.busy ? Colors.tertiary
                     : root.connected ? Colors.on_primary
-                    : Colors.on_surface_variant
+               : Colors.on_surface_variant
+                font.family: Fonts.regular
                 font.pixelSize: Math.round(root.barHeight * 0.32)
             }
         }

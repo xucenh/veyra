@@ -67,7 +67,7 @@ ShellRoot {
                 color: matugen.on_background
                 font.pixelSize: 76
                 font.bold: true
-                font.family: "Iosevka Nerd Font"
+                font.family: "Iosevka Fixed"
                 Layout.alignment: Qt.AlignHCenter
             }
 

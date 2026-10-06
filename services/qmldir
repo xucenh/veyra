@@ -14,3 +14,5 @@ singleton Clipboard 1.0 Clipboard.qml
 singleton Media 1.0 Media.qml
 singleton Polkit 1.0 Polkit.qml
 singleton Lock 1.0 Lock.qml
+singleton KeyboardLayout 1.0 KeyboardLayout.qml
+singleton Fonts 1.0 Fonts.qml

@@ -43,7 +43,7 @@ PopupBase {
                 anchors.centerIn: parent
                 text: Osd.icon
                 color: Colors.on_surface
-                font.family: "IosevkaTerm Nerd Font"
+                font.family: Fonts.icons
                 font.pixelSize: Math.round(root.barHeight * 0.55)
             }
         }

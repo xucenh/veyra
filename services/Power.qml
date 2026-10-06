@@ -22,8 +22,9 @@ Singleton {
 
     // ── Battery icons (icons/battery/) ───────────────────────────────
     // Pattern: battery-<level>.svg / battery-charging-<level>.svg with
-    // levels 5/15/35/50/75/90/95/100, plus battery-plug.svg (on AC, idle)
-    // and battery-unknown.svg (no device). Mirrors NetStatus.wifiIcon().
+    // levels 5/15/35/50/75/90/95/100, plus battery-unknown.svg (no device).
+    // On AC idle (not charging) shows battery-charging-100.svg.
+    // Mirrors NetStatus.wifiIcon().
     readonly property string iconDir: Quickshell.shellDir + "/icons/battery"
 
     // Bucket 0..100 pct into the nearest level at or above it.
@@ -49,7 +50,7 @@ Singleton {
         if (!ready)
             return iconDir + "/battery-unknown.svg";
         if (onAc && !charging)
-            return iconDir + "/battery-plug.svg";
+            return iconDir + "/battery-charging-100.svg";
         const prefix = charging ? "battery-charging-" : "battery-";
         return iconDir + "/" + prefix + batteryLevel(pct) + ".svg";
     }

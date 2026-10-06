@@ -35,6 +35,7 @@ Rectangle {
             return root.inMonth ? Colors.on_surface : Colors.on_surface_variant;
         }
         opacity: root.inMonth ? 1 : 0.4
+        font.family: Fonts.fixed
         font.pixelSize: Math.round(root.barHeight * 0.4)
         font.bold: root.isToday || root.isSelected
     }

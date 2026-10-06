@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
+import QtQuick.Effects
 import qs.services
 
 PopupWindow {
@@ -12,6 +13,13 @@ PopupWindow {
 
     property var anchorWindow: null
     property var anchorItem: null
+
+    // Explicit horizontal center for the panel, in anchor-window-local
+    // coordinates. -1 = automatic: the anchor item's center, or the bar's
+    // center when there is no item. Set via openAt(x) (control center opens
+    // under the right-click point); plain open() resets it, so IPC toggles
+    // always land centered.
+    property real anchorCenterX: -1
 
     property int barHeight: 36
 
@@ -27,8 +35,11 @@ PopupWindow {
     // antialiased edge lands on the last pixel column and the compositor's
     // damage tracking leaves a stale 1px vertical line until the window hides.
     // Inset the shell and let the window be `elevationMargin` larger on all
-    // sides (also gives headroom for a future drop shadow).
-    property real elevationMargin: 8
+    // sides. The margin also hosts the drop shadow: blur (24px) + cast offset
+    // (10, 12) reach ~36px past the shell, so the frame must clear that.
+    // Anchor math (`updateAnchorRect`), implicit sizes and the shell anchors
+    // below all derive from this one value, so growing it moves nothing.
+    property real elevationMargin: 40
 
     property bool focusGrab: true
     property bool isOpen: false
@@ -109,18 +120,30 @@ PopupWindow {
         const win = root.anchorWindow;
         const scr = win.screen;
         const monW = scr ? scr.width : Screen.width;
+        const winW = win.width;
 
         const m = root.elevationMargin;
         const barH = win.height;
-        const minX = root.edgeMargin + root.width / 2;
-        const maxX = monW - root.edgeMargin - root.width / 2;
 
-        // Horizontal: center on the anchor item, or the whole screen when no
-        // item was given (e.g. the control center on empty bar space).
-        let centerX = monW / 2;
+        // anchor.rect lives in the anchor WINDOW's coordinates, not the
+        // screen's (the item path below maps into win.contentItem). The
+        // window itself can be inset from the screen edges (floating bar
+        // margins), so the on-screen clamp must subtract the window's screen
+        // offset — clamping raw window-local x against monW lets the panel
+        // slide one margin width off the right edge.
+        const screenX = (monW - winW) / 2;
+        const minX = root.edgeMargin + root.width / 2 - screenX;
+        const maxX = monW - root.edgeMargin - root.width / 2 - screenX;
+
+        // Horizontal: center on the anchor item; an explicit openAt(x);
+        // otherwise the BAR's center (winW / 2) — never the screen center,
+        // which in window coordinates sits one margin right of the bar.
+        let centerX = winW / 2;
         if (root.anchorItem) {
             const local = root.anchorItem.mapToItem(win.contentItem, 0, 0);
             centerX = local.x + root.anchorItem.width / 2;
+        } else if (root.anchorCenterX >= 0) {
+            centerX = root.anchorCenterX;
         }
 
         // Vertical: measure from the bar's bottom edge, NOT the item's, so
@@ -133,6 +156,21 @@ PopupWindow {
     }
 
     function open() {
+        // Plain opens always center: forget any previous openAt(x) so IPC
+        // toggles and tray clicks never reopen at a stale click point.
+        root.anchorCenterX = -1;
+        openInternal();
+    }
+
+    // Open centered at window-local x (clamped on screen by
+    // updateAnchorRect). Used by the bar's right-click area, whose click x is
+    // already window-local because the background fills the window.
+    function openAt(x: real) {
+        root.anchorCenterX = x;
+        openInternal();
+    }
+
+    function openInternal() {
         closeTimer.stop();
         // Size the surface, then MAP the window before measuring. A hidden
         // window is not polished by Qt, so `contentHeight` (and the implicit
@@ -180,6 +218,36 @@ PopupWindow {
     // click-through instead of an invisible dead zone around the popup.
     mask: Region {
         item: shell
+    }
+
+    // Drop shadow, shared by every popup. `RectangularShadow` is the documented
+    // tool for round-rectangle shadows (quickshell FAQ "Add a drop-shadow";
+    // same pattern as end-4's StyledRectangularShadow): a single item with the
+    // shell's geometry draws the blurred shadow itself — no silhouette rect,
+    // no source texture, nothing to misalign. Light comes from the top-left,
+    // so the shadow is cast toward the bottom-right (`offset`). Follows the
+    // shell's height/offset/opacity bindings, so open/close fades and height
+    // eases carry the shadow along. The input `mask` still targets the shell
+    // only, so the halo is click-through. `cached` stays false (default):
+    // the shell height animates, and the docs recommend against caching
+    // animated effects.
+    RectangularShadow {
+        anchors {
+            left: parent.left
+            right: parent.right
+            top: parent.top
+            margins: root.elevationMargin
+        }
+        height: shell.height
+        opacity: root.shellOpacity
+        transform: Translate {
+            y: root.slideOffset
+        }
+        radius: root.radius
+        blur: 24
+        spread: 0
+        offset: Qt.vector2d(10, 12)
+        color: Qt.rgba(0, 0, 0, 0.4)
     }
 
     Rectangle {

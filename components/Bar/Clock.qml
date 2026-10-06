@@ -34,7 +34,8 @@ Item {
         id: clockText
         anchors.centerIn: parent
         text: Qt.formatDateTime(clock.date, root.timeFormat)
-        color: hover.containsMouse ? Colors.primary : root.textColor
+        color: root.textColor
+        font.family: Fonts.fixed
         font.pixelSize: Math.round(root.barHeight * 0.42)
         font.bold: true
 

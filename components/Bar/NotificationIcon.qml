@@ -23,10 +23,8 @@ Item {
     Text {
         anchors.centerIn: parent
         text: Notifications.doNotDisturb ? "\u{f1f6}" : "\u{f0f3}"
-        color: Notifications.doNotDisturb
-            ? (hover.containsMouse || root.open ? Colors.primary : Colors.on_surface_variant)
-            : (hover.containsMouse || root.open ? Colors.primary : Colors.on_surface)
-        font.family: "IosevkaTerm Nerd Font"
+        color: Notifications.doNotDisturb ? Colors.on_surface_variant : Colors.on_surface
+        font.family: Fonts.icons
         font.pixelSize: Math.round(root.barHeight * 0.46)
 
         Behavior on color {
@@ -50,6 +48,7 @@ Item {
             anchors.centerIn: parent
             text: Notifications.unread > 99 ? "99+" : String(Notifications.unread)
             color: Colors.on_error
+            font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.24)
             font.bold: true
         }

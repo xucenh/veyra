@@ -41,6 +41,7 @@ Rectangle {
         visible: input.text.length === 0
         text: root.active ? root.activePlaceholder : root.idlePlaceholder
         color: Colors.on_surface_variant
+        font.family: Fonts.regular
         font.pixelSize: Math.round(root.barHeight * 0.38)
     }
 
@@ -53,6 +54,7 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         focus: root.active
         color: Colors.on_surface
+        font.family: Fonts.regular
         font.pixelSize: Math.round(root.barHeight * 0.42)
         selectionColor: Colors.primary
         selectedTextColor: Colors.on_primary
@@ -72,6 +74,7 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         text: root.countText
         color: Colors.on_surface_variant
+        font.family: Fonts.regular
         font.pixelSize: Math.round(root.barHeight * 0.34)
     }
 }

@@ -37,7 +37,7 @@ Rectangle {
             visible: root.glyph !== ""
             text: root.glyph
             color: root.selected ? Colors.on_primary : Colors.on_surface
-            font.family: "IosevkaTerm Nerd Font"
+            font.family: Fonts.icons
             font.pixelSize: Math.round(root.barHeight * 0.4)
 
             Behavior on color {
@@ -51,6 +51,7 @@ Rectangle {
                 - (trailingText.visible ? trailingText.width + 12 : 0)
             text: root.label
             color: root.selected ? Colors.on_primary : Colors.on_surface
+            font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.38)
             font.bold: root.selected
             elide: Text.ElideRight
@@ -66,6 +67,7 @@ Rectangle {
             visible: root.trailing !== ""
             text: root.trailing
             color: root.selected ? Colors.on_primary : Colors.on_surface_variant
+            font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.34)
 
             Behavior on color {

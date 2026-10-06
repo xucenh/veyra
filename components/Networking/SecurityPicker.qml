@@ -43,6 +43,7 @@ Item {
         anchors.top: parent.top
         text: root.label
         color: Colors.on_surface_variant
+        font.family: Fonts.regular
         font.pixelSize: Math.round(root.barHeight * 0.32)
     }
 
@@ -63,7 +64,8 @@ Item {
             anchors.left: parent.left
             anchors.leftMargin: 12
             text: root.labelOf(root.value)
-            color: Colors.on_surface
+          color: Colors.on_surface
+            font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.4)
         }
 
@@ -74,7 +76,7 @@ Item {
             text: "\u{f0140}"
             rotation: root.open ? 180 : 0
             color: Colors.on_surface_variant
-            font.family: "IosevkaTerm Nerd Font"
+            font.family: Fonts.icons
             font.pixelSize: Math.round(root.barHeight * 0.38)
 
             Behavior on rotation {
@@ -124,7 +126,8 @@ Item {
                         anchors.left: parent.left
                         anchors.leftMargin: 12
                         text: modelData.label
-                        color: modelData.key === root.value ? Colors.primary : Colors.on_surface
+ color: modelData.key === root.value ? Colors.primary : Colors.on_surface
+                        font.family: Fonts.regular
                         font.pixelSize: Math.round(root.barHeight * 0.38)
                     }
 

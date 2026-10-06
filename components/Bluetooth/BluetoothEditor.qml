@@ -40,6 +40,7 @@ Column {
                 ? "\u201c" + (root.device.name || root.device.deviceName) + "\u201d"
                 : "device"
             color: Colors.on_surface
+            font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.5)
             font.bold: true
             elide: Text.ElideRight
@@ -49,7 +50,8 @@ Column {
     Text {
         width: parent.width
         text: root.device ? root.device.address : ""
-        color: Colors.on_surface_variant
+      color: Colors.on_surface_variant
+        font.family: Fonts.regular
         font.pixelSize: Math.round(root.barHeight * 0.3)
     }
 

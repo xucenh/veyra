@@ -173,6 +173,7 @@ PopupBase {
             visible: Launcher.count === 0
             text: Launcher.filtering ? "searching…" : "no applications found"
             color: Colors.on_surface_variant
+            font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.34)
         }
 
@@ -182,7 +183,8 @@ PopupBase {
             text: root.searching
                 ? "↑/↓ select · enter launch · esc vim mode · ctrl+shift+c paste"
                 : "j/k select · enter launch · / or i search · esc close · ctrl+c close"
-            color: Colors.on_surface_variant
+      color: Colors.on_surface_variant
+            font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.3)
         }
     }

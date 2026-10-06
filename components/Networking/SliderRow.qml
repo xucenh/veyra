@@ -41,7 +41,7 @@ Item {
             visible: root.glyph !== ""
             text: root.glyph
             color: Colors.on_surface
-            font.family: "IosevkaTerm Nerd Font"
+            font.family: Fonts.icons
             font.pixelSize: Math.round(root.barHeight * 0.4)
         }
 
@@ -51,6 +51,7 @@ Item {
                 - (valueLabel.visible ? valueLabel.width + 12 : 0)
             text: root.label
             color: Colors.on_surface
+            font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.36)
             elide: Text.ElideRight
         }
@@ -61,6 +62,7 @@ Item {
             visible: root.valueText !== ""
             text: root.valueText
             color: Colors.primary
+            font.family: Fonts.fixed
             font.pixelSize: Math.round(root.barHeight * 0.34)
             font.bold: true
         }

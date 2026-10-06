@@ -2,6 +2,8 @@
     xmlns="http://www.w3.org/2000/svg"
     viewBox="0 0 24 24"
 >
+    <!-- optical y-centering: ink spans y 5.3-20.6, shifted up 1 (see icons/AGENTS.md) -->
+    <g transform="translate(0 -1)">
     <circle
         fill="currentColor"
         cx="12"
@@ -45,4 +47,5 @@
         cy="18.7"
         r="0.6"
     />
+    </g>
 </svg>

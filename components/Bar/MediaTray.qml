@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell.Widgets
 import qs.services
 
 Item {
@@ -32,24 +33,20 @@ Item {
         anchors.centerIn: parent
         spacing: 8
 
-        Item {
+        ClippingRectangle {
             anchors.verticalCenter: parent.verticalCenter
             width: Math.round(root.barHeight * 0.52)
             height: width
+            radius: height / 2
+            color: Colors.surface_container_highest
 
-            Rectangle {
-                anchors.fill: parent
-                radius: height / 2
-                color: Colors.surface_container_highest
+            Text {
+                anchors.centerIn: parent
                 visible: Media.artUrl === ""
-
-                Text {
-                    anchors.centerIn: parent
-                    text: Media.isPlaying ? "\u{f040a}" : "\u{f075a}"
-                    color: Media.isPlaying ? Colors.primary : Colors.on_surface_variant
-                    font.family: "IosevkaTerm Nerd Font"
-                    font.pixelSize: Math.round(root.barHeight * 0.32)
-                }
+                text: Media.isPlaying ? "\u{f040a}" : "\u{f075a}"
+                color: Media.isPlaying ? Colors.primary : Colors.on_surface_variant
+                font.family: Fonts.icons
+                font.pixelSize: Math.round(root.barHeight * 0.32)
             }
 
             Image {
@@ -65,7 +62,8 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             width: Math.min(implicitWidth, 320)
             text: root.label
-            color: hover.containsMouse ? Colors.primary : Colors.on_surface
+            color: Colors.on_surface
+            font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.36)
             elide: Text.ElideRight
 

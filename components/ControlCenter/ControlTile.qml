@@ -53,7 +53,7 @@ Rectangle {
         visible: !root.isSvg
         text: root.glyph
         color: root.active ? Colors.on_primary : Colors.on_surface
-        font.family: "IosevkaTerm Nerd Font"
+        font.family: Fonts.icons
         font.pixelSize: Math.round(parent.height * 0.324)
 
         Behavior on color {
@@ -89,6 +89,7 @@ Rectangle {
         visible: root.hasDetail
         text: root.detail
         color: root.active ? Colors.on_primary : Colors.on_surface_variant
+        font.family: Fonts.regular
         font.pixelSize: Math.round(root.barHeight * 0.26)
         horizontalAlignment: Text.AlignHCenter
         elide: Text.ElideRight

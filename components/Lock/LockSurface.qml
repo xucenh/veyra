@@ -89,6 +89,7 @@ WlSessionLockSurface {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: Qt.formatDateTime(clock.date, "HH:mm")
                 color: Colors.on_background
+                font.family: Fonts.fixed
                 font.pixelSize: 76
                 font.bold: true
             }
@@ -97,6 +98,7 @@ WlSessionLockSurface {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: Qt.formatDateTime(clock.date, "dddd, MMMM d")
                 color: Colors.on_surface_variant
+                font.family: Fonts.regular
                 font.pixelSize: 17
             }
 
@@ -120,6 +122,7 @@ WlSessionLockSurface {
                 visible: Lock.errorLine !== ""
                 text: Lock.errorLine
                 color: Colors.error
+                font.family: Fonts.regular
                 font.pixelSize: 14
             }
 
@@ -133,8 +136,9 @@ WlSessionLockSurface {
                 Text {
                     id: kbText
                     anchors.centerIn: parent
-                    text: Lock.kbLayout
+             text: Lock.kbLayout
                     color: Colors.on_surface_variant
+                    font.family: Fonts.regular
                     font.pixelSize: 13
                     font.bold: true
                 }
@@ -144,6 +148,7 @@ WlSessionLockSurface {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: "press Enter to unlock"
                 color: Colors.on_surface_variant
+                font.family: Fonts.regular
                 font.pixelSize: 12
             }
         }

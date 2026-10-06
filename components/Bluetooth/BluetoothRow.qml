@@ -25,6 +25,16 @@ Rectangle {
     readonly property string displayName: device
         ? (device.name || device.deviceName || "unknown") : ""
 
+    // Row icon follows the device state: pairing/connecting -> active,
+    // connected -> on, available -> simple generic mark.
+    readonly property string icon: {
+        if (root.busy || (root.device && root.device.pairing))
+            return BluetoothStatus.iconDir + "/bluetooth-active.svg";
+        if (root.connected)
+            return BluetoothStatus.iconDir + "/bluetooth-on.svg";
+        return BluetoothStatus.iconDir + "/bluetooth.svg";
+    }
+
     // Action button mode: paire?/connect/cancel/disconnect.
     readonly property string action: {
         if (connecting)
@@ -79,12 +89,12 @@ Rectangle {
         anchors.rightMargin: 6
         spacing: 8
 
-        Text {
+        TintedIcon {
             anchors.verticalCenter: parent.verticalCenter
-            text: BluetoothStatus.iconFor(root.device)
-            color: root.connected ? Colors.on_primary : Colors.on_surface_variant
-            font.family: "IosevkaTerm Nerd Font"
-            font.pixelSize: Math.round(root.barHeight * 0.44)
+            width: Math.round(root.barHeight * 0.44)
+            height: width
+            path: root.icon
+            tint: root.connected ? Colors.on_primary : Colors.on_surface_variant
         }
 
         Column {
@@ -96,6 +106,7 @@ Rectangle {
                 width: parent.width
                 text: root.displayName
                 color: root.connected ? Colors.on_primary : Colors.on_surface
+                font.family: Fonts.regular
                 font.pixelSize: Math.round(root.barHeight * 0.4)
                 font.bold: root.connected
                 elide: Text.ElideRight
@@ -107,7 +118,8 @@ Rectangle {
                     : BluetoothStatus.statusFor(root.device)
                 color: root.busy ? Colors.tertiary
                     : root.connected ? Colors.on_primary
-                    : Colors.on_surface_variant
+               : Colors.on_surface_variant
+                font.family: Fonts.regular
                 font.pixelSize: Math.round(root.barHeight * 0.32)
             }
         }

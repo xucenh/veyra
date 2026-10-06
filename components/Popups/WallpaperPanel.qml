@@ -179,6 +179,7 @@ PopupBase {
                 visible: Wallpapers.count === 0
                 text: Wallpapers.scanning ? "loading wallpapers…" : "no wallpapers found"
                 color: Colors.on_surface_variant
+                font.family: Fonts.regular
                 font.pixelSize: Math.round(root.barHeight * 0.36)
             }
         }
@@ -189,6 +190,7 @@ PopupBase {
             text: Wallpapers.count > 0
                 ? Wallpapers.wallpapers[Wallpapers.selectedIndex].name : ""
             color: Colors.on_surface
+            font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.4)
             font.bold: true
             elide: Text.ElideMiddle
@@ -199,6 +201,7 @@ PopupBase {
             horizontalAlignment: Text.AlignHCenter
             text: "h / l navigate   ·   enter set   ·   / search   ·   esc close"
             color: Colors.on_surface_variant
+            font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.3)
         }
     }

@@ -68,18 +68,21 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   └── Clipboard.qml      Singleton: clipboard history mirror + qsnative socket client
 │   └── Media.qml          Singleton `Media`: active MprisPlayer pick + transport helpers
 │   └── Polkit.qml         Singleton `Polkit`: owns the one PolkitAgent + active flow
+│   └── KeyboardLayout.qml Singleton `KeyboardLayout`: live kb layout (en/pr)
+│   └── Fonts.qml          Singleton `Fonts`: regular/fixed/icons family names
 ├── components/
 │   ├── ControlCenter/
 │   │   ├── ControlTile.qml    square toggle tile (left/right click)
 │   │   └── MediaBlock.qml     media player block (live `Media`, click opens panel)
 │   ├── Bar/
-│   │   ├── Bar.qml        top bar (PanelWindow, per-screen)
-│   │   ├── MediaTray.qml  track pill right of workspaces (left: panel, right: toggle)
+│   │   ├── Bar.qml        top bar (PanelWindow, per-screen, aboveWindows:true = over windows)
+│   │   ├── MediaTray.qml  track pill right of workspaces (left: panel, right: toggle; art thumb is a ClippingRectangle circle)
 │   │   ├── Workspaces.qml workspace pills + sliding indicator
 │   │   ├── Clock.qml      centered time (SystemClock, Minutes)
 │   │   ├── Battery.qml    right side: AC/charge icon + %
 │   │   ├── NetworkTray.qml network status icon
 │   │   ├── BluetoothTray.qml bluetooth status icon (hidden when adapter off)
+│   │   ├── KeyboardTray.qml kb layout text (en/pr, click cycles, hyprctl switchxkblayout)
 │   │   ├── TrayIcon.qml   system tray toggle button
 │   │   └── NotificationIcon.qml bell + unread badge (right of clock)
 │   ├── Calendar/
@@ -202,7 +205,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   for that. This is safe because the shell is inset `elevationMargin` from the
   surface on every side, so its rounded AA edge never lands on the last surface
   pixel column (the #589 case).
-- **Transparent frame**: the window is `elevationMargin` (8px) larger than the
+- **Transparent frame**: the window is `elevationMargin` (40px) larger than the
   panel on every side; the shell is anchored with `margins: elevationMargin`.
   The rounded panel must NOT touch the surface boundary or its AA edge lands on
   the last pixel column and leaves a stale 1px vertical line. `updateAnchorRect`
@@ -210,6 +213,14 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   surface's) top edge sits `gap` below the anchor item. `mask: Region { item:
   shell }` keeps the transparent margin click-through. (Same pattern as
   caelestia/end-4 `elevationMargin`.)
+- **Drop shadow**: a single `RectangularShadow` (`QtQuick.Effects`) with the
+  shell's geometry (`radius: root.radius`, follows shell height/offset/opacity
+  so fades and height eases carry it). This is the quickshell-FAQ-documented
+  tool for round-rect shadows (same pattern as end-4's `StyledRectangularShadow`);
+  `MultiEffect`-shadow + silhouette rect was removed (the extra source texture
+  could misalign and peek out as a dark slab). Light from top-left → cast to
+  bottom-right: `offset (10, 12)`, `blur 24`, `spread 0`, 40% black. Mask
+  targets the shell only, so the halo stays click-through.
 - Dismiss: `HyprlandFocusGrab` when `isOpen && focusGrab`; Esc closes.
 - **Colour model (rule 6)**: the panel/bar background is `Colors.surface`;
   content inside a panel is built from `surface_container*` variants (e.g. tiles
@@ -257,7 +268,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 ## Calendar
 - Pure QML, no backend (Rust only if events/holidays/remote ever needed).
 - `Clock` (bar) is clickable (`signal clicked`, hover bg `surface_container_high`
-  pill + hover tint `primary`) -> `calendarPanel.toggle()`; panel anchors under
+  pill, text color never changes on hover) -> `calendarPanel.toggle()`; panel anchors under
   the centered clock.
 - IPC: `qs ipc call panel toggle calendar` → `Panels.calendar` →
   focused bar → `Bar.toggleCalendarPanel()`.
@@ -339,6 +350,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   `WifiNetwork`, NOT on `WifiDevice` (device read = undefined = always weak);
   `NetStatus.connectedStrength` scans `networks.values` for the connected entry.
   Tray tile/row all use `TintedIcon` (see SVG rule below).
+  Bar tray icon size `0.506 * barHeight` (1.1x).
 - `NetStatus.noInternet` = `Networking.connectivity` Limited/Portal/None.
   Secure `-secure` variant only for unconnected password networks (PSK prompt);
   connected rows show plain or `-nonet`.
@@ -351,6 +363,16 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   (`services/BluetoothStatus.qml`).
 - Bar `BluetoothTray` is **hidden entirely when the adapter is off**
   (`visible: BluetoothStatus.enabled`); the network tray is unaffected.
+- Tray icon = `BluetoothStatus.stateIcon` (SVG set in `icons/bluetooth/` via
+  `TintedIcon`, size `0.506 * barHeight` like the wifi tray): `off` when
+  blocked/disabled, `active` when transferring, else `on`. Tint unchanged
+  (blocked `error`, disabled `on_surface_variant`, connected `primary`, else
+  `on_surface`).
+- `transferring` (service-side: `busy || (hasAudioConnected && Media.isPlaying)`):
+  `busy` = a pair/connect/disconnect in flight (BlueZ exposes no byte counters,
+  so idle OBEX file transfer is invisible); audio + playing covers music
+  streaming. Plain connected-but-idle stays `on`. `stateIcon` is shared by the
+  tray and the control-center tile.
 - `Bluetooth.defaultAdapter`, `.devices` (all connected across adapters).
   Adapter: `.enabled` (rw), `.discovering` (rw), `.state`
   (`BluetoothAdapterState`: Disabled/Enabled/Disabling/Blocked/Enabling),
@@ -391,11 +413,13 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   it eases in from below as the panel grows) shows `discoverable as “<name>”`) +
   power `ToggleSwitch`; `ListView` of `BluetoothRow`; empty text is
   `scanning ? "searching for devices…" : "no devices found"`.
-- `BluetoothRow`: row click = connect/disconnect, **right click or gear
-  (`\u{f013}`) opens the editor**, explicit `pair`/`connect`/`cancel`/
-  `disconnect` `ActionButton` (label from device state) + forget (`trash`) when
-  paired. Editor = `view: "edit"` in the panel via a `Loader` (same pattern as
-  `NetworkPanel`).
+- `BluetoothRow`: leading `TintedIcon` follows the device state (pairing/
+  connecting → `bluetooth-active.svg`, connected → `bluetooth-on.svg`,
+  available → `bluetooth.svg` simple mark); row click = connect/disconnect,
+  **right click or gear (`\u{f013}`) opens the editor**, explicit
+  `pair`/`connect`/`cancel`/`disconnect` `ActionButton` (label from device
+  state) + forget (`trash`) when paired. Editor = `view: "edit"` in the panel
+  via a `Loader` (same pattern as `NetworkPanel`).
 - `components/Bluetooth/BluetoothEditor.qml`: back header + address + alias
   `FieldLabel` (empty falls back to `deviceName`) + `CheckRow`s for
   `trusted` / `wakeAllowed` / `blocked` + save & forget; commit writes the
@@ -410,14 +434,16 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 - Hover feedback on primary/accent buttons: `Qt.lighter(Colors.primary, 1.18)`
   (never `primary_container`, which reads as an unrelated color next to
   `primary`). Applied in `ActionButton` and the notification action buttons.
-- Device icons mapped from the `.icon` freedesktop string in
-  `BluetoothStatus.iconFor()`.
+- Device icons: state-based SVGs (`BluetoothStatus.iconDir`:
+  `bluetooth.svg` simple mark for available, `bluetooth-on.svg` when connected,
+  `bluetooth-active.svg` while pairing/connecting); audio-sink detection via
+  `BluetoothStatus.isAudio()` (freedesktop `.icon` match) feeds
+  `hasAudioConnected` for the `transferring` proxy.
 - IPC: `qs ipc call panel toggle bluetooth` → `Panels.bluetooth` →
   focused bar → `Bar.toggleBluetoothPanel()` (same routing as launcher/wallpaper).
 - Glyph codepoints verified present in IosevkaTerm Nerd Font (cmap fmt-12):
   refresh/refresh-spin `f0450`, broadcast `ea70`, gear `f013`, trash `f01b4`,
-  chevron-left `f0141`, bluetooth `f00af`, bluetooth-off `f00b2`, headphones
-  `f02cb`, keyboard `f030c`, mouse `f037d`, phone `f03e3`, watch `f05f6`.
+  chevron-left `f0141`.
 - NEVER set `adapter.discovering = true` unless `ready`; otherwise BlueZ logs
   "Resource Not Ready" repeatedly. Gate on adapter state (see `BluetoothStatus`).
 
@@ -820,10 +846,13 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   + one `PowerPanel` anchored to it.
 - Battery icons: SVG set in `icons/battery/` (`battery-<level>.svg` +
   `battery-charging-<level>.svg`, levels `5/15/35/50/75/90/95/100`, plus
-  `battery-plug.svg` on AC idle + `battery-unknown.svg` no device).
+  `battery-unknown.svg` no device; on AC idle shows `battery-charging-100.svg`).
   `Power.batteryIcon(pct, charging, onAc, ready)` buckets pct up to the nearest
   level (mirrors `NetStatus.wifiIcon()`); `Battery` tray + `PowerPanel` header
   both use it via `TintedIcon`. Old Nerd Font battery glyphs removed.
+  Bar tray icon size `0.79 * barHeight` (1.2x). Tray + panel header tint:
+  `error` only when charge < 20%, else `on_surface` (never `primary` for
+  charging/full).
 
 ## Night Light
 - Native blue-light filter, no external tool (no hyprsunset/gammastep/screen
@@ -927,8 +956,11 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   `contentWidth: 640`): left pane = `ScriptModel` `ListView` of rows (~250px),
   right pane = preview. Text preview is a read-only wrapping `TextEdit` inside a
   `Flickable` (scrolls when long); image preview is an `Image`
-  (`PreserveAspectFit`). Full text is read synchronously with
-  `FileView { blockLoading: true }.text()` (native, no Process). No header buttons
+  (`PreserveAspectFit`). Full text read via `FileView { blockLoading: true }` +
+  `onLoaded: previewText = text()` — NOT `path = s.path; previewText =
+  text()` in one function: with `blockLoading` a path change returns the OLD
+  file's text until the new load completes, so the preview lagged one item
+  behind. No header buttons
   (copy + clear removed): `y` (select mode) or Enter copies the selection. Search +
   select modes mirror LauncherPanel: search mode types to filter (↑/↓ move, Enter copy),
   Esc drops to select mode (`j`/`k` move, `y` copy + close, `g`/`G` first/last,
@@ -970,8 +1002,8 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
     `!NetStatus.wifiHardwareBlocked`)  R: open `NetworkPanel`; detail = connected
     SSID (or wired device name); blank when off/disconnected
   2 bluetooth L: toggle `BluetoothStatus.adapter.enabled`  R: open
-    `BluetoothPanel`; detail = name of first connected device; blank when
-    off/none
+    `BluetoothPanel` (`iconSource: BluetoothStatus.stateIcon`, same pick as the
+    tray); detail = name of first connected device; blank when off/none
   3 power    L: cycle `PowerProfiles.profile`
     saver→balanced→performance→saver (skips performance when
     `!hasPerformanceProfile`)  R: open `PowerPanel`; glyph follows the current
@@ -1056,6 +1088,17 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   password, correct auth runs it, wrong password → error + retry, Esc cancels.
   Reload mid-request cancels (accepted, same as `keepOnReload: false`).
 
+## Keyboard layout
+- No Quickshell layout API: `services/KeyboardLayout.qml` singleton polls
+  `hyprctl devices -j` (main keyboard, else first), refreshes on every
+  `Hyprland.rawEvent` `activelayout`. English→`en`, Persian/Farsi/Iran→`pr`,
+  else first 2 letters. Shares the pattern with the lockscreen chip (which
+  maps Persian→`fa`).
+- `components/Bar/KeyboardTray.qml`: text pill like `Clock` (0.42 barHeight,
+  bold, no hover text tint — hover is bg pill only, same as clock/bell/media),
+  click = `hyprctl switchxkblayout <device> next`.
+  Sits in `Bar.qml` rightZone between `BluetoothTray` and `TrayIcon`.
+
 ## Lock screen
 - Real session lock, no overlay fake: ONE long-lived `WlSessionLock`
   (`Quickshell.Wayland`, `ext_session_lock_v1`) hosted in `shell.qml`
@@ -1113,6 +1156,27 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 - Known-good: Calendar under clock, Media under media tray. Polkit deliberately
   matches Launcher (top-center) until this audit lands.
 
+## Fonts
+- `services/Fonts.qml` singleton: `regular: "Iosevka"`, `fixed: "Iosevka Fixed"`,
+  `icons: "IosevkaTerm Nerd Font"`. Needs `import Quickshell` for `Singleton`
+  (QtQuick alone → "Singleton is not a type", breaks the whole config).
+- EVERY `Text`/`TextInput`/`TextEdit` in `components/` carries an explicit
+  `font.family` (`Fonts.regular`, `Fonts.icons`, or `Fonts.fixed`) as the first
+  `font.*` line — no reliance on `Qt.application.font` inheritance (setting it
+  in `Component.onCompleted` never worked: the engine snapshots the app font
+  before onCompleted runs). Exception: placeholder `Text` with
+  `font: input.font` inherits from its sibling input.
+- App default: `shell.qml` sets `Qt.application.font.family = Fonts.regular` in
+  `Component.onCompleted` — every Text without explicit family inherits Iosevka.
+  Persian glyphs fall back via fontconfig (Iosevka has no Arabic script).
+- Fixed width (`Fonts.fixed`): Clock, Battery %, KeyboardTray, DayCell digits,
+  SliderRow valueLabel, RegionSelect WxH, LockSurface clock. Greeter clock uses
+  literal `"Iosevka Fixed"` (standalone config, no services import).
+- Fixed width (`Fonts.fixed`): Clock, Battery %, KeyboardTray, DayCell digits,
+  SliderRow valueLabel, RegionSelect WxH, LockSurface clock. Greeter clock uses
+  literal `"Iosevka Fixed"` (standalone config, no services import).
+- Icons: ALL `font.family: "IosevkaTerm Nerd Font"` → `Fonts.icons` (28 spots).
+
 ## SVG icons
 - ALL svg icons render through `components/Networking/TintedIcon.qml`
   (`path` + `tint` props): `Image` with `sourceSize = size x
@@ -1122,7 +1186,10 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   intrinsic size, then upscales = blur); NEVER `ColorOverlay` (offscreen
   resample); NEVER `scale:` transforms on icons.
 - SVG files: `viewBox` only, no hardcoded `width`/`height`; `currentColor`
-  fill so tint works.
+  fill so tint works. Ink must be vertically centered on y=12 like the
+  bluetooth icons (wifi `translate(0 -1)` recenter, see `icons/AGENTS.md`); a
+  low-slung glyph reads as "sitting lower" next to centered tray icons even
+  when its `TintedIcon` box is perfectly centered.
 
 ## Communication design
 - Transport: Quickshell IPC (`qs ipc call`). Native/stable interface, zero coupling

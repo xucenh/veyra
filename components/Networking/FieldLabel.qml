@@ -19,6 +19,7 @@ Column {
     Text {
         text: root.label
         color: Colors.on_surface_variant
+        font.family: Fonts.regular
         font.pixelSize: Math.round(root.barHeight * 0.32)
     }
 
@@ -43,6 +44,7 @@ Column {
             text: root.value
             color: Colors.on_surface
             echoMode: root.masked ? TextInput.Password : TextInput.Normal
+            font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.4)
             selectByMouse: true
             onTextEdited: root.edited(text)
@@ -64,7 +66,7 @@ Column {
             visible: root.trailingGlyph !== ""
             text: root.trailingGlyph
             color: Colors.on_surface_variant
-            font.family: "IosevkaTerm Nerd Font"
+            font.family: Fonts.icons
             font.pixelSize: Math.round(root.barHeight * 0.38)
 
             MouseArea {

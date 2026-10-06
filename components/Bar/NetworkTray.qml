@@ -28,7 +28,7 @@ Item {
 
     TintedIcon {
         anchors.centerIn: parent
-        width: Math.round(root.barHeight * 0.46)
+        width: Math.round(root.barHeight * 0.506)
         height: width
         path: root.icon
         tint: root.tint

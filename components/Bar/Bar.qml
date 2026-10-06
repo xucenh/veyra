@@ -27,6 +27,9 @@ PanelWindow {
 
     implicitHeight: 36
     color: floating ? "transparent" : Colors.background
+    // Render above normal windows (default Top layer); tiled windows still
+    // avoid the bar via exclusiveZone.
+    aboveWindows: true
     // Layer-shell exclusion only extends from the screen edge, so a floating
     // bar still reserves its full height + top gap; side margins stay visual.
     exclusiveZone: implicitHeight
@@ -39,12 +42,19 @@ PanelWindow {
         color: Colors.surface
         radius: floating ? height / 2 : 0
 
-        // Right-click on empty bar space opens the control center. Declared
-        // before the bar items so their own MouseAreas sit on top and win.
+        // Right-click on empty bar space opens the control center under the
+        // cursor. The click x is window-local (background fills the window),
+        // matching PopupBase.openAt(x); IPC toggles still land bar-centered.
+        // Declared before the bar items so their MouseAreas sit on top & win.
         MouseArea {
             anchors.fill: parent
             acceptedButtons: Qt.RightButton
-            onClicked: controlCenterPanel.toggle()
+            onClicked: mouse => {
+                if (controlCenterPanel.isOpen)
+                    controlCenterPanel.close();
+                else
+                    controlCenterPanel.openAt(mouse.x);
+            }
         }
     }
 
@@ -121,6 +131,12 @@ PanelWindow {
             anchors.verticalCenter: parent.verticalCenter
             barHeight: bar.height
             onClicked: bluetoothPanel.toggle()
+        }
+
+        KeyboardTray {
+            id: keyboardTray
+            anchors.verticalCenter: parent.verticalCenter
+            barHeight: bar.height
         }
 
         TrayIcon {

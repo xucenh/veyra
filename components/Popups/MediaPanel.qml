@@ -53,7 +53,7 @@ PopupBase {
                     visible: Media.artUrl === ""
                     text: "\u{f075a}"
                     color: Colors.on_surface_variant
-                    font.family: "IosevkaTerm Nerd Font"
+                    font.family: Fonts.icons
                     font.pixelSize: Math.round(root.barHeight * 0.85)
                 }
 
@@ -75,6 +75,7 @@ PopupBase {
                     width: parent.width
                     text: Media.hasTrack ? Media.title : "nothing playing"
                     color: Colors.on_surface
+                    font.family: Fonts.regular
                     font.pixelSize: Math.round(root.barHeight * 0.42)
                     font.bold: true
                     elide: Text.ElideRight
@@ -84,16 +85,18 @@ PopupBase {
                     width: parent.width
                     visible: Media.hasTrack
                     text: Media.artist
-                    color: Colors.on_surface_variant
+              color: Colors.on_surface_variant
+                    font.family: Fonts.regular
                     font.pixelSize: Math.round(root.barHeight * 0.32)
                     elide: Text.ElideRight
                 }
 
                 Text {
                     width: parent.width
-                    visible: Media.hasTrack && Media.album !== ""
+                    visible: Media.hasTrack && Media.album !==""
                     text: Media.album
                     color: Colors.on_surface_variant
+                    font.family: Fonts.regular
                     font.pixelSize: Math.round(root.barHeight * 0.28)
                     elide: Text.ElideRight
                 }
@@ -103,6 +106,7 @@ PopupBase {
                     visible: player !== null
                     text: player ? (player.identity || player.dbusName) : ""
                     color: Colors.on_surface_variant
+                    font.family: Fonts.regular
                     font.pixelSize: Math.round(root.barHeight * 0.28)
                     elide: Text.ElideRight
                 }

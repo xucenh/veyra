@@ -58,7 +58,7 @@ Item {
                         visible: !rowIcon.visible
                         text: "\u{f0f3}"
                         color: root.urgencyColor
-                        font.family: "IosevkaTerm Nerd Font"
+                        font.family: Fonts.icons
                         font.pixelSize: 13
                     }
                 }
@@ -68,6 +68,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.entry ? (root.entry.app || "notification") : ""
                     color: Colors.on_surface_variant
+                    font.family: Fonts.regular
                     font.pixelSize: 12
                     elide: Text.ElideRight
                 }
@@ -75,8 +76,9 @@ Item {
                 Text {
                     id: relText
                     anchors.verticalCenter: parent.verticalCenter
-                    text: root.entry ? root.entry.relTime : ""
+                    text: root.entry ? root.entry.relTime: ""
                     color: Colors.outline
+                    font.family: Fonts.regular
                     font.pixelSize: 11
                 }
 
@@ -95,7 +97,7 @@ Item {
                         text: root.expanded ? "\u{f0140}" : "\u{f0142}"
                         rotation: root.expanded ? 180 : 0
                         color: expandArea.containsMouse ? Colors.primary : Colors.on_surface_variant
-                        font.family: "IosevkaTerm Nerd Font"
+                        font.family: Fonts.icons
                         font.pixelSize: 13
                     }
 
@@ -120,7 +122,7 @@ Item {
                         anchors.centerIn: parent
                         text: "\u{f01b4}"
                         color: removeArea.containsMouse ? Colors.error : Colors.on_surface_variant
-                        font.family: "IosevkaTerm Nerd Font"
+                        font.family: Fonts.icons
                         font.pixelSize: 13
                     }
 
@@ -143,8 +145,9 @@ Item {
             Text {
                 width: parent.width
                 visible: text !== ""
-                text: root.entry ? root.entry.summary : ""
+          text: root.entry ? root.entry.summary : ""
                 color: Colors.on_surface
+                font.family: Fonts.regular
                 font.pixelSize: 14
                 font.bold: true
                 elide: Text.ElideRight
@@ -156,6 +159,7 @@ Item {
                 visible: text !== ""
                 text: root.cleanBody
                 color: Colors.on_surface_variant
+                font.family: Fonts.regular
                 font.pixelSize: 12
                 wrapMode: Text.Wrap
                 maximumLineCount: root.expanded ? -1 : 3
@@ -186,7 +190,7 @@ Item {
                         visible: parent.status === Image.Error || parent.status === Image.Null
                         text: "\u{f02e9}"
                         color: Colors.outline
-                        font.family: "IosevkaTerm Nerd Font"
+                        font.family: Fonts.icons
                         font.pixelSize: 18
                     }
                 }
@@ -247,6 +251,7 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: actionBtn.modelData.text || ""
                                 color: actionArea.containsMouse ? Colors.on_primary : Colors.on_surface
+                                font.family: Fonts.regular
                                 font.pixelSize: 11
                             }
                         }
@@ -281,19 +286,21 @@ Item {
 
                     TextInput {
                         id: replyInput
-                        anchors.fill: parent
+          anchors.fill: parent
                         anchors.leftMargin: 9
                         anchors.rightMargin: 9
                         verticalAlignment: TextInput.AlignVCenter
                         color: Colors.on_surface
+                        font.family: Fonts.regular
                         font.pixelSize: 12
                         selectByMouse: true
                         clip: true
-                        Text {
+            Text {
                             anchors.verticalCenter: parent.verticalCenter
                             visible: parent.text === ""
                             text: root.entry ? root.entry.inlineReplyPlaceholder : "Reply"
                             color: Colors.outline
+                            font.family: Fonts.regular
                             font.pixelSize: 12
                         }
                         Keys.onReturnPressed: {
@@ -314,7 +321,7 @@ Item {
                         anchors.centerIn: parent
                         text: "\u{f048a}"
                         color: Colors.on_primary
-                        font.family: "IosevkaTerm Nerd Font"
+                        font.family: Fonts.icons
                         font.pixelSize: 13
                     }
 

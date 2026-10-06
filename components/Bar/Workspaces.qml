@@ -244,6 +244,7 @@ Item {
                 anchors.centerIn: parent
                 text: pill.isMagic ? "magic" : root.roman(pill.wsId)
                 color: pill.active ? Colors.on_primary : Colors.on_surface_variant
+                font.family: Fonts.regular
                 font.pixelSize: Math.round(root.normalSize * 0.72)
                 font.bold: pill.active
 

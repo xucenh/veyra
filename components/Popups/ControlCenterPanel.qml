@@ -128,7 +128,8 @@ PopupBase {
                 width: root.tileWidth
                 height: root.tileHeight
                 barHeight: root.barHeight
-                glyph: BluetoothStatus.enabled ? "\u{f00af}" : "\u{f00b2}"
+                glyph: ""
+                iconSource: BluetoothStatus.stateIcon
                 detail: root.bluetoothDetail
                 active: BluetoothStatus.enabled
                 onActivated: {
