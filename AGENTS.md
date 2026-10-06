@@ -202,14 +202,31 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   bar and any popup — do NOT redeclare it in derived popups. Derived panels use
   their own `gap` property for *internal* content spacing (spacing of their
   Column), which is unrelated and must stay separate.
+- **Edge gap**: `PopupBase.edgeMargin` (8) is the minimum distance between the
+  visible panel and the screen's left/right edges, enforced by the clamp in
+  `updateAnchorRect`. No popup may touch the screen edge.
 - Vertical anchor is measured from the **bar's bottom edge** (`win.height`), not
   the anchor item's bottom. Bar items have different heights (clock vs trays),
   so using `anchorItem.y + height` gave each popup a different gap. Horizontal
   centers on the anchor item; with no item it centers on the **bar**
   (`win.width / 2`), NEVER the screen (`monW / 2` in window-local coords sits
   one margin right of the bar — the old control-center offset bug).
+  `updateAnchorRect` writes the target into `seatX/seatY` (NOT `anchor.rect`
+  directly); `Behavior`s on both (260ms OutCubic, same as the shell
+  width/height, disabled while closed) glide cross-anchor swaps to the new
+  seat, and `onSeatX/YChanged` push each step into `anchor.rect`. Position,
+  width and height therefore start and end together.
   `anchor.rect` is window-local, so the on-screen clamp subtracts the window's
-  screen offset (`(monW - winW) / 2`).
+  screen offset (`(monW - winW) / 2`). The clamp uses the SHELL width
+  (`max(settledWidth, contentWidth)`), never the surface width — the host
+  surface is a fixed 880px and clamping by it pinned right-tray panels ~230px
+  left of their icons. Transparent margin may hang off-screen (click-through).
+- `anchor.adjustment: PopupAdjustment.None` on every PopupBase (tray *menus*
+  keep their own Flip). The default Slide adjustment drags the whole 880px
+  host surface (and the centered shell with it) whenever the transparent
+  margin hangs past a screen edge — right-tray panels landed left of their
+  icons with NO error. The shell-width clamp above already keeps the visible
+  panel on screen, so the adjuster must stay off.
 - Control center positioning: right-click on empty bar space opens it under the
   cursor (`Bar` background MouseArea → `openAt(mouse.x)`; click x is
   window-local because the background fills the window). Plain
@@ -1271,8 +1288,8 @@ qsnative ensure <nightlight|clipboard>  # compat shim: ping one, spawn merged da
 - Panel toggles live in `~/.config/hypr/hyprland.lua` (`MY PROGRAMS` locals),
   all via `qs ipc call panel toggle <name>`: `SUPER+D` launcher, `SUPER+A`
   controlcenter, `SUPER+N` notifications, `SUPER+T` wallpapers, `SUPER+C`
-  clipboard. Screenshots: `Print` area, `CTRL+Print` full, `SUPER+Print` monitor
-  (`qs ipc call screenshot …`).
+  clipboard, `SUPER+B` bluetooth. Screenshots: `Print` area, `CTRL+Print` full,
+  `SUPER+Print` monitor (`qs ipc call screenshot …`).
 - Still noctalia (no native equivalent here, left alone): `SUPER+Tab`/`ALT+Tab`
   window switcher. Lock is native now: `SUPER+backspace` → `qs ipc call lock lock`.
 

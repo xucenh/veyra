@@ -26,7 +26,10 @@ PopupWindow {
     // Distance from the bar to every popup. Single source of truth so all
     // panels share the same offset; do NOT redeclare this in derived popups.
     property real barGap: 5
-    property real edgeMargin: 0
+    // Minimum gap between the visible panel and the screen's left/right
+    // edges. The clamp in updateAnchorRect enforces it, so edge trays (e.g.
+    // battery) never let their panel touch or cross the screen edge.
+    property real edgeMargin: 8
     property real radius: 32
     property real popInOffset: barGap
 
@@ -96,6 +99,33 @@ PopupWindow {
     onContentHeightChanged: root.settledHeight = root.contentHeight
     onContentWidthChanged: root.settledWidth = root.contentWidth
 
+    // Animated anchor seat (window-local). updateAnchorRect writes the TARGET
+    // here; these ease toward it, and each step is pushed into anchor.rect
+    // below. Cross-anchor swaps (launcher center -> bluetooth tray) therefore
+    // GLIDE instead of jumping, on the same 260ms OutCubic as the width/height
+    // ease so all three start and end together. Disabled while closed so
+    // open() lands instantly at the right seat.
+    property real seatX: 0
+    property real seatY: 0
+
+    Behavior on seatX {
+        enabled: root.isOpen
+        NumberAnimation {
+            duration: 260
+            easing.type: Easing.OutCubic
+        }
+    }
+    Behavior on seatY {
+        enabled: root.isOpen
+        NumberAnimation {
+            duration: 260
+            easing.type: Easing.OutCubic
+        }
+    }
+
+    onSeatXChanged: root.anchor.rect.x = Math.round(root.seatX)
+    onSeatYChanged: root.anchor.rect.y = Math.round(root.seatY)
+
     // Open/close animates only a `Translate` and a fade. The surface is already
     // a fixed tall size (see above), so opening never resizes the window.
     property real slideOffset: root.isOpen ? 0 : -root.popInOffset
@@ -117,6 +147,14 @@ PopupWindow {
     anchor.window: root.anchorWindow
     anchor.edges: Edges.Top
     anchor.gravity: Edges.Bottom
+    // Never let quickshell move the surface: the shared host's surface is a
+    // fixed 880px and the default Slide adjustment would drag it (and the
+    // centered shell with it) whenever the transparent margin hangs past a
+    // screen edge — right-tray panels landed left of their icon. Our own
+    // shell-width clamp in updateAnchorRect already keeps the visible panel
+    // on screen; the margin may hang off harmlessly (transparent +
+    // click-through). Tray *menus* keep their own Flip adjustment (theirs).
+    anchor.adjustment: PopupAdjustment.None
 
     Connections {
         target: root.anchor
@@ -143,9 +181,18 @@ PopupWindow {
         // margins), so the on-screen clamp must subtract the window's screen
         // offset — clamping raw window-local x against monW lets the panel
         // slide one margin width off the right edge.
+        //
+        // Clamp by the SHELL width (the visible panel), NOT the surface
+        // width: the shared host's surface is a fixed 880px while its shell
+        // can be 320px, and clamping by the surface pins right-tray panels
+        // hundreds of px left of their icon. The transparent margin may hang
+        // past the screen edge — it is transparent and click-through (mask).
+        // max() covers the swap ease (settled lags) and the pre-measure open
+        // (settled is still 0, content already reads the new panel).
         const screenX = (monW - winW) / 2;
-        const minX = root.edgeMargin + root.width / 2 - screenX;
-        const maxX = monW - root.edgeMargin - root.width / 2 - screenX;
+        const shellW = Math.max(root.settledWidth, root.contentWidth, 1);
+        const minX = root.edgeMargin + shellW / 2 - screenX;
+        const maxX = monW - root.edgeMargin - shellW / 2 - screenX;
 
         // Horizontal: center on the anchor item; an explicit openAt(x);
         // otherwise the BAR's center (winW / 2) — never the screen center,
@@ -163,8 +210,12 @@ PopupWindow {
         // different heights). The window includes a transparent
         // `elevationMargin` frame around the panel, so subtract it: the panel's
         // top edge (not the surface's) must sit `barGap` below the bar.
-        root.anchor.rect.x = Math.round(Math.max(minX, Math.min(centerX, maxX))) | 0;
-        root.anchor.rect.y = Math.round(barH + root.barGap - m) | 0;
+        // Write the seat, not the rect: while open the seat Behaviors glide
+        // there (position ease); while closed they are off, so this lands
+        // instantly. The onSeatX/YChanged handlers above push each step into
+        // anchor.rect, which is what actually moves the surface.
+        root.seatX = Math.max(minX, Math.min(centerX, maxX));
+        root.seatY = barH + root.barGap - m;
     }
 
     function open() {
