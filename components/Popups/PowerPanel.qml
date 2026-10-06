@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Services.UPower
 import qs.services
+import qs.components.Networking
 import qs.components.Power
 
 // Power menu: battery status header, power-profile radios, fan max toggle.
@@ -101,14 +102,12 @@ PopupBase {
             width: layout.width
             spacing: 12
 
-            Text {
+            TintedIcon {
                 anchors.verticalCenter: parent.verticalCenter
-                text: root.ready
-                    ? (root.charging || root.full ? "\u{f0084}" : "\u{f0079}")
-                    : "\u{f0079}"
-                color: root.charging || root.full ? Colors.primary : Colors.on_surface
-                font.family: "IosevkaTerm Nerd Font"
-                font.pixelSize: Math.round(root.barHeight * 0.9)
+                width: Math.round(root.barHeight * 0.9)
+                height: width
+                path: Power.batteryIcon(root.pct, root.charging, !UPower.onBattery, root.ready)
+                tint: root.charging || root.full ? Colors.primary : Colors.on_surface
             }
 
             Column {

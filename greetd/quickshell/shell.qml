@@ -4,8 +4,17 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Services.Greetd
 
+// Lockscreen-style greeter. Clone of components/Lock/LockSurface.qml card
+// (76 bold clock + date + pill password + error line + hint) over the
+// current wallpaper. Colors from Matugen.qml next to this file (matugen
+// template output, never hand-edit).
+//
+// Wallpaper: main config copies the active wallpaper to `wallpaper` next
+// to this file on every Wallpapers.apply(); you copy this dir ->
+// /etc/greetd/quickshell/ by hand. Extensionless — Qt sniffs the format,
+// so png/jpg/webp all work. Relative source = works in both places with
+// zero edits. Missing file -> solid background.
 ShellRoot {
-    // Load the Matugen theme
     Matugen {
         id: matugen
     }
@@ -15,120 +24,126 @@ ShellRoot {
         fullscreen: true
         color: matugen.background
 
-        // State properties
         property string password: ""
         property string statusText: ""
         property bool isAuthenticating: false
         property bool sessionCreated: false
 
-        // --- Clock Logic ---
-        property string currentTime: ""
-        
-        Timer {
-            id: clockTimer
-            interval: 1000
-            repeat: true
-            running: true
-            triggeredOnStart: true
-            onTriggered: {
-                root.currentTime = Qt.formatDateTime(new Date(), "hh:mm")
-            }
+        SystemClock {
+            id: clock
+            precision: SystemClock.Minutes
         }
 
-        // --- UI Layout ---
+        Image {
+            anchors.fill: parent
+            // Relative: resolves next to THIS file, so the repo clone and
+            // the /etc/greetd copy work with zero edits.
+            source: "wallpaper"
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            cache: false
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            color: "black"
+            opacity: 0.35
+        }
+
+        // Click anywhere to focus the password box.
+        MouseArea {
+            anchors.fill: parent
+            onClicked: passwordBox.forceActiveFocus()
+        }
+
         ColumnLayout {
             id: column
             anchors.centerIn: parent
-            spacing: 0
+            width: 340
+            spacing: 10
 
-            // Clock
             Text {
-                id: clockText
-                text: root.currentTime
+                text: Qt.formatDateTime(clock.date, "HH:mm")
                 color: matugen.on_background
-                font.pixelSize: 64
+                font.pixelSize: 76
+                font.bold: true
                 font.family: "Iosevka Nerd Font"
                 Layout.alignment: Qt.AlignHCenter
             }
 
-            // Spacing
-            Item {
-                Layout.preferredHeight: 50
-            }
-
-            // Password Row
-            RowLayout {
+            Text {
+                text: Qt.formatDateTime(clock.date, "dddd, MMMM d")
+                color: matugen.on_surface_variant
+                font.pixelSize: 17
+                font.family: "Iosevka Nerd Font"
                 Layout.alignment: Qt.AlignHCenter
-                spacing: 10
-
-                TextField {
-                    id: passwordBox
-                    color: matugen.on_primary_container
-                    selectionColor: matugen.secondary
-                    selectedTextColor: matugen.on_secondary
-
-                    placeholderText: "Password"
-                    placeholderTextColor: matugen.on_primary_container
-
-                    font.family: "Iosevka Nerd Font"
-                    font.pixelSize: 16
-
-                    implicitWidth: 250
-                    padding: 12
-
-                    focus: true
-                    enabled: !root.isAuthenticating
-                    echoMode: TextInput.Password
-                    inputMethodHints: Qt.ImhSensitiveData
-
-                    onTextChanged: root.password = text
-                    onAccepted: root.submitPassword()
-
-                    background: Rectangle {
-                        color: matugen.primary_container
-                        radius: 100
-                    }
-                }
-
-                Button {
-                    text: "->"
-                    padding: 12
-
-                    font.family: "Iosevka Nerd Font"
-                    font.pixelSize: 16
-                    font.bold: true
-
-                    focusPolicy: Qt.NoFocus
-                    enabled: !root.isAuthenticating && root.password !== ""
-                    onClicked: root.submitPassword()
-
-                    contentItem: Text {
-                        text: parent.text
-                        font: parent.font
-                        color: parent.enabled ? (parent.down ? matugen.primary : (parent.hovered ? matugen.on_primary_container : matugen.on_primary)) : matugen.on_outline
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-
-                    background: Rectangle {
-                        color: parent.enabled ? (parent.down ? matugen.on_primary : (parent.hovered ? matugen.primary_container : matugen.primary)) : matugen.outline
-                        radius: 100
-                    }
-                }
             }
 
-            // Spacing
             Item {
                 Layout.preferredHeight: 10
             }
 
-            // Status / Error Message
+            // Pill password field (inline PasswordField clone; greeter is a
+            // separate config root so qs.components is not importable here).
+            Rectangle {
+                Layout.alignment: Qt.AlignHCenter
+                Layout.preferredWidth: 340
+                Layout.preferredHeight: 42
+                radius: height / 2
+                color: matugen.surface_container_high
+                border.width: 1
+                border.color: matugen.primary
+
+                Text {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.leftMargin: 16
+                    anchors.rightMargin: 16
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: passwordBox.text.length === 0
+                    elide: Text.ElideRight
+                    text: "Password"
+                    color: matugen.on_surface_variant
+                    font.family: "Iosevka Nerd Font"
+                    font.pixelSize: 16
+                }
+
+                TextInput {
+                    id: passwordBox
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.leftMargin: 16
+                    anchors.rightMargin: 16
+                    anchors.verticalCenter: parent.verticalCenter
+                    focus: true
+                    enabled: !root.isAuthenticating
+                    echoMode: TextInput.Password
+                    inputMethodHints: Qt.ImhSensitiveData
+                    color: matugen.on_surface
+                    selectionColor: matugen.primary
+                    selectedTextColor: matugen.on_primary
+                    font.family: "Iosevka Nerd Font"
+                    font.pixelSize: 17
+                    clip: true
+                    onTextChanged: root.password = text
+                    onAccepted: root.submitPassword()
+                }
+            }
+
             Label {
                 text: root.statusText
                 visible: root.statusText !== ""
                 font.family: "Iosevka Nerd Font"
                 font.pixelSize: 14
                 color: matugen.error
+                Layout.alignment: Qt.AlignHCenter
+            }
+
+            Text {
+                text: "press Enter to log in"
+                color: matugen.on_surface_variant
+                font.family: "Iosevka Nerd Font"
+                font.pixelSize: 12
                 Layout.alignment: Qt.AlignHCenter
             }
         }
@@ -174,7 +189,7 @@ ShellRoot {
                 root.password = "";
                 passwordBox.text = "";
                 passwordBox.forceActiveFocus();
-                
+
                 // Reset session state so the next submit creates a new session
                 root.sessionCreated = false;
             }
@@ -182,11 +197,11 @@ ShellRoot {
             function onReadyToLaunch() {
                 root.statusText = "Launching Hyprland...";
 
-                // 1. Fetch the current environment variables. 
+                // 1. Fetch the current environment variables.
                 // We use "|| ''" to ensure it falls back to an empty string if the variable isn't set.
                 var currentPath = Quickshell.env("PATH") || "";
                 var currentXdg = Quickshell.env("XDG_DATA_DIRS") || "";
-                
+
                 // 2. Prepend your custom paths to the existing ones (just like $PATH:/new/path)
                 var env = [
                     "PATH=/home/xycenh/.go/bin:/home/xycenh/.local/bin/rofi:/home/xycenh/.bun/bin:/home/xycenh/.opencode/bin:/usr/local/go/bin:/home/xycenh/.local/bin:/opt/rocm/bin:/home/xycenh/.cargo/bin:/usr/local/bin:/home/xycenh/.local/bin/osd:/home/xycenh/.local/bin/scripts:/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/lib/jvm/default/bin:/usr/bin/site_perl:/usr/bin/vendor_perl:/usr/bin/core_perl" + currentPath,
@@ -194,11 +209,6 @@ ShellRoot {
                     "XDG_CONFIG_DIRS=/etc/xdg:/etc:/home/xycenh/.config"
                 ];
 
-                    //"XDG_DATA_HOME=/home/xycenh/.local",
-                    //"XDG_CONFIG_HOME=/home/xycenh/.config",
-                    //"XDG_CACHE_HOME=/home/xycenh/.cache",
-                    //"XDG_STATE_HOME=/home/xycenh/.local/state"
-                
                 // 3. Launch with the dynamically built environment
                 Greetd.launch(["start-hyprland"], env);
             }

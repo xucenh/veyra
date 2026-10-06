@@ -27,15 +27,49 @@ Singleton {
     // and the user may drag. Never true while the freeze is still running.
     property bool regionActive: false
 
-    // Temp file holding the frozen full-desktop frame (composite of all outputs).
-    property string freezePath: ""
-    // Bumped every freeze so the constant-named file reloads in the overlays
+    // Per-monitor freezes: [{name, file, scale}] in Quickshell.screens order.
+    // grim composites the whole desktop into ONE image normalized so the
+    // bounding-box origin is (0,0) — global Hyprland coords are lost (a monitor
+    // at 0x900 lands at file 0,0). Capturing each output separately with
+    // `grim -o NAME` keeps every slice in its own native coordinates, so no
+    // global<->file mapping is ever needed. Each overlay shows + crops only
+    // its own monitor's file, using LOCAL coordinates throughout.
+    property var freezeMonitors: []
+    // Bumped every freeze so constant-named files reload in the overlays
     // (an unchanged Image.source string would keep the previous frame cached).
     property int freezeRevision: 0
 
-    readonly property string freezeUrl: root.freezePath !== ""
-        ? "file://" + root.freezePath + "?v=" + root.freezeRevision
-        : ""
+    function freezeBase() {
+        return Quickshell.cachePath("screenshot-freeze");
+    }
+
+    function freezeUrlFor(screenName: string): string {
+        for (const m of root.freezeMonitors)
+            if (m.name === screenName)
+                return "file://" + m.file + "?v=" + root.freezeRevision;
+        return "";
+    }
+
+    function freezeEntry(screenName: string): var {
+        for (const m of root.freezeMonitors)
+            if (m.name === screenName)
+                return m;
+        return null;
+    }
+
+    function monitorName(screen: var): string {
+        const mon = screen ? Hyprland.monitorFor(screen) : null;
+        if (mon && mon.name)
+            return mon.name;
+        return screen ? screen.name : "";
+    }
+
+    function monitorScale(screen: var): real {
+        const mon = screen ? Hyprland.monitorFor(screen) : null;
+        if (mon && mon.scale)
+            return mon.scale;
+        return screen && screen.devicePixelRatio ? screen.devicePixelRatio : 1;
+    }
 
     readonly property string saveDir: (Quickshell.env("HOME") || "") + "/Pictures/Screenshots"
 
@@ -43,7 +77,7 @@ Singleton {
     property var extraArgs: []
 
     function freezeTarget() {
-        return Quickshell.cachePath("screenshot-freeze.png");
+        return root.freezeBase() + ".png";
     }
 
     function timestamp() {
@@ -80,62 +114,100 @@ Singleton {
         root.capture();
     }
 
-    // Freeze the desktop, THEN show the selection overlays. If a freeze is
-    // already in flight the request is ignored.
+    // Freeze queue: one `grim -o NAME` per monitor, run SEQUENTIALLY through
+    // a single Process (assigning running=true while busy silently drops).
+    property var freezeQueue: []
+    property int freezeFailed: 0
+
+    // Freeze every active monitor independently, THEN show the selection
+    // overlays. If a freeze is already in flight the request is ignored.
     function area(): void {
         if (root.regionActive || freezeProc.running)
             return;
         root.regionActive = false;
-        root.freezePath = root.freezeTarget();
-        freezeProc.command = ["grim", "-t", "png", root.freezePath];
+        root.freezeMonitors = [];
+        const entries = [];
+        for (const scr of Quickshell.screens) {
+            const name = root.monitorName(scr);
+            if (name === "")
+                continue;
+            entries.push({
+                name: name,
+                file: root.freezeBase() + "-" + name + ".png",
+                scale: root.monitorScale(scr)
+            });
+        }
+        if (entries.length === 0)
+            return;
+        root.freezeMonitors = entries;
+        root.freezeQueue = entries.slice();
+        root.freezeFailed = 0;
+        root.pumpFreeze();
+    }
+
+    function pumpFreeze() {
+        if (root.freezeQueue.length === 0) {
+            if (root.freezeFailed === 0) {
+                // Bump now, not before the grab: the overlays must load
+                // completed files, and the URL change forces a reload.
+                root.freezeRevision++;
+                root.regionActive = true;
+            } else {
+                root.freezeMonitors = [];
+            }
+            return;
+        }
+        const e = root.freezeQueue[0];
+        freezeProc.command = ["sh", "-c", 'mkdir -p "$(dirname "$1")"; grim -t png -o "$2" "$1"', "sh", e.file, e.name];
         freezeProc.running = true;
     }
 
-    // Called by a RegionSelect overlay on release. x/y/w/h are in GLOBAL
-    // (desktop) coordinates; the frozen image origin matches grim's, so the
-    // crop is exact for a single-monitor layout.
-    function confirmArea(x: int, y: int, w: int, h: int): void {
+    // Called by a RegionSelect overlay on release. x/y/w/h are LOCAL to that
+    // overlay's monitor (device pixels = file pixels for that monitor's own
+    // `grim -o` freeze), so the crop needs no coordinate translation at all.
+    function confirmArea(screenName: string, x: int, y: int, w: int, h: int): void {
         if (!root.regionActive)
             return;
         root.regionActive = false;
-        if (w <= 0 || h <= 0 || root.freezePath === "") {
-            root.freezePath = "";
+        const entry = root.freezeEntry(screenName);
+        if (w <= 0 || h <= 0 || !entry) {
+            root.freezeMonitors = [];
             return;
         }
-        cropArea(x, y, w, h);
+        cropArea(entry, x, y, w, h);
     }
 
     function cancelArea(): void {
         root.regionActive = false;
-        root.freezePath = "";
+        root.freezeMonitors = [];
     }
 
-    // Cut the selection out of the frozen frame and save+copy it.
-    function cropArea(x, y, w, h) {
-        if (captureProc.running || root.freezePath === "")
+    // Cut the selection out of that MONITOR's own frozen file and save+copy it.
+    // The file is native pixels (grim -o keeps the output's buffer scale), so
+    // local selection coords are pre-multiplied by the monitor scale.
+    function cropArea(entry: var, x, y, w, h) {
+        if (captureProc.running || !entry)
             return;
         const name = root.timestamp();
-        const geom = w + "x" + h + "+" + x + "+" + y;
+        const s = entry.scale > 0 ? entry.scale : 1;
+        const geom = Math.round(w * s) + "x" + Math.round(h * s)
+            + "+" + Math.round(x * s) + "+" + Math.round(y * s);
         captureProc.command = [
             "sh", "-c",
             'd="$1"; n="$2"; s="$3"; g="$4"; mkdir -p "$d"; magick "$s" -crop "$g" +repage "$d/$n" && wl-copy -t image/png < "$d/$n" >/dev/null 2>&1',
-            "sh", root.saveDir, name, root.freezePath, geom
+            "sh", root.saveDir, name, entry.file, geom
         ];
         captureProc.running = true;
-        root.freezePath = "";
+        root.freezeMonitors = [];
     }
 
     Process {
         id: freezeProc
         onExited: (code) => {
-            if (code === 0) {
-                // Bump now, not before the grab: the overlays must load the
-                // completed file, and the URL change also forces a reload.
-                root.freezeRevision++;
-                root.regionActive = true;
-            } else {
-                root.freezePath = "";
-            }
+            if (code !== 0)
+                root.freezeFailed++;
+            root.freezeQueue = root.freezeQueue.slice(1);
+            root.pumpFreeze();
         }
     }
 

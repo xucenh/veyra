@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Services.UPower
 import qs.services
+import qs.components.Networking
 
 Item {
     id: root
@@ -19,25 +20,7 @@ Item {
     readonly property bool onAc: !UPower.onBattery
     readonly property bool charging: state === UPowerDeviceState.Charging || state === UPowerDeviceState.PendingCharge
 
-    readonly property string icon: {
-        if (onAc)
-            return charging ? "\udb80\udc84" : "\u{f1e6}";
-        if (percentage >= 90)
-            return "\u{f0082}";
-        if (percentage >= 80)
-            return "\u{f0081}";
-        if (percentage >= 60)
-            return "\u{f007f}";
-        if (percentage >= 50)
-            return "\u{f007e}";
-        if (percentage >= 30)
-            return "\u{f007c}";
-        if (percentage >= 20)
-            return "\u{f007b}";
-        if (percentage >= 10)
-            return "\u{f007a}";
-        return "\u{f0083}";
-    }
+    readonly property string icon: Power.batteryIcon(percentage, charging, onAc, ready)
 
     readonly property color tint: onAc ? Colors.primary : Colors.on_surface
 
@@ -61,14 +44,14 @@ Item {
         anchors.centerIn: parent
         spacing: 4
 
-        Text {
+        TintedIcon {
             anchors.verticalCenter: parent.verticalCenter
-            text: root.icon
-            color: root.tint
-            font.family: "IosevkaTerm Nerd Font"
-            font.pixelSize: Math.round(root.barHeight * 0.5)
+            width: Math.round(root.barHeight * 0.658)
+            height: width
+            path: root.icon
+            tint: root.tint
 
-            Behavior on color {
+            Behavior on tint {
                 ColorAnimation {
                     duration: 220
                     easing.type: Easing.InOutQuad

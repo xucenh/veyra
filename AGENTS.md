@@ -287,6 +287,12 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   (recolors whole shell via matugen.colors -> qsnative watch -> Colors) +
   `qsnative wallpaper set` for persistence; startup `qsnative wallpaper get`
   restores. Scan runs on panel open.
+- `Wallpapers.apply()` (+ restore, since /tmp wipes on reboot) also publishes
+  the active wallpaper into the repo-local greeter clone:
+  `install -m644 <current> <shellDir>/greetd/quickshell/wallpaper`
+  (extensionless — Qt sniffs the format; alongside /tmp copy). User copies
+  `./greetd/quickshell/` -> `/etc/greetd/quickshell/` by hand, no privileged
+  write from the session.
 - `components/Popups/WallpaperPanel.qml` (PopupBase, anchored under clock):
   carousel with `signedDelta` wrap (last<->first), `x = center + delta*step`,
   center tile `scale 1.2` + `primary` border, `Behavior on x/scale OutCubic`,
@@ -800,6 +806,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   hover otherwise. `glyph` + optional `label` + optional `trailing` text.
   `signal activated`.
 - `components/Popups/PowerPanel.qml` (`contentWidth: 340`): header = battery icon
+  (SVG via `Power.batteryIcon()`, `TintedIcon`)
   + big `%` + state text (`charging`/`discharging`/`fully charged`/…) + `timeToFull`
   (`Xh Ym to full`) / `timeToEmpty` (`Xh Ym remaining`) + a rounded level bar
   (`error` fill ≤15%, else `primary`) + secondary line `energy/capacity Wh ·
@@ -811,6 +818,12 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   shown.
 - `Bar.qml`: `Battery { open: powerPanel.isOpen; onClicked: powerPanel.toggle() }`
   + one `PowerPanel` anchored to it.
+- Battery icons: SVG set in `icons/battery/` (`battery-<level>.svg` +
+  `battery-charging-<level>.svg`, levels `5/15/35/50/75/90/95/100`, plus
+  `battery-plug.svg` on AC idle + `battery-unknown.svg` no device).
+  `Power.batteryIcon(pct, charging, onAc, ready)` buckets pct up to the nearest
+  level (mirrors `NetStatus.wifiIcon()`); `Battery` tray + `PowerPanel` header
+  both use it via `TintedIcon`. Old Nerd Font battery glyphs removed.
 
 ## Night Light
 - Native blue-light filter, no external tool (no hyprsunset/gammastep/screen
@@ -1073,30 +1086,25 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 
 ## Greeter (greetd + cage)
 - Separate config `/etc/greetd/quickshell/` (runs as user `greeter`):
-  `shell.qml` mirrors the lockscreen card (SHARP wallpaper, no blur, 76
-  bold clock + date, pill password, status line, kb chip). `Matugen.qml` is
-  matugen-generated — never hand-edit.
+  `shell.qml` mirrors the lockscreen card (76 bold clock + date, pill
+  password, error line, hint) over the wallpaper + 0.35 black dim (no blur,
+  no screencopy in cage). `Matugen.qml` is matugen-generated — never hand-edit.
+- Repo holds a deploy-ready clone: `./greetd/quickshell/` (`shell.qml`,
+  `Matugen.qml`, extensionless `wallpaper`). User copies the dir ->
+  `/etc/greetd/quickshell/` by hand; the shell needs ZERO edits after copy
+  because the wallpaper source is relative (`source: "wallpaper"`, resolved
+  next to the file in both places). Qt sniffs the format, so png/jpg/webp all
+  work. Missing file -> solid `Matugen.background`.
 - Logic = old working config: single `Greetd.createSession("xycenh")` +
   `respond` on `responseRequired` + reset `sessionCreated=false` on failure.
-- Perms: dir `755`, both `.qml` `644` (greeter reads as other). Matugen
-  `quickshell_2` template has `post_hook = "chmod 644 …Matugen.qml"` so every
-  regen stays readable. Dir is user-writable, no root needed.
-- Multi-display: per-screen `PanelWindow` via `Variants`; first screen
-  (`screens[0]`, name match) owns the login form + `Exclusive` keyboard focus,
-  all others show wallpaper + clock only. This fixes the login box landing on
-  the seam between monitors (the old single `FloatingWindow` spanned them).
-- Wallpaper sync, no root anywhere: `Wallpapers.apply()` (+ restore, since
-  /tmp wipes on reboot) publishes `install -m644 <current> /tmp/qs-greeter-wallpaper`.
-  Greeter chain: /tmp copy → `wallpaper.state` path (greeter traverses via
-  ACL) → solid `Matugen.background`. `stateReady` (state file loaded or 2s
-  timer) gates the source so a slow state read can't lose the fresh-boot race.
-- Theme sync: matugen template already outputs
-  `/etc/greetd/quickshell/Matugen.qml` on every theme change (dir is
-  user-writable, no root).
-- Login: same `Greetd.createSession("xycenh")`/`respond` flow as before;
-  launches `start-hyprland` via `Greetd.launch(["start-hyprland"], env)` (PATH
-  entries fixed with the missing colon). kb chip from `localectl` X11 Layout.
-- Verify: `qmllint /etc/greetd/quickshell/shell.qml`; live test only at
+  Launches `start-hyprland` via `Greetd.launch(["start-hyprland"], env)`.
+- Wallpaper sync: `Wallpapers.apply()` (+ restore, since /tmp wipes on reboot)
+  publishes `install -m644 <current> <shellDir>/greetd/quickshell/wallpaper`
+  (alongside the /tmp copy). No privileged write from the session.
+- Theme sync: matugen also outputs the greeter `Matugen.qml` on every theme
+  change (check `~/.config/matugen/config.toml` template targets for the exact
+  path; keep perms world-readable so user `greeter` can read it).
+- Verify: `qmllint ./greetd/quickshell/shell.qml`; live test only at
   logout/reboot (cage + greetd).
 
 ## Popup anchor audit (TODO)

@@ -7,7 +7,8 @@ import qs.services
 // with exclusive keyboard focus so it sits above every window and receives Esc.
 //
 // Behaviour: drag to draw a rectangle, release to capture (via
-// Screenshot.confirmArea, in GLOBAL coordinates), Esc or right-click to cancel.
+// Screenshot.confirmArea, in LOCAL overlay coordinates of this monitor),
+// Esc or right-click to cancel.
 // The area OUTSIDE the selection is dimmed with four rectangles so the chosen
 // region stays at full brightness.
 PanelWindow {
@@ -68,12 +69,14 @@ PanelWindow {
 
         // The frozen frame grabbed the instant area mode started. Displaying it
         // (rather than the live desktop) is what makes the screen look frozen.
-        // The freeze is the whole desktop composited, so this overlay shows its
-        // own slice by offsetting the image to the monitor origin at native size.
+        // Each monitor captures its OWN output (`grim -o NAME`), so this
+        // overlay shows its own slice at native size — no offset, no global
+        // mapping, no (0,0) normalization bug. Position/resolution/scale are
+        // handled by the compositor placing each overlay on its own monitor.
         Image {
-            source: Screenshot.freezeUrl
-            x: -root.screen.x
-            y: -root.screen.y
+            anchors.fill: parent
+            source: Screenshot.freezeUrlFor(Screenshot.monitorName(root.screen))
+            fillMode: Image.PreserveAspectCrop
             cache: false
         }
 
@@ -187,10 +190,12 @@ PanelWindow {
                     Screenshot.cancelArea();
                     return;
                 }
-                // Local -> global; screen.x/y are the monitor origin.
+                // Local to THIS monitor's overlay; the crop comes from this
+                // monitor's own `grim -o` freeze, so no translation needed.
                 Screenshot.confirmArea(
-                    Math.round(root.screen.x + root.selX),
-                    Math.round(root.screen.y + root.selY),
+                    Screenshot.monitorName(root.screen),
+                    Math.round(root.selX),
+                    Math.round(root.selY),
                     w, h);
             }
         }

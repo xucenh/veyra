@@ -66,12 +66,18 @@ Singleton {
         root.publishGreeter(path);
     }
 
-    // Copy the wallpaper where the greeter can read it, no root needed.
+    // Copy the wallpaper where the greeter reads it:
+    // /etc/greetd/quickshell/ is user-owned, so `install` works with no
+    // root. Extensionless on purpose: Qt sniffs the format, so png/jpg/webp
+    // all work with one fixed Image source (relative `source: "wallpaper"`,
+    // so the repo clone and the /etc copy need zero edits).
     function publishGreeter(path) {
         if (!path)
             return;
         greeterWrite.command = ["install", "-m644", path, "/tmp/qs-greeter-wallpaper"];
         greeterWrite.startDetached();
+        greeterEtc.command = ["install", "-m644", path, "/etc/greetd/quickshell/wallpaper"];
+        greeterEtc.startDetached();
     }
 
     readonly property string qsnative: Quickshell.shellDir + "/qsnative/target/release/qsnative"
@@ -155,6 +161,12 @@ Singleton {
 
     Process {
         id: greeterWrite
+        command: ["true"]
+        running: false
+    }
+
+    Process {
+        id: greeterEtc
         command: ["true"]
         running: false
     }

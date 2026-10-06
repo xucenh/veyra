@@ -10,14 +10,25 @@ PanelWindow {
     required property var modelData
     screen: modelData
 
+    // true = floating island (inset margins, no reserved space);
+    // false = stuck to the top edge (current behavior).
+    property bool floating: true
+
     anchors {
         top: true
         left: true
         right: true
     }
+    margins {
+        top: floating ? 3 : 0
+        left: floating ? 100 : 0
+        right: floating ? 100 : 0
+    }
 
     implicitHeight: 36
-    color: Colors.background
+    color: floating ? "transparent" : Colors.background
+    // Layer-shell exclusion only extends from the screen edge, so a floating
+    // bar still reserves its full height + top gap; side margins stay visual.
     exclusiveZone: implicitHeight
 
     readonly property var hyprMonitor: screen ? Hyprland.monitorFor(screen) : null
@@ -26,6 +37,7 @@ PanelWindow {
         id: background
         anchors.fill: parent
         color: Colors.surface
+        radius: floating ? height / 2 : 0
 
         // Right-click on empty bar space opens the control center. Declared
         // before the bar items so their own MouseAreas sit on top and win.
