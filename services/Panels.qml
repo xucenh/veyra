@@ -3,46 +3,24 @@ pragma Singleton
 import QtQuick
 import Quickshell
 
+// Single source of truth for the shared popup host (one PopupHost per bar).
+// `current` is the shown panel ("" = none); shell.qml routes changes to the
+// focused bar's host, which swaps content inside its single surface.
+// `openX` carries an explicit window-local center point for openAt-style
+// opens (control center under the cursor); plain toggles reset it to -1.
 Singleton {
     id: root
 
-    property bool wallpapers: false
-    property bool launcher: false
-    property bool bluetooth: false
-    property bool network: false
-    property bool tray: false
-    property bool calendar: false
-    property bool notifications: false
-    property bool power: false
-    property bool controlCenter: false
-    property bool nightLight: false
-    property bool clipboard: false
-    property bool media: false
+    property string current: ""
+    property real openX: -1
 
     function toggle(name: string): void {
-        if (name === "wallpapers")
-            root.wallpapers = !root.wallpapers;
-        else if (name === "launcher")
-            root.launcher = !root.launcher;
-        else if (name === "bluetooth")
-            root.bluetooth = !root.bluetooth;
-        else if (name === "network")
-            root.network = !root.network;
-        else if (name === "tray")
-            root.tray = !root.tray;
-        else if (name === "calendar")
-            root.calendar = !root.calendar;
-        else if (name === "notifications")
-            root.notifications = !root.notifications;
-        else if (name === "power")
-            root.power = !root.power;
-        else if (name === "controlcenter")
-            root.controlCenter = !root.controlCenter;
-        else if (name === "nightlight")
-            root.nightLight = !root.nightLight;
-        else if (name === "clipboard")
-            root.clipboard = !root.clipboard;
-        else if (name === "media")
-            root.media = !root.media;
+        root.openX = -1;
+        root.current = root.current === name ? "" : name;
+    }
+
+    function toggleAt(name: string, x: real): void {
+        root.openX = x;
+        root.current = root.current === name ? "" : name;
     }
 }

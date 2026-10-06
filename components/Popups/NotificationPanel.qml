@@ -7,21 +7,30 @@ import qs.components.Notifications
 // The notification shade: every tracked notification (including restored ones
 // from SQLite), with a do-not-disturb toggle and a clear-all (trash) button.
 // Opening it drops all current toasts.
-PopupBase {
+// Host content inside PopupHost (not a window): activation is driven by the
+// host; see PopupHost for the interface.
+Item {
     id: root
+
+    property var host: null
+    property int barHeight: 36
+    property bool active: false
 
     readonly property int padding: 14
     readonly property int gap: 10
     readonly property int maxListHeight: Math.round(barHeight * 9)
 
-    contentWidth: 380
-    contentHeight: column.implicitHeight + padding * 2
+    property real contentWidth: 380
+    property real contentHeight: column.implicitHeight + padding * 2
 
-    onIsOpenChanged: {
-        if (isOpen) {
+    onActiveChanged: {
+        if (active) {
             Notifications.markSeen();
             Notifications.suppressToasts();
         }
+    }
+
+    function focusFirst() {
     }
 
     Column {

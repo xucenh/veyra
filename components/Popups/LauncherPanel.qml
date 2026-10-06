@@ -12,8 +12,14 @@ import qs.components.Launcher
 //   "select"           — vim keys: j/k move, Enter launches, / back to search,
 //                        Esc or Ctrl+C closes.
 // The selection is always valid in both modes (first item by default).
-PopupBase {
+// Host content inside PopupHost (not a window): activation, focus and close
+// are driven by the host; see PopupHost for the interface.
+Item {
     id: root
+
+    property var host: null
+    property int barHeight: 36
+    property bool active: false
 
     readonly property int padding: 12
     readonly property int gap: 10
@@ -22,26 +28,22 @@ PopupBase {
     property string mode: "search"
     readonly property bool searching: mode === "search"
 
-    contentWidth: 520
-    contentHeight: column.implicitHeight + padding * 2
+    property real contentWidth: 520
+    property real contentHeight: column.implicitHeight + padding * 2
 
-    // Requested palette: surface panel, primary selection, on_primary text.
-    contentColor: Colors.surface
-
-    onIsOpenChanged: {
-        if (!isOpen)
+    onActiveChanged: {
+        if (!active)
             return;
         // Fresh query + first item selected every time it opens.
         Launcher.reset();
         searchField.text = "";
         mode = "search";
-        // Focus must be requested after the layer surface is mapped and focus
-        // has been granted by the compositor; synchronous forceActiveFocus on
-        // open lands on nothing and keystrokes go to the previous window.
-        Qt.callLater(() => {
-            keys.forceActiveFocus();
-            searchField.focusInput();
-        });
+    }
+
+    // Called by the host one tick after the surface is mapped and focused.
+    function focusFirst() {
+        keys.forceActiveFocus();
+        searchField.focusInput();
     }
 
     function selectRelative(delta) {
@@ -50,7 +52,7 @@ PopupBase {
 
     function launchCurrent() {
         Launcher.launch();
-        close();
+        root.host.close();
     }
 
     // Shared handler: attached to the zero-height `keys` item (used in select
@@ -68,14 +70,14 @@ PopupBase {
             searchField.focusInput();
             event.accepted = true;
         } else if (ctrl && event.key === Qt.Key_C) {
-            root.close();
+            root.host.close();
             event.accepted = true;
         } else if (event.key === Qt.Key_Escape) {
             if (root.searching) {
                 root.mode = "select";
                 keys.forceActiveFocus();
             } else {
-                root.close();
+                root.host.close();
             }
             event.accepted = true;
         } else if ((event.key === Qt.Key_Slash || event.key === Qt.Key_I) && !root.searching) {
@@ -115,7 +117,7 @@ PopupBase {
             id: keys
             width: parent.width
             height: 0
-            focus: root.isOpen
+            focus: root.active
             Keys.onPressed: event => root.handleKey(event)
         }
 

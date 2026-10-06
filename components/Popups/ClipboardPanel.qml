@@ -8,8 +8,14 @@ import qs.components.Clipboard
 // right pane = preview of the selected item (scrollable text, or the image).
 // Search + select modes mirror LauncherPanel (see handleKey). No header
 // buttons: y (select mode) or Enter copies the selection.
-PopupBase {
+// Host content inside PopupHost (not a window): activation, focus and close
+// are driven by the host; see PopupHost for the interface.
+Item {
     id: root
+
+    property var host: null
+    property int barHeight: 36
+    property bool active: false
 
     readonly property int padding: 14
     readonly property int gap: 12
@@ -21,8 +27,8 @@ PopupBase {
     property string mode: "search"
     readonly property bool searching: mode === "search"
 
-    contentWidth: 640
-    contentHeight: column.implicitHeight + padding * 2
+    property real contentWidth: 640
+    property real contentHeight: column.implicitHeight + padding * 2
 
     // Full text of the selected item, read synchronously from the cache file.
     // Plain property assigned imperatively (NOT a binding): `FileView.text()`
@@ -30,30 +36,36 @@ PopupBase {
     // would re-enter itself through that signal (binding loop).
     property string previewText: ""
 
-    onIsOpenChanged: {
-        if (!isOpen)
+    onActiveChanged: {
+        if (!active)
             return;
         Clipboard.reset();
         searchField.text = "";
         mode = "search";
         root.refreshPreview();
-        Qt.callLater(() => {
-            keys.forceActiveFocus();
-            searchField.focusInput();
-        });
+    }
+
+    // Called by the host one tick after the surface is mapped and focused.
+    function focusFirst() {
+        keys.forceActiveFocus();
+        searchField.focusInput();
     }
 
     Connections {
         target: Clipboard
         function onHistoryChanged() {
-            root.refreshPreview();
+            if (root.active)
+                root.refreshPreview();
         }
         function onSelectedIndexChanged() {
-            root.refreshPreview();
+            if (root.active)
+                root.refreshPreview();
         }
     }
 
     function refreshPreview() {
+        if (!root.active)
+            return;
         const s = root.sel;
         if (s && s.ctype === "text") {
             previewFile.path = s.path; // text lands via onLoaded below
@@ -65,7 +77,7 @@ PopupBase {
 
     function copyCurrent() {
         Clipboard.copySelected();
-        root.close();
+        root.host.close();
     }
 
     // Search + select modes mirror LauncherPanel: typing filters in search
@@ -74,14 +86,14 @@ PopupBase {
         const ctrl = (event.modifiers & Qt.ControlModifier) !== 0;
 
         if (ctrl && event.key === Qt.Key_C) {
-            root.close();
+            root.host.close();
             event.accepted = true;
         } else if (event.key === Qt.Key_Escape) {
             if (root.searching) {
                 root.mode = "select";
                 keys.forceActiveFocus();
             } else {
-                root.close();
+                root.host.close();
             }
             event.accepted = true;
         } else if ((event.key === Qt.Key_Slash || event.key === Qt.Key_I) && !root.searching) {
@@ -133,7 +145,7 @@ PopupBase {
             id: keys
             width: parent.width
             height: 0
-            focus: root.isOpen
+            focus: root.active
             Keys.onPressed: event => root.handleKey(event)
         }
 

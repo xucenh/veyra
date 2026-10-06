@@ -42,6 +42,10 @@ PopupWindow {
     property real elevationMargin: 40
 
     property bool focusGrab: true
+    // Suspends the focus grab without closing (tray menus focus their own
+    // window while open). Set via suspendGrab(), never by assigning
+    // focusGrab — content inside a shared host must not touch the grab.
+    property bool grabSuspended: false
     property bool isOpen: false
 
     property color contentColor: Colors.surface
@@ -53,7 +57,7 @@ PopupWindow {
 
     visible: false
 
-    implicitWidth: root.contentWidth + root.elevationMargin * 2
+    implicitWidth: root.settledWidth + root.elevationMargin * 2
 
     // Largest surface we may ever need. The surface is sized ONCE per open to
     // this and never resized while open: resizing a layer-shell surface makes
@@ -77,12 +81,20 @@ PopupWindow {
     // together with no debounce delay.
     property real settledHeight: 0
 
+    // Visible shell width, the exact mirror of settledHeight: content swaps
+    // (launcher 520 <-> clipboard 640) ease the shell wider/narrower instead
+    // of snapping. The shell is horizontally centered (see below), so the
+    // surface stays symmetric around the anchor while the width eases.
+    property real settledWidth: 0
+
     Component.onCompleted: {
         root.settledHeight = root.contentHeight;
+        root.settledWidth = root.contentWidth;
         root.windowHeight = root.panelMaxHeight;
     }
 
     onContentHeightChanged: root.settledHeight = root.contentHeight
+    onContentWidthChanged: root.settledWidth = root.contentWidth
 
     // Open/close animates only a `Translate` and a fade. The surface is already
     // a fixed tall size (see above), so opening never resizes the window.
@@ -181,9 +193,11 @@ PopupWindow {
         // disabled -> the set is instant), and finally fade in.
         root.windowHeight = root.panelMaxHeight;
         root.settledHeight = 0;
+        root.settledWidth = 0;
         visible = true;
         Qt.callLater(() => {
             root.settledHeight = root.contentHeight;
+            root.settledWidth = root.contentWidth;
             root.isOpen = true;
         });
     }
@@ -208,8 +222,12 @@ PopupWindow {
         onTriggered: root.visible = false
     }
 
+    function suspendGrab(suspended: bool) {
+        root.grabSuspended = suspended;
+    }
+
     HyprlandFocusGrab {
-        active: root.isOpen && root.focusGrab
+        active: root.isOpen && root.focusGrab && !root.grabSuspended
         windows: [root]
         onCleared: root.close()
     }
@@ -233,11 +251,11 @@ PopupWindow {
     // animated effects.
     RectangularShadow {
         anchors {
-            left: parent.left
-            right: parent.right
             top: parent.top
-            margins: root.elevationMargin
+            horizontalCenter: parent.horizontalCenter
+            topMargin: root.elevationMargin
         }
+        width: shell.width
         height: shell.height
         opacity: root.shellOpacity
         transform: Translate {
@@ -253,12 +271,15 @@ PopupWindow {
     Rectangle {
         id: shell
 
+        // Centered, not stretched: the shell is `settledWidth` wide inside a
+        // (possibly much wider, fixed-size) surface, so the panel stays
+        // symmetric around the anchor point while width/height ease.
         anchors {
-            left: parent.left
-            right: parent.right
             top: parent.top
-            margins: root.elevationMargin
+            horizontalCenter: parent.horizontalCenter
+            topMargin: root.elevationMargin
         }
+        width: root.settledWidth
         height: root.settledHeight
         opacity: root.shellOpacity
         transform: Translate {
@@ -282,6 +303,16 @@ PopupWindow {
         // surface reconfigure. Animation is disabled while closed so open() can
         // set the initial height instantly.
         Behavior on height {
+            enabled: root.isOpen
+            NumberAnimation {
+                duration: 260
+                easing.type: Easing.OutCubic
+            }
+        }
+
+        // Width changes (content swap between panels of different widths)
+        // ease the same way. Disabled while closed so open() lands instantly.
+        Behavior on width {
             enabled: root.isOpen
             NumberAnimation {
                 duration: 260

@@ -5,10 +5,16 @@ import Quickshell.Networking
 import qs.services
 import qs.components.Networking
 
-PopupBase {
+// Host content inside PopupHost (not a window): activation is driven by the
+// host; see PopupHost for the interface.
+Item {
     id: root
 
-    contentWidth: 360
+    property var host: null
+    property int barHeight: 36
+    property bool active: false
+
+    property real contentWidth: 360
 
     property string view: "list"
     property var editTarget: null
@@ -29,18 +35,21 @@ PopupBase {
 
     // Height adapts to content, capped by maxListHeight (list scrolls past it).
     // PopupBase animates the shell height, so list/editor swaps ease in.
-    contentHeight: (root.view === "edit" && editLoader.item ? editLoader.item.implicitHeight : layout.implicitHeight) + root.padding * 2
+    property real contentHeight: (root.view === "edit" && editLoader.item ? editLoader.item.implicitHeight : layout.implicitHeight) + root.padding * 2
 
     // Scan only while the panel is open; also leave the editor on close so the
     // panel always reopens on the network list.
-    onIsOpenChanged: {
-        if (isOpen) {
+    onActiveChanged: {
+        if (active) {
             if (NetStatus.ready)
                 NetStatus.startScan();
         } else {
             NetStatus.stopScan();
             root.closeEditor();
         }
+    }
+
+    function focusFirst() {
     }
 
     function openEditor(net) {

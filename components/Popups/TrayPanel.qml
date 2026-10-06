@@ -4,8 +4,14 @@ import Quickshell.Services.SystemTray
 import Quickshell.Widgets
 import qs.services
 
-PopupBase {
+// Host content inside PopupHost (not a window): the focus grab belongs to
+// the host and is suspended while a tray menu is open; see PopupHost.
+Item {
     id: root
+
+    property var host: null
+    property int barHeight: 36
+    property bool active: false
 
     readonly property int maxColumns: 4
     readonly property int padding: 12
@@ -17,8 +23,8 @@ PopupBase {
     readonly property int columns: Math.min(maxColumns, Math.max(count, 1))
     readonly property int rows: Math.ceil(count / columns)
 
-    contentWidth: columns * cellSize + (columns - 1) * cellGap + padding * 2
-    contentHeight: Math.max(rows, 1) * cellSize + (Math.max(rows, 1) - 1) * cellGap + padding * 2
+    property real contentWidth: columns * cellSize + (columns - 1) * cellGap + padding * 2
+    property real contentHeight: Math.max(rows, 1) * cellSize + (Math.max(rows, 1) - 1) * cellGap + padding * 2
 
     // Kept open while a tray menu is showing so focusing the menu doesn't
     // dismiss the popup.
@@ -30,8 +36,11 @@ PopupBase {
             currentMenuAnchor.close();
         currentMenuAnchor = anchor;
         menuOpen = true;
-        root.focusGrab = false;
+        root.host.suspendGrab(true);
         anchor.open();
+    }
+
+    function focusFirst() {
     }
 
     Grid {
@@ -114,7 +123,7 @@ PopupBase {
                             root.currentMenuAnchor = null;
                             root.menuOpen = false;
                         }
-                        root.focusGrab = true;
+                        root.host.suspendGrab(false);
                     }
                 }
             }
@@ -130,13 +139,13 @@ PopupBase {
         font.pixelSize: Math.round(root.barHeight * 0.34)
     }
 
-    onVisibleChanged: {
-        if (!visible && root.currentMenuAnchor) {
+    onActiveChanged: {
+        if (!active && root.currentMenuAnchor) {
             root.currentMenuAnchor.close();
             root.currentMenuAnchor = null;
             root.menuOpen = false;
         }
-        if (!visible)
-            root.focusGrab = true;
+        if (!active)
+            root.host.suspendGrab(false);
     }
 }

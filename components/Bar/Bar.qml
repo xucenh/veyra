@@ -50,10 +50,10 @@ PanelWindow {
             anchors.fill: parent
             acceptedButtons: Qt.RightButton
             onClicked: mouse => {
-                if (controlCenterPanel.isOpen)
-                    controlCenterPanel.close();
+                if (Panels.current === "controlcenter")
+                    Panels.toggle("controlcenter");
                 else
-                    controlCenterPanel.openAt(mouse.x);
+                    Panels.toggleAt("controlcenter", mouse.x);
             }
         }
     }
@@ -76,8 +76,8 @@ PanelWindow {
             id: mediaTray
             anchors.verticalCenter: parent.verticalCenter
             barHeight: bar.height
-            open: mediaPanel.isOpen
-            onClicked: mediaPanel.toggle()
+            open: popupHost.isOpen && popupHost.activeName === "media"
+            onClicked: popupHost.togglePanel("media")
         }
     }
 
@@ -91,15 +91,15 @@ PanelWindow {
             id: clock
             anchors.verticalCenter: parent.verticalCenter
             barHeight: bar.height
-            onClicked: calendarPanel.toggle()
+            onClicked: popupHost.togglePanel("calendar")
         }
 
         NotificationIcon {
             id: notificationIcon
             anchors.verticalCenter: parent.verticalCenter
             barHeight: bar.height
-            open: notificationPanel.isOpen
-            onClicked: notificationPanel.toggle()
+            open: popupHost.isOpen && popupHost.activeName === "notifications"
+            onClicked: popupHost.togglePanel("notifications")
         }
     }
 
@@ -115,22 +115,22 @@ PanelWindow {
             id: battery
             anchors.verticalCenter: parent.verticalCenter
             barHeight: bar.height
-            open: powerPanel.isOpen
-            onClicked: powerPanel.toggle()
+            open: popupHost.isOpen && popupHost.activeName === "power"
+            onClicked: popupHost.togglePanel("power")
         }
 
         NetworkTray {
             id: networkTray
             anchors.verticalCenter: parent.verticalCenter
             barHeight: bar.height
-            onClicked: networkPanel.toggle()
+            onClicked: popupHost.togglePanel("network")
         }
 
         BluetoothTray {
             id: bluetoothTray
             anchors.verticalCenter: parent.verticalCenter
             barHeight: bar.height
-            onClicked: bluetoothPanel.toggle()
+            onClicked: popupHost.togglePanel("bluetooth")
         }
 
         KeyboardTray {
@@ -143,65 +143,32 @@ PanelWindow {
             id: trayIcon
             anchors.verticalCenter: parent.verticalCenter
             barHeight: bar.height
-            open: trayPanel.isOpen
-            onClicked: trayPanel.toggle()
+            open: popupHost.isOpen && popupHost.activeName === "tray"
+            onClicked: popupHost.togglePanel("tray")
         }
     }
 
-    MediaPanel {
-        id: mediaPanel
+    // Single shared popup surface for every user-toggled panel. Content and
+    // anchors swap inside it (see PopupHost); OSD and Polkit keep their own
+    // surfaces (different lifecycles).
+    PopupHost {
+        id: popupHost
         anchorWindow: bar
-        anchorItem: mediaTray
         barHeight: bar.height
-    }
-
-    NetworkPanel {
-        id: networkPanel
-        anchorWindow: bar
-        anchorItem: networkTray
-        barHeight: bar.height
-    }
-
-    BluetoothPanel {
-        id: bluetoothPanel
-        anchorWindow: bar
-        anchorItem: bluetoothTray
-        barHeight: bar.height
-    }
-
-    TrayPanel {
-        id: trayPanel
-        anchorWindow: bar
-        anchorItem: trayIcon
-        barHeight: bar.height
-    }
-
-    CalendarPanel {
-        id: calendarPanel
-        anchorWindow: bar
-        anchorItem: clock
-        barHeight: bar.height
-    }
-
-    LauncherPanel {
-        id: launcherPanel
-        anchorWindow: bar
-        anchorItem: clock
-        barHeight: bar.height
-    }
-
-    WallpaperPanel {
-        id: wallpaperPanel
-        anchorWindow: bar
-        anchorItem: clock
-        barHeight: bar.height
-    }
-
-    NotificationPanel {
-        id: notificationPanel
-        anchorWindow: bar
-        anchorItem: notificationIcon
-        barHeight: bar.height
+        anchorMap: {
+            "media": mediaTray,
+            "network": networkTray,
+            "bluetooth": bluetoothTray,
+            "tray": trayIcon,
+            "calendar": clock,
+            "launcher": clock,
+            "wallpapers": clock,
+            "notifications": notificationIcon,
+            "power": battery,
+            "controlcenter": null,
+            "nightlight": clock,
+            "clipboard": clock
+        }
     }
 
     OsdPopup {
@@ -209,48 +176,6 @@ PanelWindow {
         anchorWindow: bar
         anchorItem: clock
         barHeight: bar.height
-    }
-
-    PowerPanel {
-        id: powerPanel
-        anchorWindow: bar
-        anchorItem: battery
-        barHeight: bar.height
-    }
-
-    NightLightPanel {
-        id: nightLightPanel
-        anchorWindow: bar
-        anchorItem: clock
-        barHeight: bar.height
-    }
-
-    ClipboardPanel {
-        id: clipboardPanel
-        anchorWindow: bar
-        anchorItem: clock
-        barHeight: bar.height
-    }
-
-    ControlCenterPanel {
-        id: controlCenterPanel
-        anchorWindow: bar
-        anchorItem: null
-        barHeight: bar.height
-
-        // Open the requested panel on this same bar, under its tray item.
-        onPanelRequested: name => {
-            if (name === "network")
-                networkPanel.toggle();
-            else if (name === "bluetooth")
-                bluetoothPanel.toggle();
-            else if (name === "power")
-                powerPanel.toggle();
-            else if (name === "nightlight")
-                nightLightPanel.toggle();
-            else if (name === "media")
-                mediaPanel.toggle();
-        }
     }
 
     // PolicyKit prompt, top-center like the launcher (anchorItem: null).
@@ -277,52 +202,14 @@ PanelWindow {
         }
     }
 
-    function toggleWallpaperPanel() {
-        wallpaperPanel.toggle();
+    // Entry points for shell.qml's Panels.current routing: open (or swap to)
+    // a panel on this bar, or close the host.
+    function openHostPanel(name: string, x: real) {
+        popupHost.openPanel(name, x);
     }
 
-    function toggleLauncherPanel() {
-        launcherPanel.toggle();
-    }
-
-    function toggleBluetoothPanel() {
-        bluetoothPanel.toggle();
-    }
-
-    function toggleNetworkPanel() {
-        networkPanel.toggle();
-    }
-
-    function toggleTrayPanel() {
-        trayPanel.toggle();
-    }
-
-    function toggleCalendarPanel() {
-        calendarPanel.toggle();
-    }
-
-    function toggleNotificationPanel() {
-        notificationPanel.toggle();
-    }
-
-    function togglePowerPanel() {
-        powerPanel.toggle();
-    }
-
-    function toggleControlCenterPanel() {
-        controlCenterPanel.toggle();
-    }
-
-    function toggleNightLightPanel() {
-        nightLightPanel.toggle();
-    }
-
-    function toggleMediaPanel() {
-        mediaPanel.toggle();
-    }
-
-    function toggleClipboardPanel() {
-        clipboardPanel.toggle();
+    function closeHost() {
+        popupHost.close();
     }
 
     function showPolkit() {

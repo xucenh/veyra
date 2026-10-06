@@ -6,10 +6,16 @@ import qs.services
 import qs.components.Networking
 import qs.components.Bluetooth
 
-PopupBase {
+// Host content inside PopupHost (not a window): activation is driven by the
+// host; see PopupHost for the interface.
+Item {
     id: root
 
-    contentWidth: 380
+    property var host: null
+    property int barHeight: 36
+    property bool active: false
+
+    property real contentWidth: 380
 
     property string view: "list"
     property var editTarget: null
@@ -26,20 +32,23 @@ PopupBase {
         return Math.min(deviceCount * rowHeight, maxListHeight);
     }
 
-    contentHeight: (root.view === "edit" && editLoader.item
+    property real contentHeight: (root.view === "edit" && editLoader.item
                     ? editLoader.item.implicitHeight
                     : layout.implicitHeight) + root.padding * 2
 
     // Discovery is delegated to BluetoothStatus, which refuses to touch the
     // adapter until it is fully powered on (avoids "Resource Not Ready").
-    onIsOpenChanged: {
-        if (isOpen) {
+    onActiveChanged: {
+        if (active) {
             if (BluetoothStatus.ready)
                 BluetoothStatus.startScan();
         } else {
             BluetoothStatus.stopScan();
             root.closeEditor();
         }
+    }
+
+    function focusFirst() {
     }
 
     function openEditor(device) {
@@ -56,7 +65,7 @@ PopupBase {
     Connections {
         target: BluetoothStatus.adapter
         function onStateChanged() {
-            if (root.isOpen && BluetoothStatus.ready)
+            if (root.active && BluetoothStatus.ready)
                 BluetoothStatus.startScan();
         }
     }

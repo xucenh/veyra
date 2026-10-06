@@ -7,14 +7,20 @@ import qs.components.Power
 
 // Power menu: battery status header, power-profile radios, fan max toggle.
 // Anchored under the bar's battery indicator.
-PopupBase {
+// Host content inside PopupHost (not a window): activation is driven by the
+// host; see PopupHost for the interface.
+Item {
     id: root
+
+    property var host: null
+    property int barHeight: 36
+    property bool active: false
 
     readonly property int padding: 16
     readonly property int gap: 10
 
-    contentWidth: 340
-    contentHeight: layout.implicitHeight + root.padding * 2
+    property real contentWidth: 340
+    property real contentHeight: layout.implicitHeight + root.padding * 2
 
     // ── Battery ──────────────────────────────────────────────────────────
     readonly property var device: UPower.displayDevice
@@ -81,11 +87,14 @@ PopupBase {
         return (v === undefined || v === null) ? "" : v.toFixed(1);
     }
 
-    onIsOpenChanged: {
-        if (isOpen)
+    onActiveChanged: {
+        if (active)
             Power.startWatch();
         else
             Power.stopWatch();
+    }
+
+    function focusFirst() {
     }
 
     Column {

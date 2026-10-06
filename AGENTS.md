@@ -58,7 +58,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   ├── NetworkStatus.qml  Singleton `NetStatus`: wifi/wired derived status
 │   ├── BluetoothStatus.qml Singleton `BluetoothStatus`: adapter/device derived
 │   ├── Wallpapers.qml     Singleton: wallpaper list + thumb scan + apply (matugen)
-│   ├── Panels.qml         Singleton: overlay panel state, IpcHandler target "panel"
+│   ├── Panels.qml         Singleton `current`+`openX`: which panel the host shows, IpcHandler target "panel"
 │   ├── Notifications.qml  Singleton: NotificationServer + queue + sqlite3
 │   ├── Launcher.qml       Singleton: app index (DesktopEntries) + fzf ranking
 │   ├── Screenshot.qml     Singleton: grim capture + save + clipboard, IpcHandler target "screenshot"
@@ -121,6 +121,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   │   └── OptionRow.qml      selectable row: state dot + label + trailing text
 │   └── Popups/
 │       ├── PopupBase.qml  shared PopupWindow base (anchor/slide/close)
+│       ├── PopupHost.qml  single shared surface: 12 panels swap inside it
 │       ├── SearchField.qml    shared pill search field (launcher/wallpaper/clipboard)
 │       ├── NetworkPanel.qml wifi panel (scan/list/edit)
 │       ├── BluetoothPanel.qml bt panel (discover/list/edit/forget)
@@ -283,15 +284,48 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   instantly; the fade-in follows. The surface is sized once per open.
 - Child item stacking: a full-size `MouseArea` (row click/hover) MUST be declared
   BEFORE the clickable children, else it covers their MouseAreas and eats clicks.
+- **Shared host (`components/Popups/PopupHost.qml`, one per bar)**: the 12
+  user-toggled panels are `Item` content components (NOT PopupBase windows)
+  living inside a single PopupBase-derived surface. Opening a panel while
+  another is open swaps content in place — surface and focus grab untouched.
+  OSD + Polkit keep their own surfaces (transient/auto-hide and daemon-driven
+  lifecycles). Surface width is fixed at `hostMaxWidth` (800 — the wallpaper
+  carousel is widest) for the whole open, same no-reconfigure rule as height;
+  the shell is `settledWidth`-wide and horizontally centered, so narrow panels
+  stay symmetric around the anchor while the width eases (`mask` keeps the rest
+  click-through). `settledWidth` mirrors `settledHeight` (260ms OutCubic,
+  disabled while closed).
+- Content interface (every panel in the host): `host` back-pointer, `barHeight`,
+  `active: bool` (replaces PopupBase `isOpen`), `property real
+  contentWidth/contentHeight` (a plain Item has NONE — declaring them is
+  REQUIRED, else "Cannot assign to non-existent property"), `focusFirst()`.
+  `onActiveChanged` runs the old `onIsOpenChanged` open/close branches (scans,
+  resets, markSeen). Panel-internal `close()` calls became `host.close()`; tray
+  menus use `host.suspendGrab(bool)` (base `grabSuspended` feeds the single
+  `HyprlandFocusGrab`, so menus never fight the grab). Contents stay
+  instantiated while hidden — swap-back keeps search text, scroll and mode.
+- Swap sequence: old `active = false` + fade out 150ms, `activeName` flips so
+  `settledWidth/Height` ease 260ms, new `active = true` + fade in 180ms +
+  `Qt.callLater(focusFirst)` (launcher focus rule). Rapid swaps and mid-swap
+  closes finalize the fading item instantly. Same-anchor swaps
+  (launcher<->clipboard, both on the clock) never move; cross-anchor swaps
+  re-seat `anchorItem` via the bar's `anchorMap` (no surface resize, just a
+  position change).
+- `services/Panels.qml` is `current: string` (`""` = none) + `openX: real`
+  (`toggle(name)` / `toggleAt(name, x)`; plain toggles reset `openX` to -1).
+  shell.qml has ONE `onCurrentChanged` → focused bar `openHostPanel(name, x)` /
+  `closeHost()`. IPC `qs ipc call panel toggle <name>` is unchanged. Bar
+  right-click uses `Panels.toggleAt("controlcenter", mouse.x)`.
+- Routing note: every per-panel `Panels.<name> → Bar.toggle<Name>Panel()`
+  reference below now means `Panels.current → focused bar host`.
 
 ## Calendar
 - Pure QML, no backend (Rust only if events/holidays/remote ever needed).
 - `Clock` (bar) is clickable (`signal clicked`, hover bg `surface_container_high`
   pill, text color never changes on hover) -> `calendarPanel.toggle()`; panel anchors under
   the centered clock.
-- IPC: `qs ipc call panel toggle calendar` → `Panels.calendar` →
-  focused bar → `Bar.toggleCalendarPanel()`.
-- `CalendarPanel.qml` (PopupBase): state `viewDate` (1st of shown month) +
+- IPC: `qs ipc call panel toggle calendar` → `Panels.current` → focused bar host.
+- `CalendarPanel.qml` (host content): state `viewDate` (1st of shown month) +
   `selectedDate`; `gridDays` JS array = leading blank days + month days + trailing
   pad to full weeks (Mon-first offset `(new Date(y,m,1).getDay()+6)%7`).
 - Header: prev `f0141` / `f0142` next `IconButton`, title
@@ -323,7 +357,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   (extensionless — Qt sniffs the format; alongside /tmp copy). User copies
   `./greetd/quickshell/` -> `/etc/greetd/quickshell/` by hand, no privileged
   write from the session.
-- `components/Popups/WallpaperPanel.qml` (PopupBase, anchored under clock):
+- `components/Popups/WallpaperPanel.qml` (host content, anchored under clock):
   carousel with `signedDelta` wrap (last<->first), `x = center + delta*step`,
   center tile `scale 1.2` + `primary` border, `Behavior on x/scale OutCubic`,
   `visible: |delta| <= 2` (half/full/selected/full/half visible in clipped viewport).
@@ -331,10 +365,10 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   (wrapped), `Return` apply+close, `/` or `i` focus shared `SearchField` (`searchKey`,
   `jumpToMatch` on edit), `Esc` in the field clears + exits search. Click: side = select, center = apply.
 - IPC: `qs ipc call panel toggle wallpapers` -> `services/Panels.qml` singleton
-  (IpcHandler target `panel`, `function toggle(name: string): void`) flips
-  `Panels.wallpapers`; `shell.qml` Connections -> focused bar (screen name match
-  vs `Hyprland.focusedMonitor`) -> `Bar.toggleWallpaperPanel()`. Bar-side state
-  needed because PopupBase instances live per-bar.
+  (IpcHandler target `panel`, `function toggle(name: string): void`) sets
+  `Panels.current`; `shell.qml` `onCurrentChanged` -> focused bar (screen name
+  match vs `Hyprland.focusedMonitor`) -> host `openPanel()`. Bar-side host
+  needed because surfaces live per-bar.
 - Deleted fullscreen `OverlayBase` attempt: PopupBase is the required base per
   user (slide down from bar). Fullscreen overlays would need `WlrLayer.Overlay`
   + `mask: Region` for click-through; reintroduce only if modal needed.
@@ -373,8 +407,8 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 - `NetStatus.noInternet` = `Networking.connectivity` Limited/Portal/None.
   Secure `-secure` variant only for unconnected password networks (PSK prompt);
   connected rows show plain or `-nonet`.
-- IPC: `qs ipc call panel toggle network` → `Panels.network` →
-  focused bar → `Bar.toggleNetworkPanel()` (same routing as bluetooth).
+- IPC: `qs ipc call panel toggle network` → `Panels.current` → focused bar host
+  (same routing as bluetooth).
 
 ## Bluetooth
 - Source: `Quickshell.Bluetooth` (`Bluetooth` singleton + `BluetoothAdapter`
@@ -458,8 +492,8 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   `bluetooth-active.svg` while pairing/connecting); audio-sink detection via
   `BluetoothStatus.isAudio()` (freedesktop `.icon` match) feeds
   `hasAudioConnected` for the `transferring` proxy.
-- IPC: `qs ipc call panel toggle bluetooth` → `Panels.bluetooth` →
-  focused bar → `Bar.toggleBluetoothPanel()` (same routing as launcher/wallpaper).
+- IPC: `qs ipc call panel toggle bluetooth` → `Panels.current` → focused bar host
+  (same routing as launcher/wallpaper).
 - Glyph codepoints verified present in IosevkaTerm Nerd Font (cmap fmt-12):
   refresh/refresh-spin `f0450`, broadcast `ea70`, gear `f013`, trash `f01b4`,
   chevron-left `f0141`.
@@ -483,8 +517,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   fixed 4-wide box. `NeedsAttention` draws a badge.
 - `TrayIcon` (bar toggle): down-arrow glyph `f0140`, rotates 180° when
   `open` (bound to `popup.isOpen`).
-- IPC: `qs ipc call panel toggle tray` → `Panels.tray` →
-  focused bar → `Bar.toggleTrayPanel()`.
+- IPC: `qs ipc call panel toggle tray` → `Panels.current` → focused bar host.
 
 ## Notifications
 - Source: `Quickshell.Services.Notifications` (`NotificationServer` singleton).
@@ -637,7 +670,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   symmetrically toward the middle. A full-width left-anchored bar looks like it
   leaks past the rounded corner. Track `Rectangle`s are deliberately avoided
   here (an inner item in a `ClippingRectangle` trips a render crash).
-- Panel: `NotificationPanel.qml` (`PopupBase`, anchored to the bell): header
+- Panel: `NotificationPanel.qml` (host content, anchored to the bell): header
   (title + count, DND `IconButton`, trash `IconButton` `\u{f01b4}`) +
   `ScriptModel` `ListView` of `NotificationRow` with add/remove/displaced
   transitions. List `height = Math.min(list.contentHeight, maxListHeight)` — rows
@@ -645,8 +678,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 - Bar: `NotificationIcon.qml` bell glyph `f0f3` / bell-off `f1f6` when
   `doNotDisturb`, `error` badge for `Notifications.unread`, anchored
   `left: clock.right` (center of bar).
-- IPC: `qs ipc call panel toggle notifications` → `Panels.notifications` →
-  focused bar → `Bar.toggleNotificationPanel()`.
+- IPC: `qs ipc call panel toggle notifications` → `Panels.current` → focused bar host.
 - `shell.qml` holds a hard ref (`readonly property var notificationService: Notifications`)
   so the singleton instantiates at startup and claims the DBus name before any
   app sends a notification. `ToastHost {}` instantiated there too.
@@ -671,8 +703,8 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 - **`onAppsChanged` fires once per entry** while the index fills, so rebuilds are
   coalesced through a 250ms `rebuildTimer` — otherwise startup re-sorted and
   forked fzf hundreds of times.
-- `LauncherPanel.qml` (`PopupBase`, anchored to the clock, `contentColor:
-  Colors.surface`): shared `SearchField` + vertical `ListView` of `LauncherRow`
+- `LauncherPanel.qml` (host content, anchored to the clock): shared `SearchField`
+  + vertical `ListView` of `LauncherRow`
   (cap `barHeight * 9`). Palette: selected row `primary` bg + `on_primary` text,
   idle `on_surface`, panel `surface`.
 - Two modes, `mode: "search" | "select"` (search is the default on open):
@@ -720,8 +752,8 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   vim/select mode and `j`/`k` moved the list instead of typing.
 - `LauncherRow`: hover selects (`onEntered`), click launches, `Quickshell.iconPath`
   for the icon; list follows the selection via `onCurrentIndexChanged`.
-- Open with `qs ipc call panel toggle launcher` (`Panels.launcher` → focused bar
-  → `Bar.toggleLauncherPanel()`), same routing as the wallpaper picker.
+- Open with `qs ipc call panel toggle launcher` (`Panels.current` → focused bar
+  host), same routing as the wallpaper picker.
 
 ## Screenshot
 - Backend = `grim` (pixels) + Quickshell QML area UI. NO slurp. `wl-copy` for the
@@ -822,11 +854,10 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   (and its Pipewire tracker / backlight watcher) binds at startup.
 
 ## Power
-- Menu opens from the bar's battery indicator: it is a `PopupBase` (`PowerPanel`),
+- Menu opens from the bar's battery indicator: `PowerPanel` host content,
   anchored to the `Battery` item, same routing model as bluetooth/network.
   Battery has a hover background (`surface_container_high`, pill radius) + click;
-  IPC `qs ipc call panel toggle power` → `Panels.power` → focused bar →
-  `Bar.togglePowerPanel()`.
+  IPC `qs ipc call panel toggle power` → `Panels.current` → focused bar host.
 - **Power mode = Quickshell-native, no extra tool.** `Quickshell.Services.UPower`
   exports singleton `PowerProfiles` with `profile` (rw enum
   `PowerProfile.{PowerSaver,Balanced,Performance}`), `hasPerformanceProfile`
@@ -861,8 +892,8 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   degradation note when `degradationReason != None`; then "fan" section with the
   single max/auto `OptionRow` (`glyph \udb85\udf97`). Fan RPM is deliberately NOT
   shown.
-- `Bar.qml`: `Battery { open: powerPanel.isOpen; onClicked: powerPanel.toggle() }`
-  + one `PowerPanel` anchored to it.
+- `Bar.qml`: `Battery { open: popupHost … "power"; onClicked: popupHost.togglePanel("power") }`
+  (host content, anchored to it via the host's `anchorMap`).
 - Battery icons: SVG set in `icons/battery/` (`battery-<level>.svg` +
   `battery-charging-<level>.svg`, levels `5/15/35/50/75/90/95/100`, plus
   `battery-unknown.svg` no device; on AC idle shows `battery-charging-100.svg`).
@@ -917,8 +948,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   preset enables the filter; status line at bottom.
 - Control Center tile 4: `NightLight.toggle()` on left click (`active:
   NightLight.enabled`), `requestPanel("nightlight")` on right.
-  IPC: `qs ipc call panel toggle nightlight` → `Panels.nightLight` →
-  focused bar → `Bar.toggleNightLightPanel()`.
+  IPC: `qs ipc call panel toggle nightlight` → `Panels.current` → focused bar host.
 
 ## Clipboard
 - Native clipboard-history manager. **No external tools** (no wl-clipboard, no
@@ -987,8 +1017,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 - Wiring: `services/Panels.qml` `clipboard` flag; `shell.qml` `ensure-daemon`
   (single detached process, survives reloads — see Night Light) + hard-refs
   `Clipboard`;
-  `Connections` -> `focusedBar()` ->
-  `Bar.toggleClipboardPanel()`. Open with
+  `Connections onCurrentChanged` -> `focusedBar()` -> host `openPanel()`. Open with
   `qs ipc call panel toggle clipboard` (IPC keybind only — no bar/tile entry).
 
 ## Control Center
@@ -996,10 +1025,9 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   background `Rectangle` carries a `MouseArea { acceptedButtons: Qt.RightButton }`
   declared BEFORE the bar items, so item MouseAreas sit on top and win; only
   empty bar area reaches it. Same routing model as the other panels: it is a
-  `PopupBase` (`ControlCenterPanel`) anchored to `anchorItem: null` → bar-centered
-  by default; right-click opens it under the cursor via `openAt(mouse.x)`.
-  IPC: `qs ipc call panel toggle controlcenter` →
-  `Panels.controlCenter` → focused bar → `Bar.toggleControlCenterPanel()`.
+  host content (`ControlCenterPanel`) anchored to `anchorItem: null` → bar-centered
+  by default; right-click opens it under the cursor via `Panels.toggleAt(name, mouse.x)`.
+  IPC: `qs ipc call panel toggle controlcenter` → `Panels.current` → focused bar host.
 - `components/ControlCenter/ControlTile.qml`: square tile (radius 24, matching
   the notification cards), `glyph`/`detail`/`active`/`interactive`; `activated`
   (left) + `secondaryActivated` (right) via one contained MouseArea with
@@ -1036,11 +1064,11 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   power tile is `active` only when the profile is NOT balanced (balanced = idle,
   the "normal" state).
 - Opening a panel from a tile: the tile calls `ControlCenterPanel.requestPanel(name)`
-  which closes the control center and emits `panelRequested(name)`; the **Bar**
-  handles it and opens the matching panel (panels live in the Bar, not in the
-  control center, so a single focus grab stays alive at a time).
-- `components/Bar/Bar.qml`: one `ControlCenterPanel` (anchor `null`) +
-  `toggleControlCenterPanel()`; `onPanelRequested` maps network/bluetooth/power.
+  which swaps the host straight to the panel (`host.openPanel(name, -1)`) — the
+  single surface and focus grab stay alive, no close+reopen.
+- `components/Bar/Bar.qml`: one `PopupHost` (control center content anchored
+  `null` = bar-centered via the host's `anchorMap`); tile right-clicks swap
+  straight to network/bluetooth/power/nightlight/media.
 
 ## Media
 - Source: `Quickshell.Services.Mpris` (`Mpris.players` ObjectModel of
@@ -1058,7 +1086,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   workspaces.right`). Round art thumb or glyph + `title — artist` (cap 320px,
   elide) or `"nothing playing"`. Left click → `clicked()` (opens panel), right
   click → `Media.toggle()`. Hover/`open` bg `surface_container_high` pill.
-- `components/Popups/MediaPanel.qml` (`PopupBase`, anchor `mediaTray`,
+- `components/Popups/MediaPanel.qml` (host content, anchor `mediaTray`,
   `contentWidth: 340`): art + title/artist/album + player identity line; seek
   `SliderRow` (`position/length`, `mm:ss / mm:ss`, `seekable` =
   `canSeek && positionSupported && lengthSupported && length > 0`); transport
@@ -1069,8 +1097,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   unavailable). No volume control by design.
 - Control center: `MediaBlock` click on art → `panelRequested` →
   `requestPanel("media")` → Bar opens `MediaPanel` (single focus grab rule).
-- IPC: `qs ipc call panel toggle media` → `Panels.media` → focused bar →
-  `Bar.toggleMediaPanel()`.
+- IPC: `qs ipc call panel toggle media` → `Panels.current` → focused bar host.
 
 ## Polkit
 - Native agent, no custom DBus/qsnative. `Quickshell.Services.Polkit`:
@@ -1169,11 +1196,11 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 - Verify: `qmllint ./greetd/quickshell/shell.qml`; live test only at
   logout/reboot (cage + greetd).
 
-## Popup anchor audit (TODO)
-- Launcher + ControlCenter both use `anchorItem: null` (top-center); user
-  suspects this is wrong — decide the correct anchor for each and fix.
-- Known-good: Calendar under clock, Media under media tray. Polkit deliberately
-  matches Launcher (top-center) until this audit lands.
+## Popup anchor audit (DONE via PopupHost)
+- Launcher, clipboard, calendar, wallpaper, nightlight anchor to the clock;
+  media to the media tray; network/bluetooth/tray/power to their tray items;
+  control center is bar-centered (`null`); polkit stays top-center on its own
+  surface. Same-anchor swaps never move the surface.
 
 ## Fonts
 - `services/Fonts.qml` singleton: `regular: "Iosevka"`, `fixed: "Iosevka Fixed"`,

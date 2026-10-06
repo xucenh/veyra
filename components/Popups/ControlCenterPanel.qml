@@ -21,8 +21,17 @@ import qs.components.ControlCenter
 // State is shown by the glyph and the button colour (active = `primary` fill +
 // `on_primary` content). No text labels: the network/bluetooth tiles show only
 // the currently connected device name (blank when off/disconnected).
-PopupBase {
+// Host content inside PopupHost (not a window). Panel requests go straight
+// to the host (swap, no close+reopen); see PopupHost for the interface.
+Item {
     id: root
+
+    property var host: null
+    property int barHeight: 36
+    property bool active: false
+
+    function focusFirst() {
+    }
 
     readonly property int padding: 14
     readonly property int tileGap: 8
@@ -31,8 +40,8 @@ PopupBase {
         (contentWidth - root.padding * 2 - root.tileGap * (root.columns - 1)) / root.columns)
     readonly property int tileHeight: Math.round(root.tileWidth * 0.82)
 
-    contentWidth: 340
-    contentHeight: layout.implicitHeight + root.padding * 2
+    property real contentWidth: 340
+    property real contentHeight: layout.implicitHeight + root.padding * 2
 
     // Cycle power-saver -> balanced -> performance -> power-saver, skipping
     // performance when the platform does not expose it.
@@ -196,12 +205,9 @@ PopupBase {
         }
     }
 
-    // The panels live in the Bar, not here; closing this popup and letting the
-    // bar open the requested one keeps a single focus grab alive at a time.
-    signal panelRequested(string name)
-
+    // The panels live in the shared host: swap content in place, keeping the
+    // single surface and focus grab alive.
     function requestPanel(name) {
-        root.close();
-        root.panelRequested(name);
+        root.host.openPanel(name, -1);
     }
 }

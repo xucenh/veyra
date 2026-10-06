@@ -3,8 +3,17 @@ import Quickshell.Services.Mpris
 import qs.services
 import qs.components.Networking
 
-PopupBase {
+// Host content inside PopupHost (not a window): stateless, no activation
+// hooks; see PopupHost for the interface.
+Item {
     id: root
+
+    property var host: null
+    property int barHeight: 36
+    property bool active: false
+
+    function focusFirst() {
+    }
 
     readonly property int padding: 16
     readonly property int gap: 12
@@ -14,8 +23,8 @@ PopupBase {
         && player.canSeek && player.positionSupported && player.lengthSupported
         && player.length > 0
 
-    contentWidth: 340
-    contentHeight: layout.implicitHeight + root.padding * 2
+    property real contentWidth: 340
+    property real contentHeight: layout.implicitHeight + root.padding * 2
 
     function loopGlyph() {
         if (!player || !player.loopSupported)

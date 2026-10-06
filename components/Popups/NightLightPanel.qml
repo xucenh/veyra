@@ -5,8 +5,17 @@ import qs.components.Networking
 // Blue-light filter panel: on/off toggle + a single warmth (Kelvin) control.
 // The filter itself is applied natively by the qsnative nightlight daemon; this
 // only edits NightLight state. No brightness/gamma controls by design.
-PopupBase {
+// Host content inside PopupHost (not a window): stateless, no activation
+// hooks; see PopupHost for the interface.
+Item {
     id: root
+
+    property var host: null
+    property int barHeight: 36
+    property bool active: false
+
+    function focusFirst() {
+    }
 
     readonly property int padding: 16
     readonly property int gap: 12
@@ -20,8 +29,8 @@ PopupBase {
         { label: "day", temp: 6500 }
     ]
 
-    contentWidth: 320
-    contentHeight: layout.implicitHeight + root.padding * 2
+    property real contentWidth: 320
+    property real contentHeight: layout.implicitHeight + root.padding * 2
 
     Column {
         id: layout

@@ -124,68 +124,19 @@ ShellRoot {
         }
     }
 
-    // Drives the bars of the focused monitor for the IPC-toggled panels.
+    // Drives the focused monitor's shared popup host: one surface per bar,
+    // content swaps inside it (see PopupHost). Only the focused bar is
+    // affected; other bars keep whatever they show.
     Connections {
         target: Panels
-        function onWallpapersChanged() {
+        function onCurrentChanged() {
             const target = root.focusedBar();
-            if (target)
-                target.toggleWallpaperPanel();
-        }
-        function onLauncherChanged() {
-            const target = root.focusedBar();
-            if (target)
-                target.toggleLauncherPanel();
-        }
-        function onBluetoothChanged() {
-            const target = root.focusedBar();
-            if (target)
-                target.toggleBluetoothPanel();
-        }
-        function onNetworkChanged() {
-            const target = root.focusedBar();
-            if (target)
-                target.toggleNetworkPanel();
-        }
-        function onTrayChanged() {
-            const target = root.focusedBar();
-            if (target)
-                target.toggleTrayPanel();
-        }
-        function onCalendarChanged() {
-            const target = root.focusedBar();
-            if (target)
-                target.toggleCalendarPanel();
-        }
-        function onNotificationsChanged() {
-            const target = root.focusedBar();
-            if (target)
-                target.toggleNotificationPanel();
-        }
-        function onPowerChanged() {
-            const target = root.focusedBar();
-            if (target)
-                target.togglePowerPanel();
-        }
-        function onControlCenterChanged() {
-            const target = root.focusedBar();
-            if (target)
-                target.toggleControlCenterPanel();
-        }
-        function onNightLightChanged() {
-            const target = root.focusedBar();
-            if (target)
-                target.toggleNightLightPanel();
-        }
-        function onClipboardChanged() {
-            const target = root.focusedBar();
-            if (target)
-                target.toggleClipboardPanel();
-        }
-        function onMediaChanged() {
-            const target = root.focusedBar();
-            if (target)
-                target.toggleMediaPanel();
+            if (!target)
+                return;
+            if (Panels.current === "")
+                target.closeHost();
+            else
+                target.openHostPanel(Panels.current, Panels.openX);
         }
     }
 

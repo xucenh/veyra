@@ -2,8 +2,14 @@ import QtQuick
 import qs.services
 import qs.components.Wallpaper
 
-PopupBase {
+// Host content inside PopupHost (not a window): activation, focus and close
+// are driven by the host; see PopupHost for the interface.
+Item {
     id: root
+
+    property var host: null
+    property int barHeight: 36
+    property bool active: false
 
     readonly property int padding: 18
     readonly property int gap: 14
@@ -14,8 +20,8 @@ PopupBase {
 
     property bool searching: false
 
-    contentWidth: Math.round(viewportW + padding * 2)
-    contentHeight: column.implicitHeight + padding * 2
+    property real contentWidth: Math.round(viewportW + padding * 2)
+    property real contentHeight: column.implicitHeight + padding * 2
 
     function signedDelta(i) {
         const n = Wallpapers.count;
@@ -52,7 +58,7 @@ PopupBase {
         const w = Wallpapers.wallpapers[Wallpapers.selectedIndex];
         if (w)
             Wallpapers.apply(w.orig);
-        close();
+        root.host.close();
     }
 
     function searchKey(event) {
@@ -67,13 +73,17 @@ PopupBase {
         }
     }
 
-    onIsOpenChanged: {
-        if (isOpen) {
+    onActiveChanged: {
+        if (active) {
             searching = false;
             searchField.text = "";
             Wallpapers.scan();
-            keys.forceActiveFocus();
         }
+    }
+
+    // Called by the host one tick after the surface is mapped and focused.
+    function focusFirst() {
+        keys.forceActiveFocus();
     }
 
     Column {
@@ -89,7 +99,7 @@ PopupBase {
             id: keys
             width: parent.width
             height: 0
-            focus: root.isOpen
+            focus: root.active
 
             Keys.onPressed: event => {
                 if (event.key === Qt.Key_H) {

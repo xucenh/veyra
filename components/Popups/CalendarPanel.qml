@@ -5,8 +5,17 @@ import qs.services
 import qs.components.Networking
 import qs.components.Calendar
 
-PopupBase {
+// Host content inside PopupHost (not a window): stateless, no activation
+// hooks; see PopupHost for the interface.
+Item {
     id: root
+
+    property var host: null
+    property int barHeight: 36
+    property bool active: false
+
+    function focusFirst() {
+    }
 
     readonly property int padding: 16
     readonly property int gap: 8
@@ -50,8 +59,8 @@ PopupBase {
         return names;
     }
 
-    contentWidth: 7 * cellSize + 6 * cellGap + padding * 2
-    contentHeight: layout.implicitHeight + padding * 2
+    property real contentWidth: 7 * cellSize + 6 * cellGap + padding * 2
+    property real contentHeight: layout.implicitHeight + padding * 2
 
     function prevMonth() {
         viewDate = new Date(viewDate.getFullYear(), viewDate.getMonth() - 1, 1);
