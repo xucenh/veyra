@@ -165,7 +165,13 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   AND is live (`focused || active || toplevels > 0`).
 - Magic workspace (`special:magic`, id `-98`): synthetic first entry, label "magic",
   wider slot, toggled via `Hyprland.dispatch("hl.dsp.workspace.toggle_special(\"magic\")")`.
-  Present only once it exists (after first toggle).
+  Present only once it exists (after first toggle). Quickshell never flags the
+  special workspace `active`, so `isActive(magic)` is detected via
+  `Hyprland.focusedWorkspace.id === magicId` (gated on `belongs`, so another
+  monitor's magic never highlights this bar). Slot width =
+  `max(magicWidth, label implicitWidth + 16)` — the magic Text reports its
+  `implicitWidth` to `root.magicTextWidth`, pill + indicator share
+  `slotWidthOf`, and both width `Behavior`s animate focus moves.
 - Indicator = single Rectangle; x summed from prior slot widths + gaps, animates
   (Behavior on x/width). Active pill widens, text turns `on_primary`.
 - Pills laid out absolutely (no Row): fixed slot list `[-98, 1..10]`, each pill
@@ -173,6 +179,10 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   `Behavior on x` so addition/removal slides the whole train smoothly instead of
   snapping. Magic pill slides in from left via a `Translate` offset driven on
   `visible` change (  `introOffset` from `-(magicWidth+gap)` to 0).
+- `Behavior on implicitWidth` (240ms OutCubic, same as the pill slides) so the
+  container itself eases wider/narrower — siblings after workspaces in the bar
+  (media tray) glide instead of snapping when slots appear/disappear or the
+  active pill widens.
 - `activeId` MUST be resolved only over `slotVisible` ids. Otherwise another
   monitor's active magic workspace (`-98`, first slot) wins and the indicator
   lands at x=0 on the wrong bar.
@@ -194,7 +204,16 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 - Vertical anchor is measured from the **bar's bottom edge** (`win.height`), not
   the anchor item's bottom. Bar items have different heights (clock vs trays),
   so using `anchorItem.y + height` gave each popup a different gap. Horizontal
-  still centers on the anchor item.
+  centers on the anchor item; with no item it centers on the **bar**
+  (`win.width / 2`), NEVER the screen (`monW / 2` in window-local coords sits
+  one margin right of the bar — the old control-center offset bug).
+  `anchor.rect` is window-local, so the on-screen clamp subtracts the window's
+  screen offset (`(monW - winW) / 2`).
+- Control center positioning: right-click on empty bar space opens it under the
+  cursor (`Bar` background MouseArea → `openAt(mouse.x)`; click x is
+  window-local because the background fills the window). Plain
+  `open()`/`toggle()` reset `anchorCenterX` so IPC toggles always land
+  bar-centered. `openAt(x)` is clamped on screen by `updateAnchorRect`.
 - Open/close: `open()` / `close()` / `toggle()`. Open/close animates only a
   `Translate` `slideOffset` (0 ↔ `-popInOffset`) and `shellOpacity` (1 ↔ 0),
   both 300ms OutCubic — it does NOT animate geometry during the open/close
@@ -977,9 +996,9 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   background `Rectangle` carries a `MouseArea { acceptedButtons: Qt.RightButton }`
   declared BEFORE the bar items, so item MouseAreas sit on top and win; only
   empty bar area reaches it. Same routing model as the other panels: it is a
-  `PopupBase` (`ControlCenterPanel`) anchored to `anchorItem: null` → hairline
-  centered over the screen (PopupBase centers on the whole monitor width when no
-  anchor item is given). IPC: `qs ipc call panel toggle controlcenter` →
+  `PopupBase` (`ControlCenterPanel`) anchored to `anchorItem: null` → bar-centered
+  by default; right-click opens it under the cursor via `openAt(mouse.x)`.
+  IPC: `qs ipc call panel toggle controlcenter` →
   `Panels.controlCenter` → focused bar → `Bar.toggleControlCenterPanel()`.
 - `components/ControlCenter/ControlTile.qml`: square tile (radius 24, matching
   the notification cards), `glyph`/`detail`/`active`/`interactive`; `activated`

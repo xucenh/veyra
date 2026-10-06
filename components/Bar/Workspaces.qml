@@ -26,7 +26,24 @@ Item {
     implicitWidth: contentWidth
     implicitHeight: barHeight
 
+    // Animate the container width so siblings laid out after us in the bar
+    // (e.g. the media tray) glide instead of snapping when slots are
+    // added/removed or the active pill widens. Same duration/curve as the
+    // pill slides so the whole train moves together.
+    Behavior on implicitWidth {
+        NumberAnimation {
+            duration: 240
+            easing.type: Easing.OutCubic
+        }
+    }
+
     property int stateRevision: 0
+
+    // Measured width of the "magic" label, written by the magic pill's Text
+    // item. The magic slot sizes to its label (never smaller than magicWidth)
+    // so the text always fits; pill and indicator both go through
+    // slotWidthOf, and their width Behaviors animate every change.
+    property real magicTextWidth: 0
 
     function roman(n: int): string {
         const table = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
@@ -63,6 +80,12 @@ Item {
         const ws = workspaceById(id);
         if (!ws)
             return false;
+        if (id === magicId) {
+            // Quickshell never flags the special workspace `active`, so
+            // detect it through the globally focused workspace instead.
+            const fw = Hyprland.focusedWorkspace;
+            return !!fw && fw.id === magicId && belongs(ws);
+        }
         if (monitor)
             return ws.active;
         return ws.focused || ws.active;
@@ -70,7 +93,7 @@ Item {
 
     function slotWidthOf(id: int): int {
         if (id === magicId)
-            return magicWidth;
+            return Math.max(magicWidth, Math.ceil(magicTextWidth) + 16);
         return isActive(id) ? activeWidth : normalSize;
     }
 
@@ -204,7 +227,7 @@ Item {
 
             function resetIntro(instant: bool) {
                 pill.animating = false;
-                pill.introOffset = -(root.magicWidth + root.gap);
+                pill.introOffset = -(root.slotWidthOf(root.magicId) + root.gap);
                 if (!instant) {
                     Qt.callLater(() => {
                         pill.animating = true;
@@ -247,6 +270,15 @@ Item {
                 font.family: Fonts.regular
                 font.pixelSize: Math.round(root.normalSize * 0.72)
                 font.bold: pill.active
+
+                onImplicitWidthChanged: {
+                    if (pill.isMagic)
+                        root.magicTextWidth = implicitWidth;
+                }
+                Component.onCompleted: {
+                    if (pill.isMagic)
+                        root.magicTextWidth = implicitWidth;
+                }
 
                 Behavior on color {
                     ColorAnimation {
