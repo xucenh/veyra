@@ -212,10 +212,10 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   (`win.width / 2`), NEVER the screen (`monW / 2` in window-local coords sits
   one margin right of the bar — the old control-center offset bug).
   `updateAnchorRect` writes the target into `seatX/seatY` (NOT `anchor.rect`
-  directly); `Behavior`s on both (260ms OutCubic, same as the shell
-  width/height, disabled while closed) glide cross-anchor swaps to the new
-  seat, and `onSeatX/YChanged` push each step into `anchor.rect`. Position,
-  width and height therefore start and end together.
+  directly); `onSeatX/YChanged` push it into `anchor.rect`. Values land
+  instantly — NEVER animate the rect per-frame (each push repositions the
+  surface in the compositor = lag). Animated position is the host's shell
+  glide (see below).
   `anchor.rect` is window-local, so the on-screen clamp subtracts the window's
   screen offset (`(monW - winW) / 2`). The clamp uses the SHELL width
   (`max(settledWidth, contentWidth)`), never the surface width — the host
@@ -306,12 +306,20 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   living inside a single PopupBase-derived surface. Opening a panel while
   another is open swaps content in place — surface and focus grab untouched.
   OSD + Polkit keep their own surfaces (transient/auto-hide and daemon-driven
-  lifecycles). Surface width is fixed at `hostMaxWidth` (800 — the wallpaper
-  carousel is widest) for the whole open, same no-reconfigure rule as height;
-  the shell is `settledWidth`-wide and horizontally centered, so narrow panels
-  stay symmetric around the anchor while the width eases (`mask` keeps the rest
-  click-through). `settledWidth` mirrors `settledHeight` (260ms OutCubic,
-  disabled while closed).
+  lifecycles). The surface is full SCREEN width + margins, mapped ONCE
+  bar-centered (overhangs both screen edges symmetrically) and never
+  moved/resized afterwards — bar-width is NOT enough, the shell at an extreme
+  seat hangs past a bar-sized surface edge and gets clipped by our own
+  surface, on both sides. Every panel seat lives inside it. The shell travels
+  between seats via `shellShiftX` (a `Translate`
+  on shell + shadow, driven by one 260ms OutCubic `glideAnim` from the current
+  rendered offset — retargeting mid-flight stays seamless). Scenegraph texture
+  transform only: zero compositor repositions, so swaps stay smooth and light.
+  Position, width (`settledWidth`) and height (`settledHeight`) share the same
+  260ms curve, so all three start and end together. `mask` clips input to the
+  shell so the rest is click-through. Seats come from `seatFor(name)` (anchor
+  item center / `pendingX` openAt point / bar center, clamped to the 8px edge
+  rule by panel width); the surface rect itself is always bar center.
 - Content interface (every panel in the host): `host` back-pointer, `barHeight`,
   `active: bool` (replaces PopupBase `isOpen`), `property real
   contentWidth/contentHeight` (a plain Item has NONE — declaring them is
@@ -333,6 +341,22 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   shell.qml has ONE `onCurrentChanged` → focused bar `openHostPanel(name, x)` /
   `closeHost()`. IPC `qs ipc call panel toggle <name>` is unchanged. Bar
   right-click uses `Panels.toggleAt("controlcenter", mouse.x)`.
+- Focus model: every content owns a zero-height focus holder (`focus:
+  root.active`): input panels use their `keys` item (full key handling +
+  `focusFirst()` forces field focus), no-input panels a bare holder with
+  `Keys.onEscapePressed → host.close()`. The holder gives the window a stable
+  focus target, so Qt focus restoration re-applies it across the compositor's
+  map-time focus flap and Esc always lands. NEVER claim shell focus from a
+  delayed tick — it lands mid-flap, overwrites the field's focus and kills
+  vim keys/arrows/enter while leaving Esc (shell-handled) working.
+- Close sync: the host resets `Panels.current = ""` whenever it closes
+  (Esc, grab-clear, launch/copy from inside a panel). Without this the toggle
+  path desyncs — the next same-name toggle only flips the stale name to `""`
+  (silent no-op) and the user presses twice. Same-value assignment emits
+  nothing and the routed `closeHost()` no-ops on the closed host, so no loop.
+  The reverse is deliberately NOT synced (direct bar clicks don't set
+  `current`): that would open the focused bar's host too on click-to-focus
+  setups.
 - Routing note: every per-panel `Panels.<name> → Bar.toggle<Name>Panel()`
   reference below now means `Panels.current → focused bar host`.
 

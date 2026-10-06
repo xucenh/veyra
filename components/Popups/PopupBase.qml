@@ -99,32 +99,22 @@ PopupWindow {
     onContentHeightChanged: root.settledHeight = root.contentHeight
     onContentWidthChanged: root.settledWidth = root.contentWidth
 
-    // Animated anchor seat (window-local). updateAnchorRect writes the TARGET
-    // here; these ease toward it, and each step is pushed into anchor.rect
-    // below. Cross-anchor swaps (launcher center -> bluetooth tray) therefore
-    // GLIDE instead of jumping, on the same 260ms OutCubic as the width/height
-    // ease so all three start and end together. Disabled while closed so
-    // open() lands instantly at the right seat.
+    // Anchor seat (window-local). updateAnchorRect writes the target here and
+    // the handlers push it into anchor.rect. Values land instantly — animated
+    // position is done QML-side (shellShiftX below), because pushing rect
+    // every frame makes the compositor reposition the surface every frame
+    // (laggy); a texture transform is free.
     property real seatX: 0
     property real seatY: 0
 
-    Behavior on seatX {
-        enabled: root.isOpen
-        NumberAnimation {
-            duration: 260
-            easing.type: Easing.OutCubic
-        }
-    }
-    Behavior on seatY {
-        enabled: root.isOpen
-        NumberAnimation {
-            duration: 260
-            easing.type: Easing.OutCubic
-        }
-    }
-
     onSeatXChanged: root.anchor.rect.x = Math.round(root.seatX)
     onSeatYChanged: root.anchor.rect.y = Math.round(root.seatY)
+
+    // Horizontal offset of the shell (and its shadow) from the surface
+    // center. The shared host glides the shell with this instead of moving
+    // the surface, so cross-anchor swaps animate entirely in the scenegraph.
+    // Standalone popups leave it at 0.
+    property real shellShiftX: 0
 
     // Open/close animates only a `Translate` and a fade. The surface is already
     // a fixed tall size (see above), so opening never resizes the window.
@@ -210,10 +200,9 @@ PopupWindow {
         // different heights). The window includes a transparent
         // `elevationMargin` frame around the panel, so subtract it: the panel's
         // top edge (not the surface's) must sit `barGap` below the bar.
-        // Write the seat, not the rect: while open the seat Behaviors glide
-        // there (position ease); while closed they are off, so this lands
-        // instantly. The onSeatX/YChanged handlers above push each step into
-        // anchor.rect, which is what actually moves the surface.
+        // Write the seat (lands instantly); the onSeatX/YChanged handlers push
+        // it into anchor.rect. Animated position is the host's job (shell
+        // glide, see shellShiftX) — never animate the rect itself.
         root.seatX = Math.max(minX, Math.min(centerX, maxX));
         root.seatY = barH + root.barGap - m;
     }
@@ -310,6 +299,7 @@ PopupWindow {
         height: shell.height
         opacity: root.shellOpacity
         transform: Translate {
+            x: root.shellShiftX
             y: root.slideOffset
         }
         radius: root.radius
@@ -334,6 +324,7 @@ PopupWindow {
         height: root.settledHeight
         opacity: root.shellOpacity
         transform: Translate {
+            x: root.shellShiftX
             y: root.slideOffset
         }
         color: root.contentColor

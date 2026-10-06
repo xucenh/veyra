@@ -43,6 +43,15 @@ Item {
     function focusFirst() {
     }
 
+    // Focus holder (no input field here): gives the window a focus target
+    // so Esc reaches us and closes the host.
+    Item {
+        width: parent.width
+        height: 0
+        focus: root.active
+        Keys.onEscapePressed: root.host.close()
+    }
+
     Grid {
         id: grid
         anchors.fill: parent

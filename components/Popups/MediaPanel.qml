@@ -45,6 +45,15 @@ Item {
         spacing: root.gap
         height: Math.max(implicitHeight, 0)
 
+        // Focus holder (no input field here): gives the window a focus target
+        // so Esc reaches us and closes the host.
+        Item {
+            width: parent.width
+            height: 0
+            focus: root.active
+            Keys.onEscapePressed: root.host.close()
+        }
+
         Row {
             width: layout.width
             spacing: 12

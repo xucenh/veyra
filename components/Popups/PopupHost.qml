@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import qs.services
 
 // Shared popup surface: ONE layer-shell window per bar hosting every
 // user-toggled panel. Opening a panel while another is open swaps the content
@@ -17,12 +18,21 @@ import Quickshell
 PopupBase {
     id: root
 
-    // Widest content wins (wallpaper carousel ~800). The surface keeps this
-    // width for the whole open and never resizes mid-open (a layer-shell
-    // reconfigure flashes); narrower shells sit centered, and `mask` clips
-    // input to the shell so the rest is click-through.
-    readonly property real hostMaxWidth: 800
-    implicitWidth: root.hostMaxWidth + root.elevationMargin * 2
+    // Full SCREEN width + shadow margins. The surface is mapped ONCE (bar
+    // centered — it overhangs both screen edges symmetrically) and never
+    // moves or resizes afterwards: every panel seat lives inside it, and the
+    // shell glides between seats QML-side (shellShiftX). Bar-width is NOT
+    // enough: the shell at an extreme seat (power at 1642 + 170 half-width)
+    // hangs past a bar-sized surface edge and gets clipped BY OUR OWN
+    // SURFACE. Moving the surface per-frame cost a compositor reposition per
+    // frame (laggy); a texture transform is free. `mask` clips input to the
+    // shell so the rest is click-through.
+    implicitWidth: (root.anchorWindow && root.anchorWindow.screen
+        ? root.anchorWindow.screen.width : 1920) + root.elevationMargin * 2
+
+    // Explicit window-local center for openAt-style opens (-1 = automatic:
+    // anchor item center, else bar center). Plain opens reset it.
+    property real pendingX: -1
 
     // Currently shown panel name ("launcher", "clipboard", ...). Empty only
     // before the first open; close() keeps the last content so reopening is
@@ -73,23 +83,29 @@ PopupBase {
     contentHeight: root.currentItem ? root.currentItem.contentHeight : 0
 
     // Open (or swap to) a panel. x is the window-local center point (-1 =
-    // automatic: anchor item center, else bar center). Same name while open
-    // only re-seats the anchor; toggling closed is togglePanel's job.
+    // automatic: anchor item center, else bar center). The surface stays
+    // pinned bar-centered; only the shell travels. Same name while open just
+    // re-seats the shell; toggling closed is togglePanel's job.
     function openPanel(name: string, x: real) {
-        root.anchorCenterX = x;
-        const next = root.anchorMap[name] !== undefined ? root.anchorMap[name] : null;
-        root.anchorItem = next;
+        root.pendingX = x;
+        root.anchorCenterX = -1;
+        root.anchorItem = null;
         if (!root.isOpen) {
             root.activeName = name;
             root.syncVisibility();
-            // Base open path: size the (fixed) surface, map, measure, fade in.
+            glideAnim.stop();
+            root.shellShiftX = root.seatFor(name);
+            // Base open path: map the (fixed) surface, measure, fade in.
             // contentWidth/Height already read the new item, so the first
             // measure lands correctly.
             root.openInternal();
         } else if (root.activeName !== name) {
             root.swapTo(name);
         } else {
-            root.updateAnchorRect();
+            glideAnim.stop();
+            glideAnim.from = root.shellShiftX;
+            glideAnim.to = root.seatFor(name);
+            glideAnim.restart();
         }
     }
 
@@ -130,16 +146,44 @@ PopupBase {
         ];
     }
 
+    // Window-local seat (panel center) for a panel: anchor item center, an
+    // explicit openAt point, else bar center — clamped to the 8px edge rule
+    // by the panel's own width. Relative to the SURFACE center the shell
+    // sits at (seat - winW/2).
+    function seatFor(name: string): real {
+        const win = root.anchorWindow;
+        const winW = win ? win.width : 1720;
+        const scr = win ? win.screen : null;
+        const monW = scr ? scr.width : 1920;
+        const screenX = (monW - winW) / 2;
+        let centerX = winW / 2;
+        const item = root.anchorMap[name] !== undefined ? root.anchorMap[name] : null;
+        if (item && win) {
+            const local = item.mapToItem(win.contentItem, 0, 0);
+            centerX = local.x + item.width / 2;
+        } else if (root.pendingX >= 0) {
+            centerX = root.pendingX;
+        }
+        const shellW = root.currentItem ? root.currentItem.contentWidth : 0;
+        const minX = root.edgeMargin + shellW / 2 - screenX;
+        const maxX = monW - root.edgeMargin - shellW / 2 - screenX;
+        return Math.max(minX, Math.min(centerX, maxX)) - winW / 2;
+    }
+
     // Swap content while open: old fades out (deactivated at once so scans
-    // stop), shell eases to the new size, new fades in and takes focus.
-    // The surface and the focus grab are never touched.
+    // stop), the shell glides to the new seat while easing to the new size,
+    // new fades in and takes focus. Position, width and height share the same
+    // 260ms OutCubic so they start and end together. The surface and the
+    // focus grab are never touched.
     function swapTo(name: string) {
         root.finalizeFade();
         const old = root.currentItem;
         if (old)
             old.active = false;
         root.activeName = name;
-        root.updateAnchorRect();
+        glideAnim.from = root.shellShiftX;
+        glideAnim.to = root.seatFor(name);
+        glideAnim.restart();
         const fresh = root.currentItem;
         if (old && fresh && old !== fresh) {
             root.fadingItem = old;
@@ -183,9 +227,16 @@ PopupBase {
                 });
             }
         } else {
-            // Closed (Esc, grab cleared, toggle): stop scans/watches at once,
-            // park any mid-swap fade. activeName is kept so reopening the
-            // same panel restores its content instantly.
+            // Closed (Esc, grab cleared, toggle, launch/copy from inside):
+            // resync Panels.current FIRST. Closes outside the toggle path
+            // leave a stale name behind, and the next same-name toggle would
+            // only flip it to "" (a silent no-op close) — the user has to
+            // press twice. Assigning the same value emits nothing, and the
+            // routed closeHost() is a no-op on the already-closed host, so
+            // this cannot loop. activeName is kept so reopening the same
+            // panel restores its content instantly.
+            if (Panels.current !== "")
+                Panels.current = "";
             root.finalizeFade();
             if (root.currentItem)
                 root.currentItem.active = false;
@@ -218,6 +269,16 @@ PopupBase {
         property: "opacity"
         to: 1
         duration: 180
+        easing.type: Easing.OutCubic
+    }
+
+    // Shell travel between seats. Retargeting mid-flight restarts from the
+    // current rendered offset, so rapid swaps stay seamless.
+    NumberAnimation {
+        id: glideAnim
+        target: root
+        property: "shellShiftX"
+        duration: 260
         easing.type: Easing.OutCubic
     }
 
