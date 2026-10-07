@@ -31,6 +31,7 @@ Item {
     // added/removed or the active pill widens. Same duration/curve as the
     // pill slides so the whole train moves together.
     Behavior on implicitWidth {
+        enabled: Settings.animationsEnabled
         NumberAnimation {
             duration: 240
             easing.type: Easing.OutCubic
@@ -177,12 +178,14 @@ Item {
         color: Colors.primary
 
         Behavior on x {
+            enabled: Settings.animationsEnabled
             NumberAnimation {
                 duration: 240
                 easing.type: Easing.OutCubic
             }
         }
         Behavior on width {
+            enabled: Settings.animationsEnabled
             NumberAnimation {
                 duration: 220
                 easing.type: Easing.OutCubic
@@ -217,7 +220,7 @@ Item {
                 x: pill.introOffset
 
                 Behavior on x {
-                    enabled: pill.animating
+                    enabled: (pill.animating) && Settings.animationsEnabled
                     NumberAnimation {
                         duration: 240
                         easing.type: Easing.OutCubic
@@ -251,12 +254,14 @@ Item {
             }
 
             Behavior on x {
+                enabled: Settings.animationsEnabled
                 NumberAnimation {
                     duration: 240
                     easing.type: Easing.OutCubic
                 }
             }
             Behavior on width {
+                enabled: Settings.animationsEnabled
                 NumberAnimation {
                     duration: 220
                     easing.type: Easing.OutCubic
@@ -268,7 +273,7 @@ Item {
                 text: pill.isMagic ? "magic" : root.roman(pill.wsId)
                 color: pill.active ? Colors.on_primary : Colors.on_surface_variant
                 font.family: Fonts.regular
-                font.pixelSize: Math.round(root.normalSize * 0.72)
+                font.pixelSize: Math.round(root.normalSize * 0.72 * Settings.fontScale)
                 font.bold: pill.active
 
                 onImplicitWidthChanged: {
@@ -281,6 +286,7 @@ Item {
                 }
 
                 Behavior on color {
+                    enabled: Settings.animationsEnabled
                     ColorAnimation {
                         duration: 220
                         easing.type: Easing.InOutQuad

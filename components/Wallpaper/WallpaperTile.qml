@@ -18,6 +18,7 @@ Item {
                       Colors.outline_variant.b, 0.5)
 
         Behavior on border.color {
+            enabled: Settings.animationsEnabled
             ColorAnimation { duration: 180 }
         }
 
@@ -32,6 +33,7 @@ Item {
             opacity: root.selected ? 1 : 0.7
 
             Behavior on opacity {
+                enabled: Settings.animationsEnabled
                 NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
             }
         }

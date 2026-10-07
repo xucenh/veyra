@@ -23,6 +23,7 @@ Rectangle {
         : (hover.containsMouse ? Colors.surface_container_high : "transparent")
 
     Behavior on color {
+        enabled: Settings.animationsEnabled
         ColorAnimation { duration: 150 }
     }
 
@@ -38,9 +39,10 @@ Rectangle {
             text: root.glyph
             color: root.selected ? Colors.on_primary : Colors.on_surface
             font.family: Fonts.icons
-            font.pixelSize: Math.round(root.barHeight * 0.4)
+            font.pixelSize: Math.round(root.barHeight * 0.4 * Settings.fontScale)
 
             Behavior on color {
+                enabled: Settings.animationsEnabled
                 ColorAnimation { duration: 150 }
             }
         }
@@ -52,11 +54,12 @@ Rectangle {
             text: root.label
             color: root.selected ? Colors.on_primary : Colors.on_surface
             font.family: Fonts.regular
-            font.pixelSize: Math.round(root.barHeight * 0.38)
+            font.pixelSize: Math.round(root.barHeight * 0.38 * Settings.fontScale)
             font.bold: root.selected
             elide: Text.ElideRight
 
             Behavior on color {
+                enabled: Settings.animationsEnabled
                 ColorAnimation { duration: 150 }
             }
         }
@@ -68,9 +71,10 @@ Rectangle {
             text: root.trailing
             color: root.selected ? Colors.on_primary : Colors.on_surface_variant
             font.family: Fonts.regular
-            font.pixelSize: Math.round(root.barHeight * 0.34)
+            font.pixelSize: Math.round(root.barHeight * 0.34 * Settings.fontScale)
 
             Behavior on color {
+                enabled: Settings.animationsEnabled
                 ColorAnimation { duration: 150 }
             }
         }

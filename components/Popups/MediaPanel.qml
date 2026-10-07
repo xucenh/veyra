@@ -72,7 +72,7 @@ Item {
                     text: "\u{f075a}"
                     color: Colors.on_surface_variant
                     font.family: Fonts.icons
-                    font.pixelSize: Math.round(root.barHeight * 0.85)
+                    font.pixelSize: Math.round(root.barHeight * 0.85 * Settings.fontScale)
                 }
 
                 Image {
@@ -94,7 +94,7 @@ Item {
                     text: Media.hasTrack ? Media.title : "nothing playing"
                     color: Colors.on_surface
                     font.family: Fonts.regular
-                    font.pixelSize: Math.round(root.barHeight * 0.42)
+                    font.pixelSize: Math.round(root.barHeight * 0.42 * Settings.fontScale)
                     font.bold: true
                     elide: Text.ElideRight
                 }
@@ -105,7 +105,7 @@ Item {
                     text: Media.artist
               color: Colors.on_surface_variant
                     font.family: Fonts.regular
-                    font.pixelSize: Math.round(root.barHeight * 0.32)
+                    font.pixelSize: Math.round(root.barHeight * 0.32 * Settings.fontScale)
                     elide: Text.ElideRight
                 }
 
@@ -115,7 +115,7 @@ Item {
                     text: Media.album
                     color: Colors.on_surface_variant
                     font.family: Fonts.regular
-                    font.pixelSize: Math.round(root.barHeight * 0.28)
+                    font.pixelSize: Math.round(root.barHeight * 0.28 * Settings.fontScale)
                     elide: Text.ElideRight
                 }
 
@@ -125,7 +125,7 @@ Item {
                     text: player ? (player.identity || player.dbusName) : ""
                     color: Colors.on_surface_variant
                     font.family: Fonts.regular
-                    font.pixelSize: Math.round(root.barHeight * 0.28)
+                    font.pixelSize: Math.round(root.barHeight * 0.28 * Settings.fontScale)
                     elide: Text.ElideRight
                 }
             }

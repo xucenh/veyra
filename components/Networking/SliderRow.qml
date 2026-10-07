@@ -42,7 +42,7 @@ Item {
             text: root.glyph
             color: Colors.on_surface
             font.family: Fonts.icons
-            font.pixelSize: Math.round(root.barHeight * 0.4)
+            font.pixelSize: Math.round(root.barHeight * 0.4 * Settings.fontScale)
         }
 
         Text {
@@ -52,7 +52,7 @@ Item {
             text: root.label
             color: Colors.on_surface
             font.family: Fonts.regular
-            font.pixelSize: Math.round(root.barHeight * 0.36)
+            font.pixelSize: Math.round(root.barHeight * 0.36 * Settings.fontScale)
             elide: Text.ElideRight
         }
 
@@ -63,7 +63,7 @@ Item {
             text: root.valueText
             color: Colors.primary
             font.family: Fonts.fixed
-            font.pixelSize: Math.round(root.barHeight * 0.34)
+            font.pixelSize: Math.round(root.barHeight * 0.34 * Settings.fontScale)
             font.bold: true
         }
     }
@@ -98,7 +98,7 @@ Item {
                 (parent.width - width) * Math.max(0, Math.min(1, root.fraction)))
 
             Behavior on x {
-                enabled: !dragArea.pressed
+                enabled: (!dragArea.pressed) && Settings.animationsEnabled
                 NumberAnimation { duration: 80 }
             }
         }

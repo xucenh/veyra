@@ -119,7 +119,7 @@ Item {
                 text: Qt.formatDate(root.viewDate, "MMMM yyyy")
                 color: Colors.on_surface
                 font.family: Fonts.regular
-                font.pixelSize: Math.round(root.barHeight * 0.46)
+                font.pixelSize: Math.round(root.barHeight * 0.46 * Settings.fontScale)
                 font.bold: true
 
                 MouseArea {
@@ -154,7 +154,7 @@ Item {
                         text: modelData
           color: Colors.on_surface_variant
                         font.family: Fonts.regular
-                        font.pixelSize: Math.round(root.barHeight * 0.32)
+                        font.pixelSize: Math.round(root.barHeight * 0.32 * Settings.fontScale)
                         font.bold: true
                     }
                 }

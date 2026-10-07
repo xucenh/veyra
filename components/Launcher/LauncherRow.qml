@@ -21,6 +21,7 @@ Item {
         color: root.selected ? Colors.primary : "transparent"
 
         Behavior on color {
+            enabled: Settings.animationsEnabled
             ColorAnimation { duration: 120 }
         }
     }
@@ -46,7 +47,7 @@ Item {
         text: root.entry ? (root.entry.name || root.entry.id) : ""
         color: root.selected ? Colors.on_primary : Colors.on_surface
         font.family: Fonts.regular
-        font.pixelSize: 14
+        font.pixelSize: Math.round(14 * Settings.fontScale)
         elide: Text.ElideRight
     }
 }

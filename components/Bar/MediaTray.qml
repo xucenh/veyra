@@ -24,6 +24,7 @@ Item {
             ? Colors.surface_container_high : "transparent"
 
         Behavior on color {
+            enabled: Settings.animationsEnabled
             ColorAnimation { duration: 150 }
         }
     }
@@ -46,7 +47,7 @@ Item {
                 text: Media.isPlaying ? "\u{f040a}" : "\u{f075a}"
                 color: Media.isPlaying ? Colors.primary : Colors.on_surface_variant
                 font.family: Fonts.icons
-                font.pixelSize: Math.round(root.barHeight * 0.32)
+                font.pixelSize: Math.round(root.barHeight * 0.32 * Settings.fontScale)
             }
 
             Image {
@@ -64,10 +65,11 @@ Item {
             text: root.label
             color: Colors.on_surface
             font.family: Fonts.regular
-            font.pixelSize: Math.round(root.barHeight * 0.36)
+            font.pixelSize: Math.round(root.barHeight * 0.36 * Settings.fontScale)
             elide: Text.ElideRight
 
             Behavior on color {
+                enabled: Settings.animationsEnabled
                 ColorAnimation { duration: 150 }
             }
         }

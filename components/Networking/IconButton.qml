@@ -21,7 +21,7 @@ Rectangle {
         text: root.glyph
         color: root.tint
         font.family: Fonts.icons
-        font.pixelSize: Math.round(root.barHeight * 0.38 * root.sizeFactor)
+        font.pixelSize: Math.round(root.barHeight * 0.38 * root.sizeFactor * Settings.fontScale)
     }
 
     MouseArea {

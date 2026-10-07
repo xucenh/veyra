@@ -145,7 +145,7 @@ Item {
         text: "no tray icons"
         color: Colors.on_surface_variant
         font.family: Fonts.regular
-        font.pixelSize: Math.round(root.barHeight * 0.34)
+        font.pixelSize: Math.round(root.barHeight * 0.34 * Settings.fontScale)
     }
 
     onActiveChanged: {

@@ -19,6 +19,7 @@ Item {
     readonly property real viewportW: step * 4
 
     property bool searching: false
+    property real wheelAccum: 0
 
     property real contentWidth: Math.round(viewportW + padding * 2)
     property real contentHeight: column.implicitHeight + padding * 2
@@ -138,6 +139,31 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             clip: true
 
+            // Horizontal (and vertical) wheel navigates the carousel:
+            // scroll right / down = next, left / up = previous. angleDelta
+            // accumulates to one step per notch (120 = 15deg); smooth
+            // trackpads fall back to pixelDelta.
+            WheelHandler {
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: event => {
+                    const dx = event.angleDelta.x, dy = event.angleDelta.y;
+                    let step;
+                    if (dx !== 0 || dy !== 0)
+                        step = Math.abs(dx) >= Math.abs(dy) ? dx : -dy;
+                    else {
+                        // Smooth trackpads report pixels instead of notches.
+                        const px = event.pixelDelta.x, py = event.pixelDelta.y;
+                        step = (Math.abs(px) >= Math.abs(py) ? px : -py) * 5;
+                    }
+                    root.wheelAccum += step;
+                    if (Math.abs(root.wheelAccum) >= 120) {
+                        root.move(root.wheelAccum > 0 ? 1 : -1);
+                        root.wheelAccum = 0;
+                    }
+                    event.accepted = true;
+                }
+            }
+
             Repeater {
                 model: Wallpapers.wallpapers
 
@@ -158,9 +184,11 @@ Item {
                     z: 10 - Math.abs(delta)
 
                     Behavior on x {
+                        enabled: Settings.animationsEnabled
                         NumberAnimation { duration: 280; easing.type: Easing.OutCubic }
                     }
                     Behavior on scale {
+                        enabled: Settings.animationsEnabled
                         NumberAnimation { duration: 280; easing.type: Easing.OutCubic }
                     }
 
@@ -190,7 +218,7 @@ Item {
                 text: Wallpapers.scanning ? "loading wallpapers…" : "no wallpapers found"
                 color: Colors.on_surface_variant
                 font.family: Fonts.regular
-                font.pixelSize: Math.round(root.barHeight * 0.36)
+                font.pixelSize: Math.round(root.barHeight * 0.36 * Settings.fontScale)
             }
         }
 
@@ -201,7 +229,7 @@ Item {
                 ? Wallpapers.wallpapers[Wallpapers.selectedIndex].name : ""
             color: Colors.on_surface
             font.family: Fonts.regular
-            font.pixelSize: Math.round(root.barHeight * 0.4)
+            font.pixelSize: Math.round(root.barHeight * 0.4 * Settings.fontScale)
             font.bold: true
             elide: Text.ElideMiddle
         }
@@ -209,10 +237,10 @@ Item {
         Text {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
-            text: "h / l navigate   ·   enter set   ·   / search   ·   esc close"
+            text: "h / l / scroll navigate   ·   enter set   ·   / search   ·   esc close"
             color: Colors.on_surface_variant
             font.family: Fonts.regular
-            font.pixelSize: Math.round(root.barHeight * 0.3)
+            font.pixelSize: Math.round(root.barHeight * 0.3 * Settings.fontScale)
         }
     }
 }

@@ -97,6 +97,32 @@ Singleton {
     property bool scanning: false
     readonly property int scanWindowMs: 20000
 
+    // Set only by an explicit user enable (panel toggle / control-center
+    // tile via setEnabled). The next power-on completion consumes it into a
+    // scan — so discovery starts when bluetooth is enabled, never on panel
+    // open and never from boot-time stack init.
+    property bool scanOnReady: false
+
+    function setEnabled(v) {
+        if (!adapter)
+            return;
+        if (v)
+            scanOnReady = true;
+        adapter.enabled = v;
+    }
+
+    onReadyChanged: {
+        if (ready && scanOnReady) {
+            scanOnReady = false;
+            startScan();
+        }
+    }
+
+    onEnabledChanged: {
+        if (!enabled)
+            scanOnReady = false;
+    }
+
     function startScan() {
         if (!ready)
             return;
@@ -112,7 +138,28 @@ Singleton {
             adapter.discovering = false;
     }
 
+    // Trust + connect in one step (mirrors DankMaterialShell's
+    // connectDeviceWithTrust): trusted devices may reconnect themselves, so a
+    // freshly bonded device stays usable without a second manual trust tap.
+    function connectWithTrust(device) {
+        if (!device)
+            return;
+        device.trusted = true;
+        device.connect();
+    }
+
+    // Whether the pair action makes sense (mirrors DankMaterialShell's
+    // canConnect): already-known, in-flight, or blocked devices cannot pair.
+    function canConnect(device) {
+        return !!device && !device.paired && !device.bonded
+            && !device.pairing && !device.blocked;
+    }
+
     // Single entry point for the connect/disconnect/pair/cancel button.
+    // NOTE (from DankMaterialShell's pairDevice): quickshell implements no
+    // BlueZ agent, so explicit pair() only bonds devices that need no
+    // passcode. Trust + connect lets BlueZ pair implicitly during connect
+    // instead — pair() is never called from here.
     function activate(device) {
         if (!device)
             return;
@@ -121,9 +168,9 @@ Singleton {
         } else if (device.connected) {
             device.disconnect();
         } else if (device.paired || device.bonded) {
-            device.connect();
-        } else {
-            device.pair();
+            connectWithTrust(device);
+        } else if (!device.blocked) {
+            connectWithTrust(device);
         }
     }
 
@@ -152,6 +199,12 @@ Singleton {
     function statusFor(device): string {
         if (!device)
             return "";
+        // Pairing usually keeps state Disconnected, so check it before the
+        // state switch or an in-flight pairing reads as "available".
+        if (device.pairing)
+            return "pairing\u2026";
+        if (device.blocked)
+            return "blocked";
         switch (device.state) {
         case BluetoothDeviceState.Connecting:
             return device.pairing ? "pairing\u2026" : "connecting\u2026";

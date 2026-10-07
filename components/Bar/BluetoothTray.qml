@@ -35,12 +35,13 @@ Item {
 
     TintedIcon {
         anchors.centerIn: parent
-        width: Math.round(root.barHeight * 0.506)
+        width: Math.round(root.barHeight * 0.506 * Settings.iconScale)
         height: width
         path: root.icon
         tint: root.tint
 
         Behavior on tint {
+            enabled: Settings.animationsEnabled
             ColorAnimation { duration: 200; easing.type: Easing.InOutQuad }
         }
     }

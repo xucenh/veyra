@@ -36,13 +36,11 @@ Item {
                     ? editLoader.item.implicitHeight
                     : layout.implicitHeight) + root.padding * 2
 
-    // Discovery is delegated to BluetoothStatus, which refuses to touch the
-    // adapter until it is fully powered on (avoids "Resource Not Ready").
+    // No scan here: discovery starts only when bluetooth is enabled
+    // (BluetoothStatus consumes scanOnReady on power-on) or via the manual
+    // refresh button. Opening the panel just lists known devices.
     onActiveChanged: {
-        if (active) {
-            if (BluetoothStatus.ready)
-                BluetoothStatus.startScan();
-        } else {
+        if (!active) {
             BluetoothStatus.stopScan();
             root.closeEditor();
         }
@@ -59,15 +57,6 @@ Item {
     function closeEditor() {
         root.view = "list";
         root.editTarget = null;
-    }
-
-    // Adapter powered on while the panel is open -> begin scanning.
-    Connections {
-        target: BluetoothStatus.adapter
-        function onStateChanged() {
-            if (root.active && BluetoothStatus.ready)
-                BluetoothStatus.startScan();
-        }
     }
 
     Column {
@@ -111,7 +100,7 @@ Item {
                 }
                 color: Colors.on_surface
                 font.family: Fonts.regular
-                font.pixelSize: Math.round(root.barHeight * 0.46)
+                font.pixelSize: Math.round(root.barHeight * 0.46 * Settings.fontScale)
                 font.bold: true
                 elide: Text.ElideRight
             }
@@ -165,10 +154,7 @@ Item {
                 barHeight: root.barHeight
                 checked: BluetoothStatus.enabled
                 enabled: BluetoothStatus.hasAdapter && !BluetoothStatus.blocked
-                onToggled: {
-                    if (BluetoothStatus.adapter)
-                        BluetoothStatus.adapter.enabled = checked;
-                }
+                onToggled: BluetoothStatus.setEnabled(checked)
             }
         }
 
@@ -182,7 +168,7 @@ Item {
                     : "turn on bluetooth to see nearby devices"
           color: Colors.on_surface_variant
             font.family: Fonts.regular
-            font.pixelSize: Math.round(root.barHeight * 0.34)
+            font.pixelSize: Math.round(root.barHeight * 0.34 * Settings.fontScale)
             wrapMode: Text.WordWrap
         }
 
@@ -203,13 +189,20 @@ Item {
                 values: BluetoothStatus.sortedDevices
             }
 
-            add: Transition {
+            add: Settings.animationsEnabled ? addTrans : null
+            remove: Settings.animationsEnabled ? removeTrans : null
+            displaced: Settings.animationsEnabled ? displacedTrans : null
+
+            Transition {
+                id: addTrans
                 NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 220; easing.type: Easing.OutCubic }
             }
-            remove: Transition {
+            Transition {
+                id: removeTrans
                 NumberAnimation { property: "opacity"; to: 0; duration: 180; easing.type: Easing.OutCubic }
             }
-            displaced: Transition {
+            Transition {
+                id: displacedTrans
                 NumberAnimation { property: "y"; duration: 220; easing.type: Easing.OutCubic }
             }
 
@@ -233,7 +226,7 @@ Item {
             text: BluetoothStatus.scanning ? "searching for devices\u2026" : "no devices found"
             color: Colors.on_surface_variant
             font.family: Fonts.regular
-            font.pixelSize: Math.round(root.barHeight * 0.34)
+            font.pixelSize: Math.round(root.barHeight * 0.34 * Settings.fontScale)
         }
 
         // Below the list so, when discovery toggles, the panel grows downward and
@@ -248,7 +241,7 @@ Item {
                 + "\u201d"
             color: Colors.primary
             font.family: Fonts.regular
-            font.pixelSize: Math.round(root.barHeight * 0.3)
+            font.pixelSize: Math.round(root.barHeight * 0.3 * Settings.fontScale)
             elide: Text.ElideRight
         }
     }

@@ -24,14 +24,14 @@ Item {
         text: "\u{f0450}"
         color: root.tint
         font.family: Fonts.icons
-        font.pixelSize: Math.round(root.barHeight * 0.38 * root.sizeFactor)
+        font.pixelSize: Math.round(root.barHeight * 0.38 * root.sizeFactor * Settings.fontScale)
 
         RotationAnimator on rotation {
             from: 0
             to: 360
             duration: 900
             loops: Animation.Infinite
-            running: root.visible
+            running: root.visible && Settings.animationsEnabled
         }
     }
 

@@ -20,7 +20,7 @@ Column {
         text: root.label
         color: Colors.on_surface_variant
         font.family: Fonts.regular
-        font.pixelSize: Math.round(root.barHeight * 0.32)
+        font.pixelSize: Math.round(root.barHeight * 0.32 * Settings.fontScale)
     }
 
     Rectangle {
@@ -32,6 +32,7 @@ Column {
         border.color: input.activeFocus ? Colors.primary : Colors.outline_variant
 
         Behavior on border.color {
+            enabled: Settings.animationsEnabled
             ColorAnimation { duration: 150 }
         }
 
@@ -45,7 +46,7 @@ Column {
             color: Colors.on_surface
             echoMode: root.masked ? TextInput.Password : TextInput.Normal
             font.family: Fonts.regular
-            font.pixelSize: Math.round(root.barHeight * 0.4)
+            font.pixelSize: Math.round(root.barHeight * 0.4 * Settings.fontScale)
             selectByMouse: true
             onTextEdited: root.edited(text)
 
@@ -67,7 +68,7 @@ Column {
             text: root.trailingGlyph
             color: Colors.on_surface_variant
             font.family: Fonts.icons
-            font.pixelSize: Math.round(root.barHeight * 0.38)
+            font.pixelSize: Math.round(root.barHeight * 0.38 * Settings.fontScale)
 
             MouseArea {
                 anchors.fill: parent

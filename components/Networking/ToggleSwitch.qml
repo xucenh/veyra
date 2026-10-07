@@ -16,6 +16,7 @@ Rectangle {
     opacity: enabled ? 1 : 0.5
 
     Behavior on color {
+        enabled: Settings.animationsEnabled
         ColorAnimation { duration: 180; easing.type: Easing.InOutQuad }
     }
 
@@ -28,6 +29,7 @@ Rectangle {
         color: root.checked ? Colors.on_primary : Colors.outline
 
         Behavior on x {
+            enabled: Settings.animationsEnabled
             NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
         }
     }

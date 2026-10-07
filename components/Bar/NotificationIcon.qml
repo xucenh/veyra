@@ -25,9 +25,10 @@ Item {
         text: Notifications.doNotDisturb ? "\u{f1f6}" : "\u{f0f3}"
         color: Notifications.doNotDisturb ? Colors.on_surface_variant : Colors.on_surface
         font.family: Fonts.icons
-        font.pixelSize: Math.round(root.barHeight * 0.46)
+        font.pixelSize: Math.round(root.barHeight * 0.46 * Settings.fontScale)
 
         Behavior on color {
+            enabled: Settings.animationsEnabled
             ColorAnimation { duration: 150 }
         }
     }
@@ -49,7 +50,7 @@ Item {
             text: Notifications.unread > 99 ? "99+" : String(Notifications.unread)
             color: Colors.on_error
             font.family: Fonts.regular
-            font.pixelSize: Math.round(root.barHeight * 0.24)
+            font.pixelSize: Math.round(root.barHeight * 0.24 * Settings.fontScale)
             font.bold: true
         }
     }

@@ -2,6 +2,7 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Quickshell.Networking
 
 Singleton {
@@ -101,6 +102,30 @@ Singleton {
     property bool scanning: false
     readonly property int scanWindowMs: 20000
 
+    // Set only by an explicit user enable (panel toggle / control-center tile
+    // via setWifiEnabled). Consumed into a scan when `ready` turns true — so
+    // discovery starts when wifi is turned on, never on panel open and never
+    // from boot-time stack init.
+    property bool scanOnReady: false
+
+    function setWifiEnabled(v) {
+        if (v)
+            scanOnReady = true;
+        Networking.wifiEnabled = v;
+    }
+
+    onReadyChanged: {
+        if (ready && scanOnReady) {
+            scanOnReady = false;
+            startScan();
+        }
+    }
+
+    onWifiOffChanged: {
+        if (wifiOff)
+            scanOnReady = false;
+    }
+
     function startScan() {
         if (!ready)
             return;
@@ -130,5 +155,52 @@ Singleton {
                 root.scanning = false;
             }
         }
+    }
+
+    // ── Last-seen cache ──
+    // Quickshell drops WifiNetwork objects when the scanner stops, so the
+    // panel would empty the moment a scan ends. Instead every live network is
+    // snapshotted to plain data (never object refs — the objects may be
+    // destroyed) and stale entries stay listed until a later scan refreshes
+    // them. Tapping a stale row just re-scans to bring it back live.
+    property var savedNetworks: []
+    readonly property int savedCap: 50
+
+    function snapshot() {
+        const seen = ({});
+        const out = [];
+        if (wifiDevice) {
+            for (const n of wifiDevice.networks.values) {
+                const ssid = n.name || "";
+                if (!ssid || seen[ssid])
+                    continue;
+                seen[ssid] = true;
+                out.push({ name: ssid, security: n.security, known: !!n.known, stale: true });
+            }
+        }
+        for (const s of root.savedNetworks) {
+            if (!s || !s.name || seen[s.name])
+                continue;
+            seen[s.name] = true;
+            out.push(s);
+        }
+        root.savedNetworks = out.slice(0, root.savedCap);
+    }
+
+    Connections {
+        target: root.wifiDevice ? root.wifiDevice.networks : null
+        function onValuesChanged() {
+            root.snapshot();
+        }
+    }
+
+    // ── Manual add needs nmcli (quickshell has no add-connection API) ──
+    property bool nmcliAvailable: false
+
+    Process {
+        id: nmcliCheck
+        running: true
+        command: ["sh", "-c", "command -v nmcli"]
+        onExited: (code) => root.nmcliAvailable = (code === 0)
     }
 }

@@ -26,7 +26,21 @@ Item {
     readonly property int maxListHeight: Math.round(barHeight * 9)
 
     readonly property bool listActive: NetStatus.ready
-    readonly property int networkCount: NetStatus.wifiDevice ? NetStatus.wifiDevice.networks.values.length : 0
+    // Live scan results first, then last-seen (stale) entries remembered by
+    // NetStatus so the list survives the end of a scan.
+    readonly property var displayNetworks: {
+        const live = NetStatus.wifiDevice ? NetStatus.wifiDevice.networks.values : [];
+        const seen = ({});
+        for (const n of live)
+            seen[n.name] = true;
+        const out = live.slice();
+        for (const s of NetStatus.savedNetworks) {
+            if (s && s.name && !seen[s.name])
+                out.push(s);
+        }
+        return out;
+    }
+    readonly property int networkCount: displayNetworks.length
     readonly property int listHeight: {
         if (!listActive || networkCount === 0)
             return 0;
@@ -37,13 +51,12 @@ Item {
     // PopupBase animates the shell height, so list/editor swaps ease in.
     property real contentHeight: (root.view === "edit" && editLoader.item ? editLoader.item.implicitHeight : layout.implicitHeight) + root.padding * 2
 
-    // Scan only while the panel is open; also leave the editor on close so the
-    // panel always reopens on the network list.
+    // No scan here: discovery starts only when wifi is turned on
+    // (NetStatus consumes scanOnReady) or via the manual refresh button.
+    // Opening the panel just lists live + remembered networks. Also leave the
+    // editor on close so the panel always reopens on the network list.
     onActiveChanged: {
-        if (active) {
-            if (NetStatus.ready)
-                NetStatus.startScan();
-        } else {
+        if (!active) {
             NetStatus.stopScan();
             root.closeEditor();
         }
@@ -101,9 +114,21 @@ Item {
                 }
                 color: Colors.on_surface
                 font.family: Fonts.regular
-                font.pixelSize: Math.round(root.barHeight * 0.46)
+                font.pixelSize: Math.round(root.barHeight * 0.46 * Settings.fontScale)
                 font.bold: true
                 elide: Text.ElideRight
+            }
+
+            // Manual add (hidden network / join by name). Needs nmcli —
+            // quickshell has no add-connection API — so hidden until the
+            // one-time availability check in NetStatus passes.
+            IconButton {
+                Layout.alignment: Qt.AlignVCenter
+                barHeight: root.barHeight
+                sizeFactor: 1.2
+                glyph: "\u{f067}"
+                visible: NetStatus.nmcliAvailable
+                onActivated: root.openEditor(null)
             }
 
             IconButton {
@@ -128,7 +153,7 @@ Item {
                 barHeight: root.barHeight
                 checked: Networking.wifiEnabled
                 enabled: !NetStatus.wifiHardwareBlocked
-                onToggled: Networking.wifiEnabled = checked
+                onToggled: NetStatus.setWifiEnabled(checked)
             }
         }
 
@@ -138,7 +163,7 @@ Item {
             text: NetStatus.wifiHardwareBlocked ? "wireless hardware is disabled" : "turn on wifi to see nearby networks"
             color: Colors.on_surface_variant
             font.family: Fonts.regular
-            font.pixelSize: Math.round(root.barHeight * 0.34)
+            font.pixelSize: Math.round(root.barHeight * 0.34 * Settings.fontScale)
             wrapMode: Text.WordWrap
         }
 
@@ -148,7 +173,7 @@ Item {
             text: "ethernet connected"
             color: Colors.primary
             font.family: Fonts.regular
-            font.pixelSize: Math.round(root.barHeight * 0.34)
+            font.pixelSize: Math.round(root.barHeight * 0.34 * Settings.fontScale)
         }
 
         ListView {
@@ -165,10 +190,15 @@ Item {
             // are created/destroyed — that lets the add/remove/displaced
             // transitions run instead of the whole list snapping.
             model: ScriptModel {
-                values: NetStatus.wifiDevice ? NetStatus.wifiDevice.networks.values : []
+                values: root.displayNetworks
             }
 
-            add: Transition {
+            add: Settings.animationsEnabled ? addTrans : null
+            remove: Settings.animationsEnabled ? removeTrans : null
+            displaced: Settings.animationsEnabled ? displacedTrans : null
+
+            Transition {
+                id: addTrans
                 NumberAnimation {
                     property: "opacity"
                     from: 0
@@ -177,7 +207,8 @@ Item {
                     easing.type: Easing.OutCubic
                 }
             }
-            remove: Transition {
+            Transition {
+                id: removeTrans
                 NumberAnimation {
                     property: "opacity"
                     to: 0
@@ -185,7 +216,8 @@ Item {
                     easing.type: Easing.OutCubic
                 }
             }
-            displaced: Transition {
+            Transition {
+                id: displacedTrans
                 NumberAnimation {
                     property: "y"
                     duration: 220
@@ -198,8 +230,15 @@ Item {
                 barHeight: root.barHeight
                 width: listView.width
                 network: modelData
+                stale: !!modelData && modelData.stale === true
 
                 onConnectRequested: {
+                    // Remembered (stale) rows have no live object: re-scan to
+                    // bring them back, then tap again to connect.
+                    if (stale) {
+                        NetStatus.startScan();
+                        return;
+                    }
                     if (modelData.security !== WifiSecurityType.Open && !modelData.known)
                         root.openEditor(modelData);
                     else
@@ -220,7 +259,7 @@ Item {
             text: NetStatus.scanning ? "searching for networks\u2026" : "no networks found"
             color: Colors.on_surface_variant
             font.family: Fonts.regular
-            font.pixelSize: Math.round(root.barHeight * 0.34)
+            font.pixelSize: Math.round(root.barHeight * 0.34 * Settings.fontScale)
         }
     }
 
@@ -230,7 +269,9 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.margins: root.padding
-        active: root.view === "edit" && root.editTarget !== null
+        // editTarget is null in add mode (manual network); the editor tells
+        // the modes apart itself.
+        active: root.view === "edit"
         visible: active
 
         sourceComponent: NetworkEditor {

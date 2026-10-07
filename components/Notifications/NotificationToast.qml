@@ -87,7 +87,7 @@ Item {
                         text: "\u{f0f3}"
                         color: root.urgencyColor
                         font.family: Fonts.icons
-                        font.pixelSize: 15
+                        font.pixelSize: Math.round(15 * Settings.fontScale)
                     }
                 }
 
@@ -97,7 +97,7 @@ Item {
                     text: root.entry ? (root.entry.app || "notification") : ""
                     color: Colors.on_surface_variant
                     font.family: Fonts.regular
-                    font.pixelSize: 12
+                    font.pixelSize: Math.round(12 * Settings.fontScale)
                     elide: Text.ElideRight
                 }
 
@@ -107,7 +107,7 @@ Item {
                     text: root.entry ? root.entry.timeText: ""
                     color: Colors.outline
                     font.family: Fonts.regular
-                    font.pixelSize: 11
+                    font.pixelSize: Math.round(11 * Settings.fontScale)
                 }
 
                 Rectangle {
@@ -123,7 +123,7 @@ Item {
                         text: "\u{f0156}"
                         color: closeArea.containsMouse ? Colors.error : Colors.on_surface_variant
                         font.family: Fonts.icons
-                        font.pixelSize: 13
+                        font.pixelSize: Math.round(13 * Settings.fontScale)
                     }
 
                     MouseArea {
@@ -142,7 +142,7 @@ Item {
           text: root.entry ? root.entry.summary : ""
                 color: Colors.on_surface
                 font.family: Fonts.regular
-                font.pixelSize: 14
+                font.pixelSize: Math.round(14 * Settings.fontScale)
                 font.bold: true
                 elide: Text.ElideRight
             }
@@ -158,7 +158,7 @@ Item {
                     text: root.cleanBody
                     color: Colors.on_surface_variant
                     font.family: Fonts.regular
-                    font.pixelSize: 12
+                    font.pixelSize: Math.round(12 * Settings.fontScale)
                     wrapMode: Text.Wrap
                     maximumLineCount: 4
                     elide: Text.ElideRight
@@ -191,7 +191,7 @@ Item {
                             text: "\u{f02e9}"
                             color: Colors.outline
                             font.family: Fonts.icons
-                            font.pixelSize: 16
+                            font.pixelSize: Math.round(16 * Settings.fontScale)
                         }
                     }
                 }
@@ -216,6 +216,7 @@ Item {
                         color: actionArea.containsMouse ? Colors.primary : Colors.surface_container_highest
 
                         Behavior on color {
+                            enabled: Settings.animationsEnabled
                             ColorAnimation {
                                 duration: 140
                             }
@@ -240,7 +241,7 @@ Item {
                                 text: actionBtn.modelData.text || ""
                                 color: actionArea.containsMouse ? Colors.on_primary : Colors.on_surface
                                 font.family: Fonts.regular
-                                font.pixelSize: 11
+                                font.pixelSize: Math.round(11 * Settings.fontScale)
                             }
                         }
 
@@ -277,7 +278,7 @@ Item {
                         verticalAlignment: TextInput.AlignVCenter
                         color: Colors.on_surface
                         font.family: Fonts.regular
-                        font.pixelSize: 12
+                        font.pixelSize: Math.round(12 * Settings.fontScale)
                         selectByMouse: true
                         clip: true
                 Text {
@@ -286,7 +287,7 @@ Item {
                             text: root.entry ? root.entry.inlineReplyPlaceholder : "Reply"
                             color: Colors.outline
                             font.family: Fonts.regular
-                            font.pixelSize: 12
+                            font.pixelSize: Math.round(12 * Settings.fontScale)
                         }
                         Keys.onReturnPressed: {
                             root.entry.sendReply(text);
@@ -303,6 +304,7 @@ Item {
                     color: sendArea.containsMouse ? Qt.lighter(Colors.primary, 1.18) : Colors.primary
 
                     Behavior on color {
+                        enabled: Settings.animationsEnabled
                         ColorAnimation {
                             duration: 140
                         }
@@ -313,7 +315,7 @@ Item {
                         text: "\u{f048a}"
                         color: Colors.on_primary
                         font.family: Fonts.icons
-                        font.pixelSize: 13
+                        font.pixelSize: Math.round(13 * Settings.fontScale)
                     }
 
                     MouseArea {

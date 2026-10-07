@@ -29,10 +29,11 @@ Item {
         text: "\u{f0140}"
         color: Colors.on_surface
         font.family: Fonts.icons
-        font.pixelSize: Math.round(root.barHeight * 0.5)
+        font.pixelSize: Math.round(root.barHeight * 0.5 * Settings.fontScale)
         rotation: root.open ? 180 : 0
 
         Behavior on rotation {
+            enabled: Settings.animationsEnabled
             NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
         }
     }

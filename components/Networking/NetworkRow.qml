@@ -7,6 +7,9 @@ Rectangle {
 
     required property var network
     required property int barHeight
+    // True for remembered (last-seen) entries: plain snapshot data, no live
+    // object, so no edit/forget/reconnect actions — tap re-scans instead.
+    property bool stale: false
 
     signal connectRequested
     signal reconnectRequested
@@ -47,7 +50,7 @@ Rectangle {
 
         TintedIcon {
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.round(root.barHeight * 0.44)
+            width: Math.round(root.barHeight * 0.44 * Settings.iconScale)
             height: width
             // Secure badge only for unconnected password networks (PSK
             // prompt); connected rows show plain or nonet variant.
@@ -68,7 +71,7 @@ Rectangle {
                 text: root.network ? (root.network.name || "unknown") : ""
                 color: root.connected ? Colors.on_primary : Colors.on_surface
                 font.family: Fonts.regular
-                font.pixelSize: Math.round(root.barHeight * 0.4)
+                font.pixelSize: Math.round(root.barHeight * 0.4 * Settings.fontScale)
                 font.bold: root.connected
                 elide: Text.ElideRight
             }
@@ -76,13 +79,14 @@ Rectangle {
             Text {
                 text: root.busy ? "connecting..."
                     : root.connected ? "connected"
+                    : root.stale ? (root.known ? "saved" : "out of range — tap to rescan")
                     : root.known ? "saved"
                     : root.secure ? "secured" : "open"
                 color: root.busy ? Colors.tertiary
                     : root.connected ? Colors.on_primary
                : Colors.on_surface_variant
                 font.family: Fonts.regular
-                font.pixelSize: Math.round(root.barHeight * 0.32)
+                font.pixelSize: Math.round(root.barHeight * 0.32 * Settings.fontScale)
             }
         }
 
@@ -94,14 +98,14 @@ Rectangle {
             IconButton {
                 barHeight: root.barHeight
                 glyph: "\u{f0450}"
-                visible: root.connected
+                visible: root.connected && !root.stale
                 onActivated: root.reconnectRequested()
             }
 
             IconButton {
                 barHeight: root.barHeight
                 glyph: "\u{f03eb}"
-                visible: root.connected || root.known
+                visible: (root.connected || root.known) && !root.stale
                 onActivated: root.editRequested()
             }
 
@@ -109,7 +113,7 @@ Rectangle {
                 barHeight: root.barHeight
                 glyph: "\u{f01b4}"
                 tint: Colors.error
-                visible: root.known
+                visible: root.known && !root.stale
                 onActivated: root.forgetRequested()
             }
         }

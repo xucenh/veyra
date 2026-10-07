@@ -122,12 +122,14 @@ PopupWindow {
     property real shellOpacity: root.isOpen ? 1 : 0
 
     Behavior on slideOffset {
+        enabled: Settings.animationsEnabled
         NumberAnimation {
             duration: 300
             easing.type: Easing.OutCubic
         }
     }
     Behavior on shellOpacity {
+        enabled: Settings.animationsEnabled
         NumberAnimation {
             duration: 300
             easing.type: Easing.OutCubic
@@ -345,7 +347,7 @@ PopupWindow {
         // surface reconfigure. Animation is disabled while closed so open() can
         // set the initial height instantly.
         Behavior on height {
-            enabled: root.isOpen
+            enabled: (root.isOpen) && Settings.animationsEnabled
             NumberAnimation {
                 duration: 260
                 easing.type: Easing.OutCubic
@@ -355,7 +357,7 @@ PopupWindow {
         // Width changes (content swap between panels of different widths)
         // ease the same way. Disabled while closed so open() lands instantly.
         Behavior on width {
-            enabled: root.isOpen
+            enabled: (root.isOpen) && Settings.animationsEnabled
             NumberAnimation {
                 duration: 260
                 easing.type: Easing.OutCubic

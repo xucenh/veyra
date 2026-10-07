@@ -26,6 +26,7 @@ Item {
         color: hover.containsMouse ? Colors.surface_container_high : "transparent"
 
         Behavior on color {
+            enabled: Settings.animationsEnabled
             ColorAnimation { duration: 150 }
         }
     }
@@ -36,10 +37,11 @@ Item {
         text: Qt.formatDateTime(clock.date, root.timeFormat)
         color: root.textColor
         font.family: Fonts.fixed
-        font.pixelSize: Math.round(root.barHeight * 0.42)
+        font.pixelSize: Math.round(root.barHeight * 0.42 * Settings.fontScale)
         font.bold: true
 
         Behavior on color {
+            enabled: Settings.animationsEnabled
             ColorAnimation { duration: 150 }
         }
     }

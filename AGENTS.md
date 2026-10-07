@@ -12,9 +12,9 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
    built-in class/type that already covers it. For tricky UI (popups, panels,
    layershell, focus/grab), read how it works in the docs FIRST, then implement.
    Docs: https://quickshell.org/docs/v0.3.0/types/
-5. Do NOT test output, images, or anything else until told to. Verification =
-   run `qs` to check the config loads without errors (simple things only). Debug
-   QML with `console.log` only. Never take/read screenshots unless told directly.
+5. Do NOT test anything (no `qmllint`, no `qs` loads, no screenshots) unless
+   explicitly told to. The user tests everything themselves and reports
+   errors. Debug QML with `console.log` only.
 6. Design philosophy: **completely round + Material Design**. Every button, row,
    chip and control is fully rounded (`radius: height / 2` for pills/rows,
    `radius: height/2` or full circle for square items) unless a shape is
@@ -48,12 +48,13 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 ├── qsnative/              rust helper (wayland-client + wayland-scanner)
 │   ├── Cargo.toml
 │   ├── protocols/         vendored hyprland-ctm-control-v1.xml
-│   ├── src/main.rs        CLI dispatch (read/watch/send/daemon/ensure-daemon/wallpaper/nightlight/clipboard)
+│   ├── src/main.rs        CLI dispatch (read/watch/send/daemon/ensure-daemon/wallpaper/nightlight/clipboard/settings)
+│   ├── src/settings.rs    settings.json get/set + mtime watch -> `qs ipc call settings update`
 │   ├── src/nightlight.rs  native blue-light filter daemon (CTM protocol)
 │   ├── src/clipboard.rs   native clipboard-history daemon (ext-data-control)
 │   └── target/release/qsnative
 ├── services/
-│   ├── qmldir             singletons: Colors, NetStatus, BluetoothStatus, Wallpapers, Panels, Notifications, Launcher, Screenshot, Osd, Power, NightLight, Clipboard, Media, Polkit
+│   ├── qmldir             singletons: Colors, NetStatus, BluetoothStatus, Wallpapers, Panels, Notifications, Launcher, Screenshot, Osd, Power, NightLight, Clipboard, Media, Polkit, Settings
 │   ├── Colors.qml         Singleton: color props + IpcHandler target "colors"
 │   ├── NetworkStatus.qml  Singleton `NetStatus`: wifi/wired derived status
 │   ├── BluetoothStatus.qml Singleton `BluetoothStatus`: adapter/device derived
@@ -69,7 +70,8 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   └── Media.qml          Singleton `Media`: active MprisPlayer pick + transport helpers
 │   └── Polkit.qml         Singleton `Polkit`: owns the one PolkitAgent + active flow
 │   └── KeyboardLayout.qml Singleton `KeyboardLayout`: live kb layout (en/pr)
-│   └── Fonts.qml          Singleton `Fonts`: regular/fixed/icons family names
+│   └── Fonts.qml          Singleton `Fonts`: regular/fixed/icons family names (aliases to `Settings`)
+│   └── Settings.qml       Singleton `Settings`: barHeight/fontScale/iconScale/families + window visible, IpcHandler target "settings"
 ├── components/
 │   ├── ControlCenter/
 │   │   ├── ControlTile.qml    square toggle tile (left/right click)
@@ -119,6 +121,9 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   │   └── BluetoothEditor.qml device edit (name/trust/wake/block/forget)
 │   ├── Power/
 │   │   └── OptionRow.qml      selectable row: state dot + label + trailing text
+│   ├── Settings/
+│   │   ├── SettingsWindow.qml FloatingWindow app (bar/text/icons sections + reset/close)
+│   │   └── SettingsSection.qml rounded section card (title + caller content)
 │   └── Popups/
 │       ├── PopupBase.qml  shared PopupWindow base (anchor/slide/close)
 │       ├── PopupHost.qml  single shared surface: 12 panels swap inside it
@@ -403,8 +408,11 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   center tile `scale 1.2` + `primary` border, `Behavior on x/scale OutCubic`,
   `visible: |delta| <= 2` (half/full/selected/full/half visible in clipped viewport).
   Keys on zero-height `keys` Item (forceActiveFocus on open): `h`/`l` move
-  (wrapped), `Return` apply+close, `/` or `i` focus shared `SearchField` (`searchKey`,
+  (wrapped),   `Return` apply+close, `/` or `i` focus shared `SearchField` (`searchKey`,
   `jumpToMatch` on edit), `Esc` in the field clears + exits search. Click: side = select, center = apply.
+  `WheelHandler` on the viewport navigates: scroll right/down = next, left/up =
+  previous (`angleDelta` accumulated to one step per 120-unit notch,
+  `pixelDelta * 5` fallback for smooth trackpads).
 - IPC: `qs ipc call panel toggle wallpapers` -> `services/Panels.qml` singleton
   (IpcHandler target `panel`, `function toggle(name: string): void`) sets
   `Panels.current`; `shell.qml` `onCurrentChanged` -> focused bar (screen name
@@ -429,16 +437,35 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   with a 20s `scanTimer`; `onScannerEnabledChanged` syncs `scanning` false when
   the device stops scanning. Panel header swaps the refresh glyph for the shared
   `Spinner` while `scanning` (fixed header height) and cannot re-press it.
+  Panel open NEVER scans — discovery starts only on enable
+  (`setWifiEnabled(true)` arms `scanOnReady`, consumed by the next `ready`
+  transition; boot-time init never sets the flag) or via the manual refresh
+  button. Panel close still `stopScan()`s + `closeEditor()`.
 - WifiNetwork: `.name .connected .known .state .stateChanging .signalStrength`
   (0..1) `.security .nmSettings`, `.connect() .connectWithPsk(psk) .disconnect()
   .forget()`. `nmSettings[0]` is `NMSettings` (`.read() .write(map) .forget()`).
 - `NetStatus.status`: "wired" | "wifi" | "wifi-off" | "wifi-disconnected".
 - "networking disabled" == no devices / backend None (pure Quickshell API, no
   global NM toggle). Saved-but-out-of-range history is NOT listed by the API.
-- Panel (`contentWidth: 360`): scan on open, refresh, connect (ask PSK inline
-  when unknown+secure), reconnect, edit (name / hidden checkbox / security +
-  password), forget; empty text is `scanning ? "searching for networks…" :
-  "no networks found"`.
+- **Last-seen cache**: quickshell drops `WifiNetwork` objects when the scanner
+  stops, which emptied the list after every scan. `NetStatus.savedNetworks`
+  snapshots live networks to plain data (`{name, security, known, stale}`,
+  never object refs — objects may be destroyed; cap 50) on every
+  `networks.valuesChanged`; the panel renders live + stale (`displayNetworks`,
+  live `WifiNetwork` refs keep delegate identity so only real changes
+  animate). `NetworkRow.stale` hides edit/forget/reconnect (no live object)
+  and shows `saved` / `out of range — tap to rescan`; tapping a stale row
+  just re-scans to bring it back live.
+- Panel (`contentWidth: 360`): refresh, connect (ask PSK inline when
+  unknown+secure), reconnect, edit (name / hidden checkbox / security +
+  password), forget, **+ add button** (left of refresh, `\u{f067}`) for manual
+  entry; empty text is `scanning ? "searching for networks…" : "no networks
+  found"`.
+- **Add mode**: `NetworkEditor` with null `network` (`isNew`): SSID field +
+  hidden pre-checked + `nmcli connection add` then `connection up` (quickshell
+  has no add-connection API; `NetStatus.nmcliAvailable` one-time
+  `command -v` check hides the + button when missing). Validation errors stay
+  in the editor (`errorText`); success closes via `saved()`.
 - Icons: SVG set in `icons/network/` (excellent/good/quarter/weak x
   plain/secure/nonet + idle/off/ethernet). `signalStrength` lives on each
   `WifiNetwork`, NOT on `WifiDevice` (device read = undefined = always weak);
@@ -488,12 +515,19 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   starts a 20s `scanTimer`, `stopScan()` clears both (and `discovering` only if
   still Enabled). `onDiscoveringChanged` syncs `scanning` back to false whenever
   BlueZ stops discovery (device found / hardware timeout) so the spinner always
-  clears. Panel `onIsOpenChanged`: `startScan()` on open, `stopScan()` on close +
-  `closeEditor()`.
+  clears. Panel open NEVER scans — discovery starts only on enable
+  (`setEnabled(true)` arms `scanOnReady`, consumed into `startScan()` by the
+  next `ready` transition; boot-time init never sets the flag) or via the
+  manual refresh button. Panel close still `stopScan()`s + `closeEditor()`.
 - `BluetoothStatus.activate(device)` = single entry point for the row action:
   `pairing → cancelPair()`, `connected → disconnect()`, `paired||bonded →
-  connect()`, else `pair()`. Panel/row never call the raw device fns directly
-  except the explicit forget/disconnect/cancel signals.
+  connectWithTrust()`, unpaired → `connectWithTrust()` unless `blocked`
+  (no-op). `pair()` is NEVER called: quickshell implements no BlueZ agent, so
+  explicit pairing only bonds passcode-free devices (upstream issue #417).
+  Trust + connect lets BlueZ pair implicitly during connect instead — this is
+  DankMaterialShell's documented no-backend fallback (`pairDevice`), ported
+  here. `canConnect()` (`!paired && !bonded && !pairing && !blocked`) gates the
+  pair action; `statusFor` reports `blocked` like their "Cannot pair" state.
 - `BluetoothStatus.sortedDevices` = connected-first, then paired/bonded, then
   A→Z (reads device fields inside the binding so it re-sorts on connect/pair).
 - Panel (`components/Popups/BluetoothPanel.qml`, `contentWidth: 380`):
@@ -513,7 +547,11 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   **right click or gear (`\u{f013}`) opens the editor**, explicit
   `pair`/`connect`/`cancel`/`disconnect` `ActionButton` (label from device
   state) + forget (`trash`) when paired. Editor = `view: "edit"` in the panel
-  via a `Loader` (same pattern as `NetworkPanel`).
+  via a `Loader` (same pattern as `NetworkPanel`). Row `busy` INCLUDES
+  `device.pairing` (pairing keeps `state == Disconnected`): while pairing the
+  row shows the cancellable spinner, not a second "pair" button — pressing
+  "pair" twice used to `cancelPair()` the attempt just started. `statusFor`
+  checks `pairing` before the state switch for the same reason.
 - `components/Bluetooth/BluetoothEditor.qml`: back header + address + alias
   `FieldLabel` (empty falls back to `deviceName`) + `CheckRow`s for
   `trusted` / `wakeAllowed` / `blocked` + save & forget; commit writes the
@@ -730,9 +768,12 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   dirs, skips `Hidden`/`NoDisplay`, and updates itself via file watchers, so a
   newly installed app appears with no rescan. No qsnative involvement.
 - `services/Launcher.qml` singleton: builds `entryById`, `appsSorted` (A→Z) and
-  a `tsv` (`id<TAB>name`) from that model, then ranks queries with the **real
-  fzf binary** via `fzf --filter=QUERY --delimiter=$3 --nth=2.. --tiebreak=index`.
-  `--nth=2..` searches the name column only.
+  a `tsv` (`id<TAB>name<TAB>extra`) from that model, then ranks queries with the
+  **real fzf binary** via `fzf --filter=QUERY --delimiter=$3 --nth=2.. --tiebreak=index`.
+  `--nth=2..` searches name + extra. `extra` = exec binary basenames (wrappers
+  like sh/env/flatpak skipped) + app-id tail, so `nautilus` finds Files.
+  Fuzzy stays ON but scoped to name + binary only — genericName/keywords/comment
+  were tried and removed (long free text lets fuzzy scatter-match unrelated apps).
 - The candidate list is piped with `printf %s "$1"`, i.e. passed as a positional
   **shell argument** — never interpolated into the script — so app names/Exec
   lines cannot inject shell. (`sh -c 'script' sh "$tsv" "$query" "$delim"`.)
@@ -1105,8 +1146,11 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   power tile is `active` only when the profile is NOT balanced (balanced = idle,
   the "normal" state).
 - Opening a panel from a tile: the tile calls `ControlCenterPanel.requestPanel(name)`
-  which swaps the host straight to the panel (`host.openPanel(name, -1)`) — the
-  single surface and focus grab stay alive, no close+reopen.
+  which swaps the host straight to the panel (`host.openPanelInPlace(name)` +
+  `Panels.current = name`, in that order) — same seat, same surface, no
+  close+reopen. shell.qml skips routing when the focused host already shows
+  `current` (via Bar's `hostOpen`/`hostPanel` props — NEVER read a child's
+  `id` from another file, ids are file-private and read as `undefined`).
 - `components/Bar/Bar.qml`: one `PopupHost` (control center content anchored
   `null` = bar-centered via the host's `anchorMap`); tile right-clicks swap
   straight to network/bluetooth/power/nightlight/media.
@@ -1263,6 +1307,55 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   SliderRow valueLabel, RegionSelect WxH, LockSurface clock. Greeter clock uses
   literal `"Iosevka Fixed"` (standalone config, no services import).
 - Icons: ALL `font.family: "IosevkaTerm Nerd Font"` → `Fonts.icons` (28 spots).
+- Families are owned by `Settings` (`Fonts` props are live aliases to
+  `Settings.fontRegular/fontFixed/fontIcons`), so renaming a family applies
+  instantly with zero call-site churn.
+
+## Settings
+- `services/Settings.qml` singleton (in `services/qmldir`): `barHeight`
+  (24..48, default 36), `fontScale`/`iconScale` (0.8..1.5, default 1.0),
+  `fontRegular/fontFixed/fontIcons`, `visible`, `IpcHandler { target:
+  "settings" }` with `show()/hide()/toggle()` + `update(json: string)`.
+  `setBarHeight/setFontScale/setIconScale/setFont*` clamp + debounced persist
+  (300ms `Timer` → one `Process [qsnative, "settings", "set", json]`);
+  `applyJson` (startup `settings get` + watch push) assigns WITHOUT persisting
+  (no write loop); `resetDefaults()` restores Iosevka/36/1.0.
+- `Settings.animationsEnabled` (bool, default true, persisted) is the master
+  kill-switch for EVERY shell animation: all 50+ `Behavior on …` blocks carry
+  `enabled: Settings.animationsEnabled` (pre-existing `enabled:` exprs become
+  `(expr) && Settings.animationsEnabled`); `Spinner` spin gated via `running`;
+  lockscreen shake gated at the `shake.start()` call; host
+  `fadeOut/fadeIn/glideAnim` use `duration: animationsEnabled ? N : 0`
+  (0-duration still fires `onFinished`, so swap/parking logic is preserved);
+  `ListView` `add/remove/displaced` are named `Transition`s assigned
+  conditionally (`animationsEnabled ? trans : null`). When adding ANY new
+  animation, gate it the same way or the toggle lies. Compositor (Hyprland)
+  animations are NOT covered by this.
+- Persistence = `~/.config/quickshell/settings.json` owned by qsnative
+  (`src/settings.rs`: `settings get` prints `{}` when missing, `settings set`
+  validates a JSON object; `settings-watch` thread in the merged `daemon`
+  polls mtime like the colors watch and pushes
+  `qs ipc call settings update`). Missing/corrupt file = built-in defaults.
+- Scale model (global multipliers): `fontScale` multiplies EVERY
+  `font.pixelSize` (`Math.round(... * Settings.fontScale)`, fixed numbers as
+  `Math.round(N * Settings.fontScale)`); `iconScale` multiplies the 6
+  `TintedIcon` widths + `ControlTile` svg (`* Settings.iconScale`).
+  Tray GLYPH icons (bell/arrow) are fonts → follow `fontScale`; SVG art follows
+  `iconScale`. Album-art thumbs (`MediaTray`/`MediaBlock`) are content, NOT
+  scaled. `Bar.implicitHeight = Settings.barHeight` (exclusiveZone follows);
+  `ToastHost.barHeight` likewise.
+- Window: `components/Settings/SettingsWindow.qml` = `FloatingWindow`
+  (`title: "Settings"`, normal Hyprland-managed toplevel, NOT Panels/host —
+  no anchor/seat/grab), `visible: Settings.visible`, `onClosed:
+  Settings.hide()`, Esc closes via a full-size focus holder (key events bubble
+  from any child TextInput). Sections are `SettingsSection` cards reusing
+  `SliderRow`/`FieldLabel`/`ActionButton` from `components/Networking/`
+  (no forks). After WM-close, reopening re-shows the same instance (state kept).
+- Entry: `qs ipc call settings toggle` + `SUPER+comma` (`hyprland.lua` locals +
+  bind) + Hyprland float rule (`class = "quickshell", title = "Settings"`).
+  shell.qml hard-refs `Settings` and instantiates one `SettingsWindow {}`.
+  `qs.components.Settings` import requires the dir to be non-empty (empty dir
+  → `module "qs.components.Settings" is not installed` at shell.qml import).
 
 ## SVG icons
 - ALL svg icons render through `components/Networking/TintedIcon.qml`
@@ -1296,8 +1389,10 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 qsnative read             # parse matugen.colors, print JSON to stdout (startup sync)
 qsnative watch            # poll mtime; on change -> qs ipc call colors update <json>
 qsnative send             # read + push once via qs ipc (manual/debug)
-qsnative daemon           # SINGLE process: watch + nightlight + clipboard threads
+qsnative daemon           # SINGLE process: watch + settings-watch + nightlight + clipboard threads
 qsnative ensure-daemon    # ping all sockets, spawn detached `daemon` if any is dead
+qsnative settings get     # print settings.json (`{}` when missing)
+qsnative settings set J   # validate JSON object + save to settings.json
 qsnative wallpaper get    # print saved wallpaper path ("" if none)
 qsnative wallpaper set P  # save P to ~/.config/quickshell/wallpaper.state
 qsnative nightlight daemon            # standalone CTM daemon (kept for compat/debug)
@@ -1312,7 +1407,9 @@ qsnative ensure <nightlight|clipboard>  # compat shim: ping one, spawn merged da
 - Panel toggles live in `~/.config/hypr/hyprland.lua` (`MY PROGRAMS` locals),
   all via `qs ipc call panel toggle <name>`: `SUPER+D` launcher, `SUPER+A`
   controlcenter, `SUPER+N` notifications, `SUPER+T` wallpapers, `SUPER+C`
-  clipboard, `SUPER+B` bluetooth. Screenshots: `Print` area, `CTRL+Print` full,
+  clipboard, `SUPER+B` bluetooth. `SUPER+comma` settings
+  (`qs ipc call settings toggle`, floats via `qs-settings-float` rule).
+  Screenshots: `Print` area, `CTRL+Print` full,
   `SUPER+Print` monitor (`qs ipc call screenshot …`).
 - Still noctalia (no native equivalent here, left alone): `SUPER+Tab`/`ALT+Tab`
   window switcher. Lock is native now: `SUPER+backspace` → `qs ipc call lock lock`.
@@ -1334,4 +1431,7 @@ qsnative ensure <nightlight|clipboard>  # compat shim: ping one, spawn merged da
   `rusqlite` (bundled, in-process SQLite for the clipboard history);
   `sha1`. No external CLI tools for these features.
 - Daemon autostart: quickshell one-shots `qsnative ensure-daemon` via `Process`
-  (not hyprland). One detached process owns watch + nightlight + clipboard.
+  (not hyprland). One detached process owns watch + settings-watch + nightlight
+  + clipboard. After rebuilding qsnative, restart the daemon
+  (`kill <pid>` + `qsnative ensure-daemon`) or new threads (e.g.
+  settings-watch) never start.

@@ -16,3 +16,4 @@ singleton Polkit 1.0 Polkit.qml
 singleton Lock 1.0 Lock.qml
 singleton KeyboardLayout 1.0 KeyboardLayout.qml
 singleton Fonts 1.0 Fonts.qml
+singleton Settings 1.0 Settings.qml

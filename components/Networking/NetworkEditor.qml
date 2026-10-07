@@ -1,16 +1,19 @@
 import QtQuick
+import Quickshell.Io
 import Quickshell.Networking
 import qs.services
 
 Column {
     id: root
 
-    required property var network
+    // Null network = add mode (manual entry, e.g. hidden network).
+    property var network: null
     required property int barHeight
 
     signal saved
     signal cancelled
 
+    readonly property bool isNew: network == null
     readonly property var settings: network && network.nmSettings.length > 0
         ? network.nmSettings[0] : null
 
@@ -19,6 +22,13 @@ Column {
     property string psk: ""
     property bool showPsk: false
     property int security: WifiSecurityType.Wpa2Psk
+    property string errorText: ""
+
+    Component.onCompleted: {
+        // Manual adds are usually hidden networks; pre-check the box.
+        if (isNew)
+            hidden = true;
+    }
 
     spacing: Math.round(barHeight * 0.5)
 
@@ -36,11 +46,12 @@ Column {
         Text {
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width - y
-            text: root.network && root.network.name
+            text: root.isNew ? "add network"
+                : root.network && root.network.name
                 ? "edit \u201c" + root.network.name + "\u201d" : "edit connection"
             color: Colors.on_surface
             font.family: Fonts.regular
-            font.pixelSize: Math.round(root.barHeight * 0.5)
+            font.pixelSize: Math.round(root.barHeight * 0.5 * Settings.fontScale)
             font.bold: true
             elide: Text.ElideRight
         }
@@ -49,8 +60,8 @@ Column {
     FieldLabel {
         width: parent.width
         barHeight: root.barHeight
-        label: "network name"
-        placeholder: "name"
+        label: root.isNew ? "network name (SSID)" : "network name"
+        placeholder: root.isNew ? "SSID" : "name"
         value: root.connName
         onEdited: (v) => root.connName = v
     }
@@ -84,6 +95,16 @@ Column {
         onToggled: root.hidden = !root.hidden
     }
 
+    Text {
+        width: parent.width
+        visible: root.errorText !== ""
+        text: root.errorText
+        color: Colors.error
+        font.family: Fonts.regular
+        font.pixelSize: Math.round(root.barHeight * 0.32 * Settings.fontScale)
+        wrapMode: Text.WordWrap
+    }
+
     Item { width: 1; height: Math.round(root.barHeight * 0.1) }
 
     Row {
@@ -93,7 +114,7 @@ Column {
         ActionButton {
             width: (parent.width - 10) / 2
             barHeight: root.barHeight
-            label: "save"
+            label: root.isNew ? "add" : "save"
             accent: true
             onActivated: root.commit()
         }
@@ -102,6 +123,34 @@ Column {
             barHeight: root.barHeight
             label: "cancel"
             onActivated: root.cancelled()
+        }
+    }
+
+    // Add mode talks to NetworkManager directly (quickshell has no
+    // add-connection API): `nmcli connection add` then bring it up.
+    Process {
+        id: addProc
+        running: false
+        command: ["true"]
+        onExited: (code) => {
+            if (code === 0) {
+                upProc.command = ["nmcli", "connection", "up", root.connName.trim()];
+                upProc.running = true;
+            } else {
+                root.errorText = "could not add network — check the name and password";
+            }
+        }
+    }
+
+    Process {
+        id: upProc
+        running: false
+        command: ["true"]
+        onExited: (code) => {
+            if (code === 0)
+                root.saved();
+            else
+                root.errorText = "network saved but could not connect";
         }
     }
 
@@ -115,7 +164,33 @@ Column {
         return "wpa-psk";
     }
 
+    function addNetwork() {
+        const ssid = connName.trim();
+        if (ssid === "") {
+            errorText = "enter a network name (SSID)";
+            return;
+        }
+        if (security !== WifiSecurityType.Open && psk.length === 0) {
+            errorText = "enter the network password";
+            return;
+        }
+        errorText = "";
+        const args = ["connection", "add", "type", "wifi",
+            "con-name", ssid, "ssid", ssid,
+            "wifi.hidden", hidden ? "yes" : "no"];
+        if (security !== WifiSecurityType.Open) {
+            args.push("wifi-sec.key-mgmt", security === WifiSecurityType.Sae ? "sae" : "wpa-psk");
+            args.push("wifi-sec.psk", psk);
+        }
+        addProc.command = ["nmcli"].concat(args);
+        addProc.running = true;
+    }
+
     function commit() {
+        if (isNew) {
+            addNetwork();
+            return;
+        }
         if (!network)
             return;
         const key = securityKey();

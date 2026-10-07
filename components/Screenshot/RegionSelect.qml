@@ -152,7 +152,7 @@ PanelWindow {
                 anchors.centerIn: parent
                 color: Colors.on_surface
                 font.family: Fonts.fixed
-                font.pixelSize: 13
+                font.pixelSize: Math.round(13 * Settings.fontScale)
                 text: Math.round(root.selW) + " x " + Math.round(root.selH)
             }
         }

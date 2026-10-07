@@ -218,7 +218,7 @@ Item {
                     text: Clipboard.loading ? "loading…" : (Clipboard.query === "" ? "clipboard is empty" : "no matches found")
                     color: Colors.on_surface_variant
                     font.family: Fonts.regular
-                    font.pixelSize: Math.round(root.barHeight * 0.34)
+                    font.pixelSize: Math.round(root.barHeight * 0.34 * Settings.fontScale)
                 }
             }
 
@@ -253,7 +253,7 @@ Item {
                         selectionColor: Colors.primary
           selectedTextColor: Colors.on_primary
                         font.family: Fonts.regular
-                        font.pixelSize: Math.round(root.barHeight * 0.36)
+                        font.pixelSize: Math.round(root.barHeight * 0.36 * Settings.fontScale)
                         // scrollbar affordance: content height drives the flic
                     }
                 }
@@ -279,7 +279,7 @@ Item {
                     text: Clipboard.count === 0 ? "" : "select an item"
                     color: Colors.on_surface_variant
                     font.family: Fonts.regular
-                    font.pixelSize: Math.round(root.barHeight * 0.34)
+                    font.pixelSize: Math.round(root.barHeight * 0.34 * Settings.fontScale)
                 }
             }
         }
@@ -292,7 +292,7 @@ Item {
                 : "j/k select · y copy · g/G first/last · / search · esc close"
             color: Colors.on_surface_variant
             font.family: Fonts.regular
-            font.pixelSize: Math.round(root.barHeight * 0.3)
+            font.pixelSize: Math.round(root.barHeight * 0.3 * Settings.fontScale)
         }
     }
 }

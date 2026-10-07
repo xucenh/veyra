@@ -41,7 +41,7 @@ Column {
                 : "device"
             color: Colors.on_surface
             font.family: Fonts.regular
-            font.pixelSize: Math.round(root.barHeight * 0.5)
+            font.pixelSize: Math.round(root.barHeight * 0.5 * Settings.fontScale)
             font.bold: true
             elide: Text.ElideRight
         }
@@ -52,7 +52,7 @@ Column {
         text: root.device ? root.device.address : ""
       color: Colors.on_surface_variant
         font.family: Fonts.regular
-        font.pixelSize: Math.round(root.barHeight * 0.3)
+        font.pixelSize: Math.round(root.barHeight * 0.3 * Settings.fontScale)
     }
 
     FieldLabel {

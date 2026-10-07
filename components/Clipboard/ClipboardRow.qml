@@ -19,6 +19,7 @@ Item {
         color: root.selected ? Colors.primary : "transparent"
 
         Behavior on color {
+            enabled: Settings.animationsEnabled
             ColorAnimation { duration: 120 }
         }
     }
@@ -31,7 +32,7 @@ Item {
         text: root.entry && root.entry.ctype === "image" ? "\u{f03e}" : "\u{f0f0e}"
         color: root.selected ? Colors.on_primary : Colors.on_surface_variant
         font.family: Fonts.icons
-        font.pixelSize: 14
+        font.pixelSize: Math.round(14 * Settings.fontScale)
     }
 
     Text {
@@ -45,7 +46,7 @@ Item {
             : ""
         color: root.selected ? Colors.on_primary : Colors.on_surface
         font.family: Fonts.regular
-        font.pixelSize: 14
+        font.pixelSize: Math.round(14 * Settings.fontScale)
         elide: Text.ElideRight
     }
 }

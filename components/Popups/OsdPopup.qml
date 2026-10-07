@@ -44,7 +44,7 @@ PopupBase {
                 text: Osd.icon
                 color: Colors.on_surface
                 font.family: Fonts.icons
-                font.pixelSize: Math.round(root.barHeight * 0.55)
+                font.pixelSize: Math.round(root.barHeight * 0.55 * Settings.fontScale)
             }
         }
 
@@ -65,9 +65,11 @@ PopupBase {
                 color: Osd.muted ? Colors.outline : Colors.primary
 
                 Behavior on width {
+                    enabled: Settings.animationsEnabled
                     NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
                 }
                 Behavior on color {
+                    enabled: Settings.animationsEnabled
                     ColorAnimation { duration: 120 }
                 }
             }

@@ -70,7 +70,8 @@ WlSessionLockSurface {
             target: Lock
             function onFailCountChanged() {
                 field.clear();
-                shake.start();
+                if (Settings.animationsEnabled)
+                    shake.start();
             }
         }
 
@@ -90,7 +91,7 @@ WlSessionLockSurface {
                 text: Qt.formatDateTime(clock.date, "HH:mm")
                 color: Colors.on_background
                 font.family: Fonts.fixed
-                font.pixelSize: 76
+                font.pixelSize: Math.round(76 * Settings.fontScale)
                 font.bold: true
             }
 
@@ -99,7 +100,7 @@ WlSessionLockSurface {
                 text: Qt.formatDateTime(clock.date, "dddd, MMMM d")
                 color: Colors.on_surface_variant
                 font.family: Fonts.regular
-                font.pixelSize: 17
+                font.pixelSize: Math.round(17 * Settings.fontScale)
             }
 
             Item { width: 1; height: 10 }
@@ -123,7 +124,7 @@ WlSessionLockSurface {
                 text: Lock.errorLine
                 color: Colors.error
                 font.family: Fonts.regular
-                font.pixelSize: 14
+                font.pixelSize: Math.round(14 * Settings.fontScale)
             }
 
             Rectangle {
@@ -139,7 +140,7 @@ WlSessionLockSurface {
              text: Lock.kbLayout
                     color: Colors.on_surface_variant
                     font.family: Fonts.regular
-                    font.pixelSize: 13
+                    font.pixelSize: Math.round(13 * Settings.fontScale)
                     font.bold: true
                 }
             }
@@ -149,7 +150,7 @@ WlSessionLockSurface {
                 text: "press Enter to unlock"
                 color: Colors.on_surface_variant
                 font.family: Fonts.regular
-                font.pixelSize: 12
+                font.pixelSize: Math.round(12 * Settings.fontScale)
             }
         }
     }

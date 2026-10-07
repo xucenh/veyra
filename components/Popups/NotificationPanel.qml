@@ -62,7 +62,7 @@ Item {
                     ? "notifications (" + Notifications.count + ")" : "notifications"
                 color: Colors.on_surface
                 font.family: Fonts.regular
-                font.pixelSize: Math.round(root.barHeight * 0.46)
+                font.pixelSize: Math.round(root.barHeight * 0.46 * Settings.fontScale)
                 font.bold: true
                 elide: Text.ElideRight
             }
@@ -94,7 +94,7 @@ Item {
                 : "no notifications"
           color: Colors.on_surface_variant
             font.family: Fonts.regular
-            font.pixelSize: Math.round(root.barHeight * 0.34)
+            font.pixelSize: Math.round(root.barHeight * 0.34 * Settings.fontScale)
             wrapMode: Text.WordWrap
         }
 
@@ -117,13 +117,20 @@ Item {
                 values: Notifications.entries
             }
 
-            add: Transition {
+            add: Settings.animationsEnabled ? addTrans : null
+            remove: Settings.animationsEnabled ? removeTrans : null
+            displaced: Settings.animationsEnabled ? displacedTrans : null
+
+            Transition {
+                id: addTrans
                 NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 220; easing.type: Easing.OutCubic }
             }
-            remove: Transition {
+            Transition {
+                id: removeTrans
                 NumberAnimation { property: "opacity"; to: 0; duration: 180; easing.type: Easing.OutCubic }
             }
-            displaced: Transition {
+            Transition {
+                id: displacedTrans
                 NumberAnimation { property: "y"; duration: 220; easing.type: Easing.OutCubic }
             }
 

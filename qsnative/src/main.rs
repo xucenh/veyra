@@ -7,6 +7,7 @@ use std::time::{Duration, SystemTime};
 
 mod clipboard;
 mod nightlight;
+mod settings;
 
 const DEFAULT_REL: &str = ".config/quickshell/matugen.colors";
 const WALLPAPER_REL: &str = ".config/quickshell/wallpaper.state";
@@ -186,7 +187,7 @@ fn ensure_all() -> Result<(), String> {
 /// shared, so a crash/debug story per subsystem is unchanged.
 fn cmd_daemon() -> Result<(), String> {
     let workers: Vec<(&str, fn() -> Result<(), String>)> =
-        vec![("watch", cmd_watch), ("nightlight", nightlight::daemon), ("clipboard", clipboard::daemon)];
+        vec![("watch", cmd_watch), ("settings-watch", settings::watch), ("nightlight", nightlight::daemon), ("clipboard", clipboard::daemon)];
     let mut handles = Vec::new();
     for (name, run) in workers {
         handles.push(thread::spawn(move || {
@@ -278,12 +279,20 @@ fn main() {
             Some("ping") => clipboard::ping(),
             other => Err(format!("unknown clipboard mode {other:?} (daemon|ping)")),
         },
+        "settings" => match env::args().nth(2).as_deref() {
+            Some("get") => settings::get(),
+            Some("set") => match env::args().nth(3) {
+                Some(v) => settings::set(&v),
+                None => Err("settings set: missing JSON".into()),
+            },
+            other => Err(format!("unknown settings mode {other:?} (get|set)")),
+        },
         "ensure" => match env::args().nth(2).as_deref() {
             Some(kind @ ("nightlight" | "clipboard")) => ensure_daemon(kind),
             other => Err(format!("unknown ensure target {other:?} (nightlight|clipboard)")),
         },
         other => Err(format!(
-            "unknown mode '{other}' (read|send|watch|daemon|wallpaper|nightlight|clipboard|ensure|ensure-daemon)"
+            "unknown mode '{other}' (read|send|watch|daemon|wallpaper|nightlight|clipboard|settings|ensure|ensure-daemon)"
         )),
     };
     if let Err(e) = result {

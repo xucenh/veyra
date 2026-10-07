@@ -59,7 +59,7 @@ Item {
                         text: "\u{f0f3}"
                         color: root.urgencyColor
                         font.family: Fonts.icons
-                        font.pixelSize: 13
+                        font.pixelSize: Math.round(13 * Settings.fontScale)
                     }
                 }
 
@@ -69,7 +69,7 @@ Item {
                     text: root.entry ? (root.entry.app || "notification") : ""
                     color: Colors.on_surface_variant
                     font.family: Fonts.regular
-                    font.pixelSize: 12
+                    font.pixelSize: Math.round(12 * Settings.fontScale)
                     elide: Text.ElideRight
                 }
 
@@ -79,7 +79,7 @@ Item {
                     text: root.entry ? root.entry.relTime: ""
                     color: Colors.outline
                     font.family: Fonts.regular
-                    font.pixelSize: 11
+                    font.pixelSize: Math.round(11 * Settings.fontScale)
                 }
 
                 // Expand toggle, only when the body actually overflows.
@@ -98,7 +98,7 @@ Item {
                         rotation: root.expanded ? 180 : 0
                         color: expandArea.containsMouse ? Colors.primary : Colors.on_surface_variant
                         font.family: Fonts.icons
-                        font.pixelSize: 13
+                        font.pixelSize: Math.round(13 * Settings.fontScale)
                     }
 
                     MouseArea {
@@ -123,7 +123,7 @@ Item {
                         text: "\u{f01b4}"
                         color: removeArea.containsMouse ? Colors.error : Colors.on_surface_variant
                         font.family: Fonts.icons
-                        font.pixelSize: 13
+                        font.pixelSize: Math.round(13 * Settings.fontScale)
                     }
 
                     MouseArea {
@@ -148,7 +148,7 @@ Item {
           text: root.entry ? root.entry.summary : ""
                 color: Colors.on_surface
                 font.family: Fonts.regular
-                font.pixelSize: 14
+                font.pixelSize: Math.round(14 * Settings.fontScale)
                 font.bold: true
                 elide: Text.ElideRight
             }
@@ -160,7 +160,7 @@ Item {
                 text: root.cleanBody
                 color: Colors.on_surface_variant
                 font.family: Fonts.regular
-                font.pixelSize: 12
+                font.pixelSize: Math.round(12 * Settings.fontScale)
                 wrapMode: Text.Wrap
                 maximumLineCount: root.expanded ? -1 : 3
                 elide: root.expanded ? Text.ElideNone : Text.ElideRight
@@ -191,7 +191,7 @@ Item {
                         text: "\u{f02e9}"
                         color: Colors.outline
                         font.family: Fonts.icons
-                        font.pixelSize: 18
+                        font.pixelSize: Math.round(18 * Settings.fontScale)
                     }
                 }
             }
@@ -229,6 +229,7 @@ Item {
                         color: actionArea.containsMouse ? Colors.primary : Colors.surface_container_highest
 
                         Behavior on color {
+                            enabled: Settings.animationsEnabled
                             ColorAnimation {
                                 duration: 140
                             }
@@ -252,7 +253,7 @@ Item {
                                 text: actionBtn.modelData.text || ""
                                 color: actionArea.containsMouse ? Colors.on_primary : Colors.on_surface
                                 font.family: Fonts.regular
-                                font.pixelSize: 11
+                                font.pixelSize: Math.round(11 * Settings.fontScale)
                             }
                         }
 
@@ -292,7 +293,7 @@ Item {
                         verticalAlignment: TextInput.AlignVCenter
                         color: Colors.on_surface
                         font.family: Fonts.regular
-                        font.pixelSize: 12
+                        font.pixelSize: Math.round(12 * Settings.fontScale)
                         selectByMouse: true
                         clip: true
             Text {
@@ -301,7 +302,7 @@ Item {
                             text: root.entry ? root.entry.inlineReplyPlaceholder : "Reply"
                             color: Colors.outline
                             font.family: Fonts.regular
-                            font.pixelSize: 12
+                            font.pixelSize: Math.round(12 * Settings.fontScale)
                         }
                         Keys.onReturnPressed: {
                             root.entry.sendReply(text);
@@ -322,7 +323,7 @@ Item {
                         text: "\u{f048a}"
                         color: Colors.on_primary
                         font.family: Fonts.icons
-                        font.pixelSize: 13
+                        font.pixelSize: Math.round(13 * Settings.fontScale)
                     }
 
                     MouseArea {

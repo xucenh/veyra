@@ -35,6 +35,7 @@ Item {
             ? Colors.surface_container_high : "transparent"
 
         Behavior on color {
+            enabled: Settings.animationsEnabled
             ColorAnimation { duration: 150 }
         }
     }
@@ -46,12 +47,13 @@ Item {
 
         TintedIcon {
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.round(root.barHeight * 0.79)
+            width: Math.round(root.barHeight * 0.79 * Settings.iconScale)
             height: width
             path: root.icon
             tint: root.tint
 
             Behavior on tint {
+                enabled: Settings.animationsEnabled
                 ColorAnimation {
                     duration: 220
                     easing.type: Easing.InOutQuad
@@ -64,10 +66,11 @@ Item {
             text: Math.round(root.percentage) + "%"
             color: root.tint
             font.family: Fonts.fixed
-            font.pixelSize: Math.round(root.barHeight * 0.4)
+            font.pixelSize: Math.round(root.barHeight * 0.4 * Settings.fontScale)
             font.bold: true
 
             Behavior on color {
+                enabled: Settings.animationsEnabled
                 ColorAnimation {
                     duration: 220
                     easing.type: Easing.InOutQuad

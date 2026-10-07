@@ -60,9 +60,10 @@ Item {
                 text: "\u{f0594}"
                 color: NightLight.enabled ? Colors.primary : Colors.on_surface
                 font.family: Fonts.icons
-                font.pixelSize: Math.round(root.barHeight * 0.5)
+                font.pixelSize: Math.round(root.barHeight * 0.5 * Settings.fontScale)
 
                 Behavior on color {
+                    enabled: Settings.animationsEnabled
                     ColorAnimation { duration: 150 }
                 }
             }
@@ -73,7 +74,7 @@ Item {
                 text: "night light"
                 color: Colors.on_surface
                 font.family: Fonts.regular
-                font.pixelSize: Math.round(root.barHeight * 0.46)
+                font.pixelSize: Math.round(root.barHeight * 0.46 * Settings.fontScale)
                 font.bold: true
                 elide: Text.ElideRight
             }
@@ -128,6 +129,7 @@ Item {
                         NightLight.temperature === modelData.temp
 
                     Behavior on color {
+                        enabled: Settings.animationsEnabled
                         ColorAnimation { duration: 150 }
                     }
 
@@ -136,7 +138,7 @@ Item {
                         text: modelData.label
                         color: parent.selected ? Colors.on_primary : Colors.on_surface
                         font.family: Fonts.regular
-                        font.pixelSize: Math.round(root.barHeight * 0.32)
+                        font.pixelSize: Math.round(root.barHeight * 0.32 * Settings.fontScale)
                         font.bold: parent.selected
                     }
 
@@ -162,7 +164,7 @@ Item {
                 : "off \u2014 tap a preset or the switch to enable"
             color: Colors.on_surface_variant
             font.family: Fonts.regular
-            font.pixelSize: Math.round(root.barHeight * 0.28)
+            font.pixelSize: Math.round(root.barHeight * 0.28 * Settings.fontScale)
             elide: Text.ElideRight
         }
     }

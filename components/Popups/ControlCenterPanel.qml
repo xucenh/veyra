@@ -137,7 +137,7 @@ Item {
                 active: Networking.wifiEnabled && !NetStatus.wifiHardwareBlocked
                 onActivated: {
                     if (!NetStatus.wifiHardwareBlocked)
-                        Networking.wifiEnabled = !Networking.wifiEnabled;
+                        NetStatus.setWifiEnabled(!Networking.wifiEnabled);
                 }
                 onSecondaryActivated: root.requestPanel("network")
             }
@@ -152,7 +152,7 @@ Item {
                 active: BluetoothStatus.enabled
                 onActivated: {
                     if (BluetoothStatus.hasAdapter)
-                        BluetoothStatus.adapter.enabled = !BluetoothStatus.enabled;
+                        BluetoothStatus.setEnabled(!BluetoothStatus.enabled);
                 }
                 onSecondaryActivated: root.requestPanel("bluetooth")
             }
@@ -215,8 +215,12 @@ Item {
     }
 
     // The panels live in the shared host: swap content in place, keeping the
-    // single surface and focus grab alive.
+    // single surface, position and focus grab alive — the new panel opens at
+    // THIS seat, not under its own tray icon. current is synced AFTER the
+    // swap (the shell router skips hosts already showing it), so later
+    // same-name toggles close correctly instead of needing two presses.
     function requestPanel(name) {
-        root.host.openPanel(name, -1);
+        root.host.openPanelInPlace(name);
+        Panels.current = name;
     }
 }

@@ -100,7 +100,7 @@ PopupBase {
             // measure lands correctly.
             root.openInternal();
         } else if (root.activeName !== name) {
-            root.swapTo(name);
+            root.swapTo(name, false);
         } else {
             glideAnim.stop();
             glideAnim.from = root.shellShiftX;
@@ -170,20 +170,37 @@ PopupBase {
         return Math.max(minX, Math.min(centerX, maxX)) - winW / 2;
     }
 
+    // Swap to a panel without moving: same content/size/fade swap as below,
+    // but the shell stays exactly where it is. Used when navigating from
+    // inside the control center — the new panel opens at the control
+    // center's seat, not under its own tray icon.
+    function openPanelInPlace(name: string) {
+        if (!root.isOpen) {
+            root.openPanel(name, -1);
+            return;
+        }
+        if (root.activeName !== name)
+            root.swapTo(name, true);
+    }
+
     // Swap content while open: old fades out (deactivated at once so scans
     // stop), the shell glides to the new seat while easing to the new size,
     // new fades in and takes focus. Position, width and height share the same
     // 260ms OutCubic so they start and end together. The surface and the
-    // focus grab are never touched.
-    function swapTo(name: string) {
+    // focus grab are never touched. stay=true skips the glide (in-place).
+    function swapTo(name: string, stay: bool) {
         root.finalizeFade();
         const old = root.currentItem;
         if (old)
             old.active = false;
         root.activeName = name;
-        glideAnim.from = root.shellShiftX;
-        glideAnim.to = root.seatFor(name);
-        glideAnim.restart();
+        if (stay) {
+            glideAnim.stop();
+        } else {
+            glideAnim.from = root.shellShiftX;
+            glideAnim.to = root.seatFor(name);
+            glideAnim.restart();
+        }
         const fresh = root.currentItem;
         if (old && fresh && old !== fresh) {
             root.fadingItem = old;
@@ -248,7 +265,7 @@ PopupBase {
         id: fadeOut
         property: "opacity"
         to: 0
-        duration: 150
+        duration: Settings.animationsEnabled ? 150 : 0
         easing.type: Easing.OutCubic
         onFinished: {
             if (root.fadingItem) {
@@ -268,7 +285,7 @@ PopupBase {
         id: fadeIn
         property: "opacity"
         to: 1
-        duration: 180
+        duration: Settings.animationsEnabled ? 180 : 0
         easing.type: Easing.OutCubic
     }
 
@@ -278,7 +295,7 @@ PopupBase {
         id: glideAnim
         target: root
         property: "shellShiftX"
-        duration: 260
+        duration: Settings.animationsEnabled ? 260 : 0
         easing.type: Easing.OutCubic
     }
 

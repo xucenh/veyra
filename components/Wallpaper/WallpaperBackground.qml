@@ -34,6 +34,7 @@ PanelWindow {
         sourceSize.height: Math.round(root.height * 1.2)
 
         Behavior on opacity {
+            enabled: Settings.animationsEnabled
             NumberAnimation { duration: 250; easing.type: Easing.OutCubic }
         }
     }

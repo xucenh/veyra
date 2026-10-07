@@ -7,7 +7,7 @@ import qs.services
 //
 // A dedicated overlay window is used instead of PopupBase because toasts must
 // never take keyboard focus (you keep typing in your app) and the bar surface is
-// only 36px tall.
+// only one bar-height tall.
 //
 // Behaviour:
 //   - the queue is newest-first, so a fresh toast lands at the TOP and pushes
@@ -33,7 +33,7 @@ PanelWindow {
 
     screen: root.targetScreen
 
-    readonly property int barHeight: 36
+    readonly property int barHeight: Settings.barHeight
     readonly property int gap: Notifications.toastGap
 
     // Screen-space list, newest first — the same order as the model.
@@ -137,6 +137,7 @@ PanelWindow {
                 y: root.slotY(index)
 
                 Behavior on y {
+                    enabled: Settings.animationsEnabled
                     NumberAnimation { duration: 300; easing.type: Easing.OutCubic }
                 }
 
@@ -151,9 +152,11 @@ PanelWindow {
                     opacity: slot.entered ? (slot.entry.toastState === "hiding" ? 0 : 1) : 0
 
                     Behavior on y {
+                        enabled: Settings.animationsEnabled
                         NumberAnimation { duration: 250; easing.type: Easing.OutCubic }
                     }
                     Behavior on opacity {
+                        enabled: Settings.animationsEnabled
                         NumberAnimation { duration: 250; easing.type: Easing.OutCubic }
                     }
                 }

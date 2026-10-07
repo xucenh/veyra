@@ -36,6 +36,36 @@ Singleton {
     property var appsSorted: []
     property string tsv: ""
 
+    // Extra searchable tokens beyond the display name: the exec binary name
+    // (so "nautilus" finds Files) and the app-id tail (flatpak-style
+    // commands). Deliberately nothing else — genericName/keywords/comment are
+    // long free text and let fuzzy matching scatter-match unrelated apps.
+    function searchTokens(entry) {
+        const out = [];
+        const push = s => {
+            const t = String(s === undefined || s === null ? "" : s).trim();
+            if (t !== "" && out.indexOf(t) === -1)
+                out.push(t);
+        };
+        const wrappers = ["sh", "bash", "dash", "env", "flatpak", "snap", "nohup", "run"];
+        const cmd = entry.command || [];
+        for (const tok of cmd) {
+            const s = String(tok || "");
+            if (s === "" || s.startsWith("-") || s.startsWith("%"))
+                continue;
+            const base = s.substring(s.lastIndexOf("/") + 1);
+            if (base === "" || wrappers.indexOf(base) !== -1)
+                continue;
+            push(base);
+            if (out.length >= 2)
+                break;
+        }
+        const tail = String(entry.id || "").split(/[.\/]/).pop();
+        if (tail && tail !== entry.id)
+            push(tail);
+        return out;
+    }
+
     function rebuild() {
         const map = ({});
         const lines = [];
@@ -48,6 +78,7 @@ Singleton {
                 id: e.id,
                 name: e.name || e.id,
                 line: sanitize(e.id) + "\t" + sanitize(e.name || e.id)
+                    + "\t" + sanitize(root.searchTokens(e).join(" "))
             });
         }
 

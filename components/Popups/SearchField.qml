@@ -42,7 +42,7 @@ Rectangle {
         text: root.active ? root.activePlaceholder : root.idlePlaceholder
         color: Colors.on_surface_variant
         font.family: Fonts.regular
-        font.pixelSize: Math.round(root.barHeight * 0.38)
+        font.pixelSize: Math.round(root.barHeight * 0.38 * Settings.fontScale)
     }
 
     TextInput {
@@ -55,7 +55,7 @@ Rectangle {
         focus: root.active
         color: Colors.on_surface
         font.family: Fonts.regular
-        font.pixelSize: Math.round(root.barHeight * 0.42)
+        font.pixelSize: Math.round(root.barHeight * 0.42 * Settings.fontScale)
         selectionColor: Colors.primary
         selectedTextColor: Colors.on_primary
         clip: true
@@ -75,6 +75,6 @@ Rectangle {
         text: root.countText
         color: Colors.on_surface_variant
         font.family: Fonts.regular
-        font.pixelSize: Math.round(root.barHeight * 0.34)
+        font.pixelSize: Math.round(root.barHeight * 0.34 * Settings.fontScale)
     }
 }

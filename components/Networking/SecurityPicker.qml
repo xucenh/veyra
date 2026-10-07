@@ -44,7 +44,7 @@ Item {
         text: root.label
         color: Colors.on_surface_variant
         font.family: Fonts.regular
-        font.pixelSize: Math.round(root.barHeight * 0.32)
+        font.pixelSize: Math.round(root.barHeight * 0.32 * Settings.fontScale)
     }
 
     Rectangle {
@@ -66,7 +66,7 @@ Item {
             text: root.labelOf(root.value)
           color: Colors.on_surface
             font.family: Fonts.regular
-            font.pixelSize: Math.round(root.barHeight * 0.4)
+            font.pixelSize: Math.round(root.barHeight * 0.4 * Settings.fontScale)
         }
 
         Text {
@@ -77,9 +77,10 @@ Item {
             rotation: root.open ? 180 : 0
             color: Colors.on_surface_variant
             font.family: Fonts.icons
-            font.pixelSize: Math.round(root.barHeight * 0.38)
+            font.pixelSize: Math.round(root.barHeight * 0.38 * Settings.fontScale)
 
             Behavior on rotation {
+                enabled: Settings.animationsEnabled
                 NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
             }
         }
@@ -128,7 +129,7 @@ Item {
                         text: modelData.label
  color: modelData.key === root.value ? Colors.primary : Colors.on_surface
                         font.family: Fonts.regular
-                        font.pixelSize: Math.round(root.barHeight * 0.38)
+                        font.pixelSize: Math.round(root.barHeight * 0.38 * Settings.fontScale)
                     }
 
                     MouseArea {

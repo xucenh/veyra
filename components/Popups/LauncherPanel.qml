@@ -176,7 +176,7 @@ Item {
             text: Launcher.filtering ? "searching…" : "no applications found"
             color: Colors.on_surface_variant
             font.family: Fonts.regular
-            font.pixelSize: Math.round(root.barHeight * 0.34)
+            font.pixelSize: Math.round(root.barHeight * 0.34 * Settings.fontScale)
         }
 
         Text {
@@ -187,7 +187,7 @@ Item {
                 : "j/k select · enter launch · / or i search · esc close · ctrl+c close"
       color: Colors.on_surface_variant
             font.family: Fonts.regular
-            font.pixelSize: Math.round(root.barHeight * 0.3)
+            font.pixelSize: Math.round(root.barHeight * 0.3 * Settings.fontScale)
         }
     }
 }

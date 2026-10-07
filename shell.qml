@@ -13,6 +13,7 @@ import qs.components.Wallpaper
 import qs.components.Notifications
 import qs.components.Screenshot
 import qs.components.Lock
+import qs.components.Settings
 
 ShellRoot {
     id: root
@@ -78,6 +79,13 @@ ShellRoot {
     // ignored by design, and a crash bricks to solid color (secure by default).
     readonly property var lockService: Lock
 
+    // Appearance settings: instantiate at boot so `qs ipc call settings get`
+    // restores bar/font/icon scales before the first frame, and the watch
+    // push (`settings update`) always lands.
+    readonly property var settingsService: Settings
+
+    SettingsWindow {}
+
     // Pre-warm screencopy so the lock screen's first frame capture succeeds
     // (backend init fails if the first capture happens while locked).
     ScreencopyView {
@@ -135,7 +143,7 @@ ShellRoot {
                 return;
             if (Panels.current === "")
                 target.closeHost();
-            else
+            else if (!(target.hostOpen && target.hostPanel === Panels.current))
                 target.openHostPanel(Panels.current, Panels.openX);
         }
     }

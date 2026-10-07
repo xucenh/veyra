@@ -122,7 +122,7 @@ Item {
 
             TintedIcon {
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.round(root.barHeight * 0.9)
+                width: Math.round(root.barHeight * 0.9 * Settings.iconScale)
                 height: width
                 path: Power.batteryIcon(root.pct, root.charging, !UPower.onBattery, root.ready)
                 tint: root.ready && root.pct < 20 ? Colors.error : Colors.on_surface
@@ -141,7 +141,7 @@ Item {
                         text: root.pct + "%"
                         color: Colors.on_surface
                         font.family: Fonts.regular
-                        font.pixelSize: Math.round(root.barHeight * 0.62)
+                        font.pixelSize: Math.round(root.barHeight * 0.62 * Settings.fontScale)
                         font.bold: true
                     }
 
@@ -151,7 +151,7 @@ Item {
                         color: root.charging || root.full
       ? Colors.primary : Colors.on_surface_variant
                         font.family: Fonts.regular
-                        font.pixelSize: Math.round(root.barHeight * 0.34)
+                        font.pixelSize: Math.round(root.barHeight * 0.34 * Settings.fontScale)
                     }
                 }
 
@@ -160,7 +160,7 @@ Item {
                     text: root.timeText
                     color: Colors.on_surface_variant
                     font.family: Fonts.regular
-                    font.pixelSize: Math.round(root.barHeight * 0.32)
+                    font.pixelSize: Math.round(root.barHeight * 0.32 * Settings.fontScale)
                 }
             }
         }
@@ -181,9 +181,11 @@ Item {
                 color: root.pct <= 15 ? Colors.error : Colors.primary
 
                 Behavior on width {
+                    enabled: Settings.animationsEnabled
                     NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
                 }
                 Behavior on color {
+                    enabled: Settings.animationsEnabled
                     ColorAnimation { duration: 200 }
                 }
             }
@@ -205,7 +207,7 @@ Item {
             visible: text !== ""
             color: Colors.on_surface_variant
             font.family: Fonts.regular
-            font.pixelSize: Math.round(root.barHeight * 0.3)
+            font.pixelSize: Math.round(root.barHeight * 0.3 * Settings.fontScale)
             elide: Text.ElideRight
         }
 
@@ -216,7 +218,7 @@ Item {
             text: "power mode"
             color: Colors.on_surface_variant
             font.family: Fonts.regular
-            font.pixelSize: Math.round(root.barHeight * 0.3)
+            font.pixelSize: Math.round(root.barHeight * 0.3 * Settings.fontScale)
             font.bold: true
         }
 
@@ -266,7 +268,7 @@ Item {
                     PowerProfiles.degradationReason).toLowerCase()
             color: Colors.error
             font.family: Fonts.regular
-            font.pixelSize: Math.round(root.barHeight * 0.3)
+            font.pixelSize: Math.round(root.barHeight * 0.3 * Settings.fontScale)
             wrapMode: Text.WordWrap
         }
 
@@ -277,7 +279,7 @@ Item {
             text: "fan"
             color: Colors.on_surface_variant
             font.family: Fonts.regular
-            font.pixelSize: Math.round(root.barHeight * 0.3)
+            font.pixelSize: Math.round(root.barHeight * 0.3 * Settings.fontScale)
             font.bold: true
         }
 

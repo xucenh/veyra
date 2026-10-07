@@ -20,6 +20,7 @@ Rectangle {
     border.color: root.accent ? Colors.primary : Colors.outline_variant
 
     Behavior on color {
+        enabled: Settings.animationsEnabled
         ColorAnimation { duration: 140; easing.type: Easing.InOutQuad }
     }
 
@@ -29,7 +30,7 @@ Rectangle {
         text: root.label
         color: root.accent ? Colors.on_primary : Colors.on_surface
         font.family: Fonts.regular
-        font.pixelSize: Math.round(root.barHeight * 0.36)
+        font.pixelSize: Math.round(root.barHeight * 0.36 * Settings.fontScale)
         font.bold: root.accent
     }
 

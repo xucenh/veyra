@@ -25,7 +25,7 @@ PanelWindow {
         right: floating ? 100 : 0
     }
 
-    implicitHeight: 36
+    implicitHeight: Settings.barHeight
     color: floating ? "transparent" : Colors.background
     // Render above normal windows (default Top layer); tiled windows still
     // avoid the bar via exclusiveZone.
@@ -201,6 +201,11 @@ PanelWindow {
             osdPopup.close();
         }
     }
+
+    // Host state for shell.qml's routing (ids are file-private, so the raw
+    // popupHost id cannot be read from outside the Bar).
+    readonly property bool hostOpen: popupHost.isOpen
+    readonly property string hostPanel: popupHost.activeName
 
     // Entry points for shell.qml's Panels.current routing: open (or swap to)
     // a panel on this bar, or close the host.

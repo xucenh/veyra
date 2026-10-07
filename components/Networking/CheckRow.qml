@@ -29,6 +29,7 @@ Rectangle {
             border.color: root.checked ? Colors.primary : Colors.outline
 
             Behavior on color {
+                enabled: Settings.animationsEnabled
                 ColorAnimation { duration: 150 }
             }
 
@@ -38,7 +39,7 @@ Rectangle {
                 text: "\u{f012c}"
                 color: Colors.on_primary
                 font.family: Fonts.icons
-                font.pixelSize: Math.round(root.barHeight * 0.32)
+                font.pixelSize: Math.round(root.barHeight * 0.32 * Settings.fontScale)
             }
         }
 
@@ -47,7 +48,7 @@ Rectangle {
             text: root.label
             color: Colors.on_surface
             font.family: Fonts.regular
-            font.pixelSize: Math.round(root.barHeight * 0.38)
+            font.pixelSize: Math.round(root.barHeight * 0.38 * Settings.fontScale)
         }
     }
 

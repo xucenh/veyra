@@ -30,6 +30,7 @@ Rectangle {
     opacity: root.interactive ? 1 : 0.6
 
     Behavior on color {
+        enabled: Settings.animationsEnabled
         ColorAnimation {
             duration: 150
         }
@@ -40,7 +41,7 @@ Rectangle {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.verticalCenter: parent.verticalCenter
         visible: root.isSvg
-        width: Math.round(parent.height * 0.54)
+        width: Math.round(parent.height * 0.54 * Settings.iconScale)
         height: width
         path: root.iconSource
         tint: root.active ? Colors.on_primary : Colors.on_surface
@@ -54,15 +55,17 @@ Rectangle {
         text: root.glyph
         color: root.active ? Colors.on_primary : Colors.on_surface
         font.family: Fonts.icons
-        font.pixelSize: Math.round(parent.height * 0.324)
+        font.pixelSize: Math.round(parent.height * 0.324 * Settings.fontScale)
 
         Behavior on color {
+            enabled: Settings.animationsEnabled
             ColorAnimation {
                 duration: 150
             }
         }
 
         Behavior on text {
+            enabled: Settings.animationsEnabled
             SequentialAnimation {
                 NumberAnimation {
                     target: glyphText
@@ -90,11 +93,12 @@ Rectangle {
         text: root.detail
         color: root.active ? Colors.on_primary : Colors.on_surface_variant
         font.family: Fonts.regular
-        font.pixelSize: Math.round(root.barHeight * 0.26)
+        font.pixelSize: Math.round(root.barHeight * 0.26 * Settings.fontScale)
         horizontalAlignment: Text.AlignHCenter
         elide: Text.ElideRight
 
         Behavior on color {
+            enabled: Settings.animationsEnabled
             ColorAnimation {
                 duration: 150
             }

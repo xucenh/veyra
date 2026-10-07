@@ -36,7 +36,7 @@ Rectangle {
         }
         opacity: root.inMonth ? 1 : 0.4
         font.family: Fonts.fixed
-        font.pixelSize: Math.round(root.barHeight * 0.4)
+        font.pixelSize: Math.round(root.barHeight * 0.4 * Settings.fontScale)
         font.bold: root.isToday || root.isSelected
     }
 

@@ -20,8 +20,13 @@ Rectangle {
     readonly property bool connecting: state === BluetoothDeviceState.Connecting
     readonly property bool disconnecting: state === BluetoothDeviceState.Disconnecting
     readonly property bool connected: state === BluetoothDeviceState.Connected
-    readonly property bool busy: connecting || disconnecting
+    readonly property bool pairing: !!device && device.pairing
+    // Pairing keeps state Disconnected, so it must be part of busy —
+    // otherwise the button still says "pair" mid-pairing and pressing it
+    // routes to activate() -> cancelPair(), killing the attempt just started.
+    readonly property bool busy: connecting || disconnecting || pairing
     readonly property bool paired: !!device && (device.paired || device.bonded)
+    readonly property bool blocked: !!device && device.blocked
     readonly property string displayName: device
         ? (device.name || device.deviceName || "unknown") : ""
 
@@ -35,9 +40,9 @@ Rectangle {
         return BluetoothStatus.iconDir + "/bluetooth.svg";
     }
 
-    // Action button mode: paire?/connect/cancel/disconnect.
+    // Action button mode: pair/connect/cancel/disconnect.
     readonly property string action: {
-        if (connecting)
+        if (connecting || pairing)
             return "cancel";
         if (connected)
             return "disconnect";
@@ -91,7 +96,7 @@ Rectangle {
 
         TintedIcon {
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.round(root.barHeight * 0.44)
+            width: Math.round(root.barHeight * 0.44 * Settings.iconScale)
             height: width
             path: root.icon
             tint: root.connected ? Colors.on_primary : Colors.on_surface_variant
@@ -107,7 +112,7 @@ Rectangle {
                 text: root.displayName
                 color: root.connected ? Colors.on_primary : Colors.on_surface
                 font.family: Fonts.regular
-                font.pixelSize: Math.round(root.barHeight * 0.4)
+                font.pixelSize: Math.round(root.barHeight * 0.4 * Settings.fontScale)
                 font.bold: root.connected
                 elide: Text.ElideRight
             }
@@ -120,7 +125,7 @@ Rectangle {
                     : root.connected ? Colors.on_primary
                : Colors.on_surface_variant
                 font.family: Fonts.regular
-                font.pixelSize: Math.round(root.barHeight * 0.32)
+                font.pixelSize: Math.round(root.barHeight * 0.32 * Settings.fontScale)
             }
         }
 
@@ -133,7 +138,9 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 barHeight: root.barHeight
                 accent: root.connected
-                visible: !root.busy
+                // No dead "pair" button: activate() no-ops pairing on blocked
+                // devices (mirrors DankMaterialShell's "Cannot pair" state).
+                visible: !root.busy && !(root.action === "pair" && root.blocked)
                 label: root.actionLabel
                 onActivated: {
                     if (root.action === "disconnect")
