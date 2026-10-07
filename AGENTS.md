@@ -77,7 +77,8 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   │   ├── ControlTile.qml    square toggle tile (left/right click)
 │   │   └── MediaBlock.qml     media player block (live `Media`, click opens panel)
 │   ├── Bar/
-│   │   ├── Bar.qml        top bar (PanelWindow, per-screen, aboveWindows:true = over windows)
+│   │   ├── Bar.qml        transparent PanelWindow: exclusiveZone reserve + parent of every popup
+│   │   ├── BarPopup.qml   the bar itself: unique raw PopupWindow (NOT PopupBase), pill + zones
 │   │   ├── MediaTray.qml  track pill right of workspaces (left: panel, right: toggle; art thumb is a ClippingRectangle circle)
 │   │   ├── Workspaces.qml workspace pills + sliding indicator
 │   │   ├── Clock.qml      centered time (SystemClock, Minutes)
@@ -161,6 +162,36 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 - `shell.qml` needs `//@ pragma UseQApplication`; imports `QtQuick`, `Quickshell`,
   `Quickshell.Io`.
 - Verified: `qs ipc show` -> `target colors`, `function update(json: string)`.
+
+## Bar
+- Split: `Bar.qml` root is a transparent `PanelWindow` (anchors/margins/
+  exclusiveZone/`aboveWindows` unchanged) that reserves input space and parents
+  EVERY popup (`PopupHost`, `OsdPopup`, `PolkitPanel` all keep
+  `anchorWindow: bar`). The visible bar is `BarPopup.qml`, a unique raw
+  `PopupWindow` (NOT `PopupBase`: always `visible: true`, no open/close, no
+  focus grab) centered on the panel (`rect.x = panel width / 2`, `rect.y =
+  -elevationMargin`, `Edges.Top` + gravity `Bottom`, `PopupAdjustment.None`).
+- Same transparent frame + drop shadow as `PopupBase`: `elevationMargin` (40)
+  frame around the pill, single `RectangularShadow` (pill radius, blur 24,
+  offset 10,12, 40% black, static — no fade/slide bindings,
+  `visible: Settings.shadowsEnabled`), `mask: Region {
+  item: pill }` keeps the frame click-through. The pill itself
+  (`Colors.surface`, `radius: height/2`) covers the panel exactly.
+- Zones (left/center/right Rows) live in `BarPopup` via its
+  `default property alias content: foreground.data` (same pattern as
+  `PopupBase`); `foreground` fills the pill (NOT the surface) and is exposed
+  as `contentBase`. Ids stay file-scoped to `Bar.qml`, so `anchorMap` is
+  unchanged. Right-click `MouseArea` sits in the pill before the injected
+  content (click x is pill-local = panel-local, matching `openAt(x)`).
+- `PopupBase.anchorContentItem`: mapping base for anchor items. Bar sets it to
+  `barPopup.contentBase` on all three popups (pill geometry = panel-local
+  coordinates); null falls back to `win.contentItem`. Read in
+  `PopupBase.updateAnchorRect` and `PopupHost.seatFor`.
+- Floating vs sticky: `Settings.barFloating` (bool, default true, persisted;
+  toggle in the settings window "bar" section). Floating = 3px top + 100px
+  side margins, pill radius `height/2`; sticky = zero margins (full-width bar),
+  pill radius 0. `BarPopup.radius` follows it (pill + shadow); the panel's
+  `exclusiveZone` is unchanged either way.
 
 ## Workspaces component notes
 - Source: `Hyprland.workspaces` (ObjectModel, sorted by id), `Hyprland.toplevels`,
@@ -304,6 +335,10 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   made the panel take its real height only after being opened once. Setting the
   height while `isOpen` is still false (Behavior disabled) makes it land
   instantly; the fade-in follows. The surface is sized once per open.
+- **Never re-run the open sequence while open**: `openInternal()` early-returns
+  when `isOpen && visible`. Rapid callers (OSD volume ticks while holding the
+  key hit `open()` per tick) would otherwise reset `settledWidth/Height` to 0
+  each time and pulse the shell through its height/width Behaviors = flicker.
 - Child item stacking: a full-size `MouseArea` (row click/hover) MUST be declared
   BEFORE the clickable children, else it covers their MouseAreas and eats clicks.
 - **Shared host (`components/Popups/PopupHost.qml`, one per bar)**: the 12
@@ -1313,12 +1348,13 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 
 ## Settings
 - `services/Settings.qml` singleton (in `services/qmldir`): `barHeight`
-  (24..48, default 36), `fontScale`/`iconScale` (0.8..1.5, default 1.0),
-  `fontRegular/fontFixed/fontIcons`, `visible`, `IpcHandler { target:
+  (24..48, default 36), `barFloating` (bool, default true: island vs sticky),
+  `fontScale`/`iconScale` (0.8..1.5, default 1.0),
+  `fontRegular/fontFixed/fontIcons`, `animationsEnabled`, `shadowsEnabled`
+  (both bool, default true, persisted), `visible`, `IpcHandler { target:
   "settings" }` with `show()/hide()/toggle()` + `update(json: string)`.
   `setBarHeight/setFontScale/setIconScale/setFont*` clamp + debounced persist
-  (300ms `Timer` → one `Process [qsnative, "settings", "set", json]`);
-  `applyJson` (startup `settings get` + watch push) assigns WITHOUT persisting
+  (300ms `Timer` → one `Process [qsnative, "settings", "set", json]`);;  `applyJson` (startup `settings get` + watch push) assigns WITHOUT persisting
   (no write loop); `resetDefaults()` restores Iosevka/36/1.0.
 - `Settings.animationsEnabled` (bool, default true, persisted) is the master
   kill-switch for EVERY shell animation: all 50+ `Behavior on …` blocks carry
@@ -1331,6 +1367,12 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   conditionally (`animationsEnabled ? trans : null`). When adding ANY new
   animation, gate it the same way or the toggle lies. Compositor (Hyprland)
   animations are NOT covered by this.
+- `Settings.shadowsEnabled` (bool, default true, persisted) is the master
+  kill-switch for EVERY drop shadow: the `RectangularShadow`s in `PopupBase`
+  and `BarPopup` carry `visible: Settings.shadowsEnabled`. When adding ANY new
+  shadow, gate it the same way or the toggle lies. Lives in the "effects"
+  section of the settings window (`setShadowsEnabled`, in `toJson`/`applyJson`
+ /`resetDefaults` like every other key).
 - Persistence = `~/.config/quickshell/settings.json` owned by qsnative
   (`src/settings.rs`: `settings get` prints `{}` when missing, `settings set`
   validates a JSON object; `settings-watch` thread in the merged `daemon`

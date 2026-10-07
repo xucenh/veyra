@@ -10,23 +10,23 @@ PanelWindow {
     required property var modelData
     screen: modelData
 
-    // true = floating island (inset margins, no reserved space);
-    // false = stuck to the top edge (current behavior).
-    property bool floating: true
-
+    // Floating island (inset margins) vs sticky full-width bar. Owned by
+    // Settings (persisted, toggled from the settings window).
     anchors {
         top: true
         left: true
         right: true
     }
     margins {
-        top: floating ? 3 : 0
-        left: floating ? 100 : 0
-        right: floating ? 100 : 0
+        top: Settings.barFloating ? 3 : 0
+        left: Settings.barFloating ? 100 : 0
+        right: Settings.barFloating ? 100 : 0
     }
 
     implicitHeight: Settings.barHeight
-    color: floating ? "transparent" : Colors.background
+    // Always transparent: the BarPopup below draws the pill. The panel only
+    // reserves input space (exclusiveZone) and parents every popup.
+    color: "transparent"
     // Render above normal windows (default Top layer); tiled windows still
     // avoid the bar via exclusiveZone.
     aboveWindows: true
@@ -36,115 +36,102 @@ PanelWindow {
 
     readonly property var hyprMonitor: screen ? Hyprland.monitorFor(screen) : null
 
-    Rectangle {
-        id: background
-        anchors.fill: parent
-        color: Colors.surface
-        radius: floating ? height / 2 : 0
+    // The bar surface: unique raw PopupWindow (NOT PopupBase) covering this
+    // panel exactly. It draws the pill and hosts all bar content; the panel
+    // above stays transparent and remains the parent of every popup.
+    BarPopup {
+        id: barPopup
+        anchorWindow: bar
+        barHeight: bar.height
 
-        // Right-click on empty bar space opens the control center under the
-        // cursor. The click x is window-local (background fills the window),
-        // matching PopupBase.openAt(x); IPC toggles still land bar-centered.
-        // Declared before the bar items so their MouseAreas sit on top & win.
-        MouseArea {
-            anchors.fill: parent
-            acceptedButtons: Qt.RightButton
-            onClicked: mouse => {
-                if (Panels.current === "controlcenter")
-                    Panels.toggle("controlcenter");
-                else
-                    Panels.toggleAt("controlcenter", mouse.x);
+        Row {
+            id: leftZone
+            anchors.left: parent.left
+            anchors.leftMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 8
+
+            Workspaces {
+                id: workspaces
+                anchors.verticalCenter: parent.verticalCenter
+                barHeight: bar.height
+                monitor: bar.hyprMonitor
+            }
+
+            MediaTray {
+                id: mediaTray
+                anchors.verticalCenter: parent.verticalCenter
+                barHeight: bar.height
+                open: popupHost.isOpen && popupHost.activeName === "media"
+                onClicked: popupHost.togglePanel("media")
             }
         }
-    }
 
-    Row {
-        id: leftZone
-        anchors.left: parent.left
-        anchors.leftMargin: 8
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: 8
-
-        Workspaces {
-            id: workspaces
+        Row {
+            id: centerZone
+            anchors.horizontalCenter: parent.horizontalCenter
             anchors.verticalCenter: parent.verticalCenter
-            barHeight: bar.height
-            monitor: bar.hyprMonitor
+            spacing: 1
+
+            Clock {
+                id: clock
+                anchors.verticalCenter: parent.verticalCenter
+                barHeight: bar.height
+                onClicked: popupHost.togglePanel("calendar")
+            }
+
+            NotificationIcon {
+                id: notificationIcon
+                anchors.verticalCenter: parent.verticalCenter
+                barHeight: bar.height
+                open: popupHost.isOpen && popupHost.activeName === "notifications"
+                onClicked: popupHost.togglePanel("notifications")
+            }
         }
 
-        MediaTray {
-            id: mediaTray
+        Row {
+            id: rightZone
+            anchors.right: parent.right
+            anchors.rightMargin: 10
             anchors.verticalCenter: parent.verticalCenter
-            barHeight: bar.height
-            open: popupHost.isOpen && popupHost.activeName === "media"
-            onClicked: popupHost.togglePanel("media")
-        }
-    }
+            layoutDirection: Qt.RightToLeft
+            spacing: 1
 
-    Row {
-        id: centerZone
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: 1
+            Battery {
+                id: battery
+                anchors.verticalCenter: parent.verticalCenter
+                barHeight: bar.height
+                open: popupHost.isOpen && popupHost.activeName === "power"
+                onClicked: popupHost.togglePanel("power")
+            }
 
-        Clock {
-            id: clock
-            anchors.verticalCenter: parent.verticalCenter
-            barHeight: bar.height
-            onClicked: popupHost.togglePanel("calendar")
-        }
+            NetworkTray {
+                id: networkTray
+                anchors.verticalCenter: parent.verticalCenter
+                barHeight: bar.height
+                onClicked: popupHost.togglePanel("network")
+            }
 
-        NotificationIcon {
-            id: notificationIcon
-            anchors.verticalCenter: parent.verticalCenter
-            barHeight: bar.height
-            open: popupHost.isOpen && popupHost.activeName === "notifications"
-            onClicked: popupHost.togglePanel("notifications")
-        }
-    }
+            BluetoothTray {
+                id: bluetoothTray
+                anchors.verticalCenter: parent.verticalCenter
+                barHeight: bar.height
+                onClicked: popupHost.togglePanel("bluetooth")
+            }
 
-    Row {
-        id: rightZone
-        anchors.right: parent.right
-        anchors.rightMargin: 10
-        anchors.verticalCenter: parent.verticalCenter
-        layoutDirection: Qt.RightToLeft
-        spacing: 1
+            KeyboardTray {
+                id: keyboardTray
+                anchors.verticalCenter: parent.verticalCenter
+                barHeight: bar.height
+            }
 
-        Battery {
-            id: battery
-            anchors.verticalCenter: parent.verticalCenter
-            barHeight: bar.height
-            open: popupHost.isOpen && popupHost.activeName === "power"
-            onClicked: popupHost.togglePanel("power")
-        }
-
-        NetworkTray {
-            id: networkTray
-            anchors.verticalCenter: parent.verticalCenter
-            barHeight: bar.height
-            onClicked: popupHost.togglePanel("network")
-        }
-
-        BluetoothTray {
-            id: bluetoothTray
-            anchors.verticalCenter: parent.verticalCenter
-            barHeight: bar.height
-            onClicked: popupHost.togglePanel("bluetooth")
-        }
-
-        KeyboardTray {
-            id: keyboardTray
-            anchors.verticalCenter: parent.verticalCenter
-            barHeight: bar.height
-        }
-
-        TrayIcon {
-            id: trayIcon
-            anchors.verticalCenter: parent.verticalCenter
-            barHeight: bar.height
-            open: popupHost.isOpen && popupHost.activeName === "tray"
-            onClicked: popupHost.togglePanel("tray")
+            TrayIcon {
+                id: trayIcon
+                anchors.verticalCenter: parent.verticalCenter
+                barHeight: bar.height
+                open: popupHost.isOpen && popupHost.activeName === "tray"
+                onClicked: popupHost.togglePanel("tray")
+            }
         }
     }
 
@@ -154,6 +141,9 @@ PanelWindow {
     PopupHost {
         id: popupHost
         anchorWindow: bar
+        // Bar content lives in BarPopup's pill (exact panel cover), so seat
+        // math maps against its contentBase; the panel stays the popup parent.
+        anchorContentItem: barPopup.contentBase
         barHeight: bar.height
         anchorMap: {
             "media": mediaTray,
@@ -174,6 +164,7 @@ PanelWindow {
     OsdPopup {
         id: osdPopup
         anchorWindow: bar
+        anchorContentItem: barPopup.contentBase
         anchorItem: clock
         barHeight: bar.height
     }
@@ -183,6 +174,7 @@ PanelWindow {
     PolkitPanel {
         id: polkitPanel
         anchorWindow: bar
+        anchorContentItem: barPopup.contentBase
         anchorItem: null
         barHeight: bar.height
     }

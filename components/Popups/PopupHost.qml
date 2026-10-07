@@ -158,8 +158,9 @@ PopupBase {
         const screenX = (monW - winW) / 2;
         let centerX = winW / 2;
         const item = root.anchorMap[name] !== undefined ? root.anchorMap[name] : null;
-        if (item && win) {
-            const local = item.mapToItem(win.contentItem, 0, 0);
+        const base = root.anchorContentItem ? root.anchorContentItem : (win ? win.contentItem : null);
+        if (item && win && base) {
+            const local = item.mapToItem(base, 0, 0);
             centerX = local.x + item.width / 2;
         } else if (root.pendingX >= 0) {
             centerX = root.pendingX;

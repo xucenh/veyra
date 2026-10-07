@@ -9,7 +9,7 @@ import Quickshell.Io
 // (`qsnative settings get/set` + settings-watch thread pushing
 // `qs ipc call settings update`). This singleton is the UI-facing
 // state: bar height, global font/icon multipliers, font families,
-// and the settings window visibility.
+// animation + shadow switches, and the settings window visibility.
 Singleton {
     id: root
 
@@ -23,6 +23,9 @@ Singleton {
     readonly property real scaleMax: 1.5
 
     property int barHeight: root.barDefault
+    // Floating island (inset margins, pill) vs sticky (full-width bar stuck
+    // to the top edge).
+    property bool barFloating: true
     property real fontScale: 1.0
     property real iconScale: 1.0
     property string fontRegular: "Iosevka"
@@ -33,6 +36,9 @@ Singleton {
     // state change applies instantly. Compositor (Hyprland) animations are
     // NOT touched by this.
     property bool animationsEnabled: true
+    // Kill-switch for every drop shadow (bar + all popups). Off = flat
+    // surfaces, no RectangularShadow rendered.
+    property bool shadowsEnabled: true
 
     // Settings app window visibility (normal OS window, NOT Panels/host).
     property bool visible: false
@@ -103,6 +109,20 @@ Singleton {
         root.animationsEnabled = b;
         root.schedulePersist();
     }
+    function setShadowsEnabled(v) {
+        const b = !!v;
+        if (b === root.shadowsEnabled)
+            return;
+        root.shadowsEnabled = b;
+        root.schedulePersist();
+    }
+    function setBarFloating(v) {
+        const b = !!v;
+        if (b === root.barFloating)
+            return;
+        root.barFloating = b;
+        root.schedulePersist();
+    }
 
     function resetDefaults(): void {
         root.barHeight = root.barDefault;
@@ -112,6 +132,8 @@ Singleton {
         root.fontFixed = "Iosevka Fixed";
         root.fontIcons = "IosevkaTerm Nerd Font";
         root.animationsEnabled = true;
+        root.shadowsEnabled = true;
+        root.barFloating = true;
         root.schedulePersist();
     }
 
@@ -123,7 +145,9 @@ Singleton {
             fontRegular: root.fontRegular,
             fontFixed: root.fontFixed,
             fontIcons: root.fontIcons,
-            animationsEnabled: root.animationsEnabled
+            animationsEnabled: root.animationsEnabled,
+            shadowsEnabled: root.shadowsEnabled,
+            barFloating: root.barFloating
         });
     }
 
@@ -152,6 +176,10 @@ Singleton {
             root.fontIcons = data.fontIcons.trim();
         if (typeof data.animationsEnabled === "boolean")
             root.animationsEnabled = data.animationsEnabled;
+        if (typeof data.shadowsEnabled === "boolean")
+            root.shadowsEnabled = data.shadowsEnabled;
+        if (typeof data.barFloating === "boolean")
+            root.barFloating = data.barFloating;
     }
 
     function schedulePersist() {

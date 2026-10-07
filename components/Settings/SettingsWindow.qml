@@ -85,6 +85,23 @@ FloatingWindow {
                             value: Settings.barHeight
                             onMoved: (v) => Settings.setBarHeight(v)
                         }
+
+                        CheckRow {
+                            width: parent.width
+                            barHeight: Settings.barHeight
+                            label: "floating bar"
+                            checked: Settings.barFloating
+                            onToggled: Settings.setBarFloating(!Settings.barFloating)
+                        }
+
+                        Text {
+                            width: parent.width
+                            text: "off = bar spans the full width, stuck to the top edge"
+                            color: Colors.on_surface_variant
+                            font.family: Fonts.regular
+                            font.pixelSize: Math.round(Settings.barHeight * 0.32 * Settings.fontScale)
+                            wrapMode: Text.WordWrap
+                        }
                     }
 
                     SettingsSection {
@@ -163,6 +180,28 @@ FloatingWindow {
                         Text {
                             width: parent.width
                             text: "off = every fade, slide and transition applies instantly"
+                            color: Colors.on_surface_variant
+                            font.family: Fonts.regular
+                            font.pixelSize: Math.round(Settings.barHeight * 0.32 * Settings.fontScale)
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+
+                    SettingsSection {
+                        width: parent.width
+                        title: "effects"
+
+                        CheckRow {
+                            width: parent.width
+                            barHeight: Settings.barHeight
+                            label: "enable shadows"
+                            checked: Settings.shadowsEnabled
+                            onToggled: Settings.setShadowsEnabled(!Settings.shadowsEnabled)
+                        }
+
+                        Text {
+                            width: parent.width
+                            text: "off = flat bar and popups, no drop shadows"
                             color: Colors.on_surface_variant
                             font.family: Fonts.regular
                             font.pixelSize: Math.round(Settings.barHeight * 0.32 * Settings.fontScale)

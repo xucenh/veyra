@@ -14,6 +14,13 @@ PopupWindow {
     property var anchorWindow: null
     property var anchorItem: null
 
+    // Mapping base for anchor items. The bar content lives in BarPopup (a raw
+    // PopupWindow covering the panel exactly) while anchor.window stays the
+    // PanelWindow — so anchor items must map against the popup's contentItem,
+    // whose coordinates equal panel-local ones. Null falls back to the
+    // anchor window's own contentItem.
+    property var anchorContentItem: null
+
     // Explicit horizontal center for the panel, in anchor-window-local
     // coordinates. -1 = automatic: the anchor item's center, or the bar's
     // center when there is no item. Set via openAt(x) (control center opens
@@ -164,11 +171,16 @@ PopupWindow {
         const monW = scr ? scr.width : Screen.width;
         const winW = win.width;
 
+        const base = root.anchorContentItem ? root.anchorContentItem : win.contentItem;
+        if (!base)
+            return;
+
         const m = root.elevationMargin;
         const barH = win.height;
 
         // anchor.rect lives in the anchor WINDOW's coordinates, not the
-        // screen's (the item path below maps into win.contentItem). The
+        // screen's (the item path below maps into the mapping base, which is
+        // panel-local: either win.contentItem or the exact-cover BarPopup). The
         // window itself can be inset from the screen edges (floating bar
         // margins), so the on-screen clamp must subtract the window's screen
         // offset — clamping raw window-local x against monW lets the panel
@@ -191,7 +203,7 @@ PopupWindow {
         // which in window coordinates sits one margin right of the bar.
         let centerX = winW / 2;
         if (root.anchorItem) {
-            const local = root.anchorItem.mapToItem(win.contentItem, 0, 0);
+            const local = root.anchorItem.mapToItem(base, 0, 0);
             centerX = local.x + root.anchorItem.width / 2;
         } else if (root.anchorCenterX >= 0) {
             centerX = root.anchorCenterX;
@@ -225,6 +237,14 @@ PopupWindow {
     }
 
     function openInternal() {
+        // Already open: leave the mapped surface alone. Re-running the
+        // sequence (settled sizes reset + re-measure) on every call makes
+        // rapid callers (OSD volume ticks while holding the key) pulse the
+        // shell size through its height/width Behaviors = flicker, and
+        // re-touches a mapped layer surface for nothing. Closing fades
+        // (isOpen false, still visible) still fall through and reopen.
+        if (root.isOpen && root.visible)
+            return;
         closeTimer.stop();
         // Size the surface, then MAP the window before measuring. A hidden
         // window is not polished by Qt, so `contentHeight` (and the implicit
@@ -297,6 +317,7 @@ PopupWindow {
             horizontalCenter: parent.horizontalCenter
             topMargin: root.elevationMargin
         }
+        visible: Settings.shadowsEnabled
         width: shell.width
         height: shell.height
         opacity: root.shellOpacity
