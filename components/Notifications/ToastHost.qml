@@ -74,7 +74,7 @@ PanelWindow {
 
     Timer {
         id: shrinkTimer
-        interval: 400
+        interval: Settings.animationsEnabled ? 400 : 0
         onTriggered: root.displayHeight = root.contentHeight
     }
 

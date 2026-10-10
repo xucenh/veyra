@@ -78,7 +78,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   │   └── MediaBlock.qml     media player block (live `Media`, click opens panel)
 │   ├── Bar/
 │   │   ├── Bar.qml        transparent PanelWindow: exclusiveZone reserve + parent of every popup
-│   │   ├── BarPopup.qml   the bar itself: unique raw PopupWindow (NOT PopupBase), pill + zones
+│   │   ├── BarPopup.qml   the bar pill itself: plain Item in panel surface, pill + zones
 │   │   ├── MediaTray.qml  track pill right of workspaces (left: panel, right: toggle; art thumb is a ClippingRectangle circle)
 │   │   ├── Workspaces.qml workspace pills + sliding indicator
 │   │   ├── Clock.qml      centered time (SystemClock, Minutes)
@@ -126,7 +126,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   │   ├── SettingsWindow.qml FloatingWindow app (bar/text/icons sections + reset/close)
 │   │   └── SettingsSection.qml rounded section card (title + caller content)
 │   └── Popups/
-│       ├── PopupBase.qml  shared PopupWindow base (anchor/slide/close)
+│       ├── PopupBase.qml  shared PanelWindow base (Overlay layer/seat/slide/close)
 │       ├── PopupHost.qml  single shared surface: 12 panels swap inside it
 │       ├── SearchField.qml    shared pill search field (launcher/wallpaper/clipboard)
 │       ├── NetworkPanel.qml wifi panel (scan/list/edit)
@@ -164,34 +164,47 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 - Verified: `qs ipc show` -> `target colors`, `function update(json: string)`.
 
 ## Bar
-- Split: `Bar.qml` root is a transparent `PanelWindow` (anchors/margins/
-  exclusiveZone/`aboveWindows` unchanged) that reserves input space and parents
-  EVERY popup (`PopupHost`, `OsdPopup`, `PolkitPanel` all keep
-  `anchorWindow: bar`). The visible bar is `BarPopup.qml`, a unique raw
-  `PopupWindow` (NOT `PopupBase`: always `visible: true`, no open/close, no
-  focus grab) centered on the panel (`rect.x = panel width / 2`, `rect.y =
-  -elevationMargin`, `Edges.Top` + gravity `Bottom`, `PopupAdjustment.None`).
-- Same transparent frame + drop shadow as `PopupBase`: `elevationMargin` (40)
-  frame around the pill, single `RectangularShadow` (pill radius, blur 24,
-  offset 10,12, 40% black, static — no fade/slide bindings,
+- Split: `Bar.qml` root is a transparent `PanelWindow` (anchors/margins,
+  default Top layer, `aboveWindows: true`) that reserves input space; the bar
+  itself hides under fullscreen (correct) but stays visible in the scroll
+  overview (it draws TOP surfaces at full scale — only xdg-popups are
+  skipped). The visible bar is `BarPopup.qml`, a plain `Item` (NOT a window:
+  a `PopupWindow` pill vanished in the overview for exactly that reason)
+  drawing the pill directly in the panel surface. Popups do NOT inherit the
+  bar's layer: `PopupBase` is a `PanelWindow` with its own `WlrLayer.Overlay`
+  (same surface pattern as `ToastHost`), so `PopupHost`, `OsdPopup` and
+  `PolkitPanel` render above fullscreen windows and stay visible in the scroll
+  overview while the bar stays under them. The bar is only a geometry
+  reference for their seat math.
+- Fixed surface, animated pill: the panel is `Settings.barMax + 40` tall
+  (mapped once, never resized), while `exclusiveZone` stays exactly
+  `Settings.barHeight` (the surface is taller than the reserve for the shadow
+  frame). The pill eases inside via `settledWidth/Height` (260ms OutCubic,
+  gated on `ready && Settings.animationsEnabled` — `ready` flips after the
+  startup measure so the first frame lands instantly), so floating/sticky and
+  bar-height changes grow/shrink symmetrically from the screen center without
+  reconfiguring the layer surface. The pill sits at the content top (y = 0);
+  its top shadow is clipped by the surface edge, which is harmless — the bar
+  hugs the screen top, so that shadow is off-screen anyway.
+- Same drop shadow as `PopupBase`: single `RectangularShadow` (pill radius,
+  blur 24, offset 10,12, 40% black, static — no fade/slide bindings,
   `visible: Settings.shadowsEnabled`), `mask: Region {
-  item: pill }` keeps the frame click-through. The pill itself
-  (`Colors.surface`, `radius: height/2`) covers the panel exactly.
+  item: contentBase }` keeps the frame click-through. The pill itself is
+  `Colors.surface`, `radius: height/2` floating (0 sticky).
 - Zones (left/center/right Rows) live in `BarPopup` via its
   `default property alias content: foreground.data` (same pattern as
   `PopupBase`); `foreground` fills the pill (NOT the surface) and is exposed
   as `contentBase`. Ids stay file-scoped to `Bar.qml`, so `anchorMap` is
   unchanged. Right-click `MouseArea` sits in the pill before the injected
   content (click x is pill-local = panel-local, matching `openAt(x)`).
-- `PopupBase.anchorContentItem`: mapping base for anchor items. Bar sets it to
-  `barPopup.contentBase` on all three popups (pill geometry = panel-local
-  coordinates); null falls back to `win.contentItem`. Read in
-  `PopupBase.updateAnchorRect` and `PopupHost.seatFor`.
 - Floating vs sticky: `Settings.barFloating` (bool, default true, persisted;
   toggle in the settings window "bar" section). Floating = 3px top + 100px
   side margins, pill radius `height/2`; sticky = zero margins (full-width bar),
-  pill radius 0. `BarPopup.radius` follows it (pill + shadow); the panel's
-  `exclusiveZone` is unchanged either way.
+  pill radius 0. `BarPopup.radius` follows it (pill + shadow).
+ - `PopupBase.anchorContentItem`: mapping base for anchor items. Bar sets it to
+   `barPopup.contentBase` on all three popups (pill x = panel-local
+  coordinates); null falls back to `win.contentItem`. Read in
+  `PopupBase.seatShiftFor` and `PopupHost.seatFor`.
 
 ## Workspaces component notes
 - Source: `Hyprland.workspaces` (ObjectModel, sorted by id), `Hyprland.toplevels`,
@@ -229,45 +242,55 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   `Colors.on_surface_variant` idle text. Bar bg `Colors.surface`.
 
 ## Popups
-- Base: `components/Popups/PopupBase.qml` extends `PopupWindow`. Derived popups
+- Base: `components/Popups/PopupBase.qml` extends `PanelWindow` (NOT
+  `PopupWindow`: popups must own their layer, and `PopupWindow` has no layer
+  prop — it inherits the anchor window's layer, which parked every popup on
+  Top, under fullscreen and out of the scroll overview). The base sets its own
+  `WlrLayer.Overlay` (same surface pattern as `ToastHost`), so the shared host
+  surface, OSD and polkit draw above fullscreen windows and stay visible in
+  the scroll overview while the bar panel + pill stay on Top. The anchor
+  window is a pure geometry reference (screen, bar height, top margin) for
+  seat math — changing it never moves a popup off Overlay. Derived popups
   declare content as children (redirected via `default property content`).
-- Position: `anchor.window` = bar, `anchorItem` = item to sit under. For a top bar
-  we anchor to the item's top edge, `gravity: Edges.Bottom`, and the popup slides
-  down from the bar. (Exact edge/gravity per side TBD; qs-hypr used a bottom bar.)
+- Position: `anchorWindow` = bar (geometry ref only), `anchorItem` = item to
+  sit under. The surface spans the full screen width (top/left/right anchors)
+  and never moves; the shell travels inside it via `shellShiftX`
+  (`seatShiftFor`: panel-local → screen coords through the bar's screen offset,
+  clamped to the 8px edge rule by shell width). For a top bar the surface top
+  (`margins.top`) sits so the panel's top edge lands `barGap` below the bar's
+  bottom edge. (Exact edge/gravity per side TBD; qs-hypr used a bottom bar.)
 - **Bar gap**: `PopupBase.barGap` (default 10) is the ONLY distance between the
   bar and any popup — do NOT redeclare it in derived popups. Derived panels use
   their own `gap` property for *internal* content spacing (spacing of their
   Column), which is unrelated and must stay separate.
 - **Edge gap**: `PopupBase.edgeMargin` (8) is the minimum distance between the
   visible panel and the screen's left/right edges, enforced by the clamp in
-  `updateAnchorRect`. No popup may touch the screen edge.
-- Vertical anchor is measured from the **bar's bottom edge** (`win.height`), not
-  the anchor item's bottom. Bar items have different heights (clock vs trays),
-  so using `anchorItem.y + height` gave each popup a different gap. Horizontal
-  centers on the anchor item; with no item it centers on the **bar**
-  (`win.width / 2`), NEVER the screen (`monW / 2` in window-local coords sits
-  one margin right of the bar — the old control-center offset bug).
-  `updateAnchorRect` writes the target into `seatX/seatY` (NOT `anchor.rect`
-  directly); `onSeatX/YChanged` push it into `anchor.rect`. Values land
-  instantly — NEVER animate the rect per-frame (each push repositions the
-  surface in the compositor = lag). Animated position is the host's shell
-  glide (see below).
-  `anchor.rect` is window-local, so the on-screen clamp subtracts the window's
-  screen offset (`(monW - winW) / 2`). The clamp uses the SHELL width
-  (`max(settledWidth, contentWidth)`), never the surface width — the host
-  surface is a fixed 880px and clamping by it pinned right-tray panels ~230px
-  left of their icons. Transparent margin may hang off-screen (click-through).
-- `anchor.adjustment: PopupAdjustment.None` on every PopupBase (tray *menus*
-  keep their own Flip). The default Slide adjustment drags the whole 880px
-  host surface (and the centered shell with it) whenever the transparent
-  margin hangs past a screen edge — right-tray panels landed left of their
-  icons with NO error. The shell-width clamp above already keeps the visible
-  panel on screen, so the adjuster must stay off.
+  `seatShiftFor`. No popup may touch the screen edge.
+- Vertical seat is measured from the **bar's bottom edge** (`anchorWindow.height`
+  + its top margin), not the anchor item's bottom. Bar items have different
+  heights (clock vs trays), so using `anchorItem.y + height` gave each popup a
+  different gap. Horizontal centers on the anchor item; with no item it centers
+  on the **screen** (`monW / 2` — which equals the bar center, the panel being
+  screen-centered). Panel-local coordinates (mapping base, `openAt` x) convert
+  to screen coords through the bar's screen offset (`(monW - winW) / 2`);
+  clamping raw panel-local x against `monW` lets the panel slide one floating
+  margin width off the right edge (the old control-center offset bug).
+  `seatShiftFor` writes the seat into `shellShiftX` directly. Values land
+  instantly — NEVER move the surface per-frame (each move repositions it in
+  the compositor = lag). Animated position is the host's shell glide (see
+  below). The clamp uses the SHELL width (`max(settledWidth, contentWidth)`),
+  never the surface width — the surface is the full screen, and clamping by it
+  would pin right-tray panels hundreds of px left of their icons. Transparent
+  margin may hang off-screen (click-through).
+- No anchor adjustment exists on this base (it is a `PanelWindow`, not a
+  `PopupWindow` — there is no `anchor.adjustment` to disable). Tray *menus*
+  (`QsMenuAnchor`, xdg-popups parented to the host surface) keep their own
+  Flip. The shell-width clamp above already keeps the visible panel on screen.
 - Control center positioning: right-click on empty bar space opens it under the
   cursor (`Bar` background MouseArea → `openAt(mouse.x)`; click x is
   window-local because the background fills the window). Plain
   `open()`/`toggle()` reset `anchorCenterX` so IPC toggles always land
-  bar-centered. `openAt(x)` is clamped on screen by `updateAnchorRect`.
+  bar-centered. `openAt(x)` is clamped on screen by `seatShiftFor`.
 - Open/close: `open()` / `close()` / `toggle()`. Open/close animates only a
   `Translate` `slideOffset` (0 ↔ `-popInOffset`) and `shellOpacity` (1 ↔ 0),
   both 300ms OutCubic — it does NOT animate geometry during the open/close
@@ -281,9 +304,9 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 - **Transparent frame**: the window is `elevationMargin` (40px) larger than the
   panel on every side; the shell is anchored with `margins: elevationMargin`.
   The rounded panel must NOT touch the surface boundary or its AA edge lands on
-  the last pixel column and leaves a stale 1px vertical line. `updateAnchorRect`
-  subtracts `elevationMargin` from `anchor.rect.y` so the panel's (not the
-  surface's) top edge sits `gap` below the anchor item. `mask: Region { item:
+  the last pixel column and leaves a stale 1px vertical line. `margins.top`
+  (= bar bottom + `barGap` − `elevationMargin`) puts the panel's (not the
+  surface's) top edge `gap` below the bar. `mask: Region { item:
   shell }` keeps the transparent margin click-through. (Same pattern as
   caelestia/end-4 `elevationMargin`.)
 - **Drop shadow**: a single `RectangularShadow` (`QtQuick.Effects`) with the
@@ -346,8 +369,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   living inside a single PopupBase-derived surface. Opening a panel while
   another is open swaps content in place — surface and focus grab untouched.
   OSD + Polkit keep their own surfaces (transient/auto-hide and daemon-driven
-  lifecycles). The surface is full SCREEN width + margins, mapped ONCE
-  bar-centered (overhangs both screen edges symmetrically) and never
+  lifecycles). The surface is full SCREEN width + margins, mapped ONCE and never
   moved/resized afterwards — bar-width is NOT enough, the shell at an extreme
   seat hangs past a bar-sized surface edge and gets clipped by our own
   surface, on both sides. Every panel seat lives inside it. The shell travels
@@ -358,8 +380,8 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   Position, width (`settledWidth`) and height (`settledHeight`) share the same
   260ms curve, so all three start and end together. `mask` clips input to the
   shell so the rest is click-through. Seats come from `seatFor(name)` (anchor
-  item center / `pendingX` openAt point / bar center, clamped to the 8px edge
-  rule by panel width); the surface rect itself is always bar center.
+  item center / `pendingX` openAt point / screen center, clamped to the 8px edge
+  rule by panel width); the surface itself never moves.
 - Content interface (every panel in the host): `host` back-pointer, `barHeight`,
   `active: bool` (replaces PopupBase `isOpen`), `property real
   contentWidth/contentHeight` (a plain Item has NONE — declaring them is
@@ -480,6 +502,10 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   (0..1) `.security .nmSettings`, `.connect() .connectWithPsk(psk) .disconnect()
   .forget()`. `nmSettings[0]` is `NMSettings` (`.read() .write(map) .forget()`).
 - `NetStatus.status`: "wired" | "wifi" | "wifi-off" | "wifi-disconnected".
+  Wired wins over every wifi state: tray + control tile show only the ethernet
+  icon while any wired device is connected. `deviceOf()` prefers the connected
+  device (machines expose several wired interfaces; first in list may be a
+  down/virtual NIC).
 - "networking disabled" == no devices / backend None (pure Quickshell API, no
   global NM toggle). Saved-but-out-of-range history is NOT listed by the API.
 - **Last-seen cache**: quickshell drops `WifiNetwork` objects when the scanner
@@ -522,8 +548,8 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 - Tray icon = `BluetoothStatus.stateIcon` (SVG set in `icons/bluetooth/` via
   `TintedIcon`, size `0.506 * barHeight` like the wifi tray): `off` when
   blocked/disabled, `active` when transferring, else `on`. Tint unchanged
-  (blocked `error`, disabled `on_surface_variant`, connected `primary`, else
-  `on_surface`).
+  (blocked `error`, disabled `on_surface_variant`, else `on_surface` like the
+  wifi tray).
 - `transferring` (service-side: `busy || (hasAudioConnected && Media.isPlaying)`):
   `busy` = a pair/connect/disconnect in flight (BlueZ exposes no byte counters,
   so idle OBEX file transfer is invisible); audio + playing covers music
@@ -1157,7 +1183,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 - `components/ControlCenter/MediaBlock.qml`: live `Media` player block. Art thumb
   (`trackArtUrl`) or music glyph, title/artist lines (`"nothing playing"` idle),
   live seek bar (`position/length` frac), prev / play-pause / next round
-  `IconButton`s (`f04ae`/`f040a`/`f03e4`/`f04ad`). Click art emits
+  `IconButton`s (prev `db81/dcae`, play `f04b`, pause `f04c`, next `db81/dcad`). Click art emits
   `panelRequested` → opens `MediaPanel`. Wrapped in its own
   `surface_container_low` rounded container.
 - `components/Popups/ControlCenterPanel.qml` (`contentWidth: 340`): 2x3 `Grid` of
@@ -1210,10 +1236,10 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   `contentWidth: 340`): art + title/artist/album + player identity line; seek
   `SliderRow` (`position/length`, `mm:ss / mm:ss`, `seekable` =
   `canSeek && positionSupported && lengthSupported && length > 0`); transport
-  row: shuffle (`f074e`, `primary` when on) / prev (`f04ae`) / play-pause
-  (`f040a`/`f03e4`, `primary`) / next (`f04ad`) / loop (glyph by state:
-  `f045e` none / `f045f` track / `f0460` playlist, `primary` when looped) /
-  stop (`f04db`). Every button gated on its `can*` (`outline` tint when
+  row: shuffle (`f074`, `primary` when on) / prev (`db81/dcae`) / play-pause
+  (`f04b`/`f04c`, `primary`) / next (`db81/dcad`) / loop (glyph by state:
+  `db81/dc57` off / `db81/dc58` track / `db81/dc56` playlist, `primary` when looped) /
+  stop (`f04d`). Every button gated on its `can*` (`outline` tint when
   unavailable). No volume control by design.
 - Control center: `MediaBlock` click on art → `panelRequested` →
   `requestPanel("media")` → Bar opens `MediaPanel` (single focus grab rule).
@@ -1366,7 +1392,13 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   `ListView` `add/remove/displaced` are named `Transition`s assigned
   conditionally (`animationsEnabled ? trans : null`). When adding ANY new
   animation, gate it the same way or the toggle lies. Compositor (Hyprland)
-  animations are NOT covered by this.
+  `layersIn`/`fadeLayersIn` fade every layer-surface map, which the QML gate
+  cannot touch — so `~/.config/hypr/hyprland.lua` carries `no_anim`
+  `layer_rule`s for `quickshell-popups` + `quickshell-toasts` (QML draws its
+  own slide/fade; the compositor fade would double it AND survive the
+  toggle). Timer delays matching animation lengths (`PopupBase` closeTimer,
+  `ToastHost` shrinkTimer, `NotificationEntry` hideTimer) use conditional
+  intervals (`animationsEnabled ? N : 0`) so off = instant hide/remove.
 - `Settings.shadowsEnabled` (bool, default true, persisted) is the master
   kill-switch for EVERY drop shadow: the `RectangularShadow`s in `PopupBase`
   and `BarPopup` carry `visible: Settings.shadowsEnabled`. When adding ANY new
@@ -1384,7 +1416,8 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   `TintedIcon` widths + `ControlTile` svg (`* Settings.iconScale`).
   Tray GLYPH icons (bell/arrow) are fonts → follow `fontScale`; SVG art follows
   `iconScale`. Album-art thumbs (`MediaTray`/`MediaBlock`) are content, NOT
-  scaled. `Bar.implicitHeight = Settings.barHeight` (exclusiveZone follows);
+  scaled. `Bar.implicitHeight = Settings.barMax + 40` (fixed surface, never
+  resized) while `exclusiveZone = Settings.barHeight` (exact visible reserve);
   `ToastHost.barHeight` likewise.
 - Window: `components/Settings/SettingsWindow.qml` = `FloatingWindow`
   (`title: "Settings"`, normal Hyprland-managed toplevel, NOT Panels/host —
@@ -1393,6 +1426,10 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   from any child TextInput). Sections are `SettingsSection` cards reusing
   `SliderRow`/`FieldLabel`/`ActionButton` from `components/Networking/`
   (no forks). After WM-close, reopening re-shows the same instance (state kept).
+- Checkboxes (`components/Networking/CheckRow.qml`, one `MouseArea` → `toggled`)
+  drop repeat activations within 250ms: a lone MouseArea cannot emit twice by
+  itself, so anything that fast is duplicate delivery below QML (switch bounce,
+  touch+mouse skew), never an intentional second toggle.
 - Entry: `qs ipc call settings toggle` + `SUPER+comma` (`hyprland.lua` locals +
   bind) + Hyprland float rule (`class = "quickshell", title = "Settings"`).
   shell.qml hard-refs `Settings` and instantiates one `SettingsWindow {}`.

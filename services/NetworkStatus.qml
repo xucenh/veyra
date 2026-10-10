@@ -12,10 +12,19 @@ Singleton {
     // uncreatable Network type when both modules are imported.
 
     function deviceOf(kind: int): var {
-        for (const d of Networking.devices.values)
-            if (d.type === kind)
+        // Prefer the connected device: machines often expose several wired
+        // interfaces (virtual bridges, down NICs) and the first one in the
+        // list may not be the live ethernet link.
+        var fallback = null;
+        for (const d of Networking.devices.values) {
+            if (d.type !== kind)
+                continue;
+            if (d.connected)
                 return d;
-        return null;
+            if (!fallback)
+                fallback = d;
+        }
+        return fallback;
     }
 
     readonly property var wifiDevice: deviceOf(DeviceType.Wifi)

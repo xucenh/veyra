@@ -15,8 +15,6 @@ Item {
             return Colors.error;
         if (!BluetoothStatus.enabled)
             return Colors.on_surface_variant;
-        if (BluetoothStatus.connectedCount > 0)
-            return Colors.primary;
         return Colors.on_surface;
     }
 

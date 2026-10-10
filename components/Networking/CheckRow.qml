@@ -10,6 +10,12 @@ Rectangle {
 
     signal toggled
 
+    // Guards against double delivery of a single physical click (switch
+    // bounce, touch+mouse duplicate events): a second activation inside the
+    // window is dropped. A lone MouseArea cannot emit twice by itself, so any
+    // repeat this fast is a duplicate, never an intentional second toggle.
+    property int lastToggleMs: 0
+
     implicitHeight: Math.round(barHeight * 0.86)
     radius: height / 2
     color: hover.containsMouse ? Colors.surface_container_high : "transparent"
@@ -57,6 +63,12 @@ Rectangle {
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: root.toggled()
+        onClicked: {
+            const now = Date.now();
+            if (now - root.lastToggleMs < 250)
+                return;
+            root.lastToggleMs = now;
+            root.toggled();
+        }
     }
 }

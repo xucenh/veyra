@@ -1,10 +1,23 @@
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
+import Quickshell.Wayland
 import QtQuick.Effects
 import qs.services
 
-PopupWindow {
+// Shared popup surface: a PanelWindow on WlrLayer.Overlay. The layer is OURS —
+// it never inherits the anchor window's layer. (PopupWindow has no layer prop
+// of its own: it copies its anchor's, which parked every popup on Top — under
+// fullscreen windows and out of the scroll overview — while ToastHost's
+// Overlay PanelWindow stayed visible. Same surface pattern as ToastHost.)
+//
+// The anchor window is a pure GEOMETRY reference (screen, bar height, top
+// margin for seat math). Changing it never moves us off Overlay.
+//
+// The surface spans the full screen width (left+right anchors) and never
+// moves; the shell (+ shadow) travels inside it via shellShiftX, so seating
+// costs zero compositor repositions — only a scenegraph texture transform.
+PanelWindow {
     id: root
 
     color: "transparent"
@@ -15,10 +28,9 @@ PopupWindow {
     property var anchorItem: null
 
     // Mapping base for anchor items. The bar content lives in BarPopup (a raw
-    // PopupWindow covering the panel exactly) while anchor.window stays the
-    // PanelWindow — so anchor items must map against the popup's contentItem,
-    // whose coordinates equal panel-local ones. Null falls back to the
-    // anchor window's own contentItem.
+    // PopupWindow covering the panel exactly), so anchor items map against
+    // its contentBase, whose coordinates equal panel-local ones. Null falls
+    // back to the anchor window's own contentItem.
     property var anchorContentItem: null
 
     // Explicit horizontal center for the panel, in anchor-window-local
@@ -34,7 +46,7 @@ PopupWindow {
     // panels share the same offset; do NOT redeclare this in derived popups.
     property real barGap: 5
     // Minimum gap between the visible panel and the screen's left/right
-    // edges. The clamp in updateAnchorRect enforces it, so edge trays (e.g.
+    // edges. The clamp in seatShiftFor enforces it, so edge trays (e.g.
     // battery) never let their panel touch or cross the screen edge.
     property real edgeMargin: 8
     property real radius: 32
@@ -47,7 +59,7 @@ PopupWindow {
     // Inset the shell and let the window be `elevationMargin` larger on all
     // sides. The margin also hosts the drop shadow: blur (24px) + cast offset
     // (10, 12) reach ~36px past the shell, so the frame must clear that.
-    // Anchor math (`updateAnchorRect`), implicit sizes and the shell anchors
+    // Seat math (`seatShiftFor`), implicit sizes and the shell anchors
     // below all derive from this one value, so growing it moves nothing.
     property real elevationMargin: 40
 
@@ -67,7 +79,28 @@ PopupWindow {
 
     visible: false
 
-    implicitWidth: root.settledWidth + root.elevationMargin * 2
+    screen: root.anchorWindow ? root.anchorWindow.screen : null
+
+    anchors {
+        top: true
+        left: true
+        right: true
+    }
+    // Surface top on screen = bar bottom edge + barGap - elevationMargin, so
+    // the panel's top edge (not the surface's) sits `barGap` below the bar.
+    // Bar bottom = its top margin (floating inset) + the visible bar height
+    // (NOT the anchor window's height: the bar surface is taller than the
+    // pill for its shadow frame).
+    margins.top: (root.anchorWindow ? root.anchorWindow.margins.top : 0) + root.barHeight + root.barGap - root.elevationMargin
+
+    exclusionMode: ExclusionMode.Ignore
+    exclusiveZone: 0
+    // The OSD must never steal typing focus (focusGrab: false there); every
+    // other popup takes focus so its fields and keys work.
+    focusable: root.focusGrab
+
+    WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.namespace: "quickshell-popups"
 
     // Largest surface we may ever need. The surface is sized ONCE per open to
     // this and never resized while open: resizing a layer-shell surface makes
@@ -84,6 +117,8 @@ PopupWindow {
     // Fixed for the lifetime of a given open. Set in onOpen, never on content
     // change, so the surface is never reconfigured mid-animation.
     property real windowHeight: 0
+    // Width is forced to the screen width by the left+right anchors; only the
+    // height comes from here (top anchor alone).
     implicitHeight: Math.max(root.windowHeight + root.elevationMargin * 2, 1)
 
     // Visible shell height. The shell binds to this, and its `Behavior on
@@ -93,8 +128,8 @@ PopupWindow {
 
     // Visible shell width, the exact mirror of settledHeight: content swaps
     // (launcher 520 <-> clipboard 640) ease the shell wider/narrower instead
-    // of snapping. The shell is horizontally centered (see below), so the
-    // surface stays symmetric around the anchor while the width eases.
+    // of snapping. The shell is horizontally centered (see below), so it
+    // grows/shrinks symmetrically around the seat while the width eases.
     property real settledWidth: 0
 
     Component.onCompleted: {
@@ -106,21 +141,10 @@ PopupWindow {
     onContentHeightChanged: root.settledHeight = root.contentHeight
     onContentWidthChanged: root.settledWidth = root.contentWidth
 
-    // Anchor seat (window-local). updateAnchorRect writes the target here and
-    // the handlers push it into anchor.rect. Values land instantly — animated
-    // position is done QML-side (shellShiftX below), because pushing rect
-    // every frame makes the compositor reposition the surface every frame
-    // (laggy); a texture transform is free.
-    property real seatX: 0
-    property real seatY: 0
-
-    onSeatXChanged: root.anchor.rect.x = Math.round(root.seatX)
-    onSeatYChanged: root.anchor.rect.y = Math.round(root.seatY)
-
     // Horizontal offset of the shell (and its shadow) from the surface
-    // center. The shared host glides the shell with this instead of moving
-    // the surface, so cross-anchor swaps animate entirely in the scenegraph.
-    // Standalone popups leave it at 0.
+    // center. The surface never moves — every seat, swap and glide is a
+    // scenegraph transform. Standalone popups set it once in updateSeat();
+    // the shared host drives it per panel (seatShiftFor below).
     property real shellShiftX: 0
 
     // Open/close animates only a `Translate` and a fade. The surface is already
@@ -143,82 +167,51 @@ PopupWindow {
         }
     }
 
-    anchor.window: root.anchorWindow
-    anchor.edges: Edges.Top
-    anchor.gravity: Edges.Bottom
-    // Never let quickshell move the surface: the shared host's surface is a
-    // fixed 880px and the default Slide adjustment would drag it (and the
-    // centered shell with it) whenever the transparent margin hangs past a
-    // screen edge — right-tray panels landed left of their icon. Our own
-    // shell-width clamp in updateAnchorRect already keeps the visible panel
-    // on screen; the margin may hang off harmlessly (transparent +
-    // click-through). Tray *menus* keep their own Flip adjustment (theirs).
-    anchor.adjustment: PopupAdjustment.None
-
-    Connections {
-        target: root.anchor
-        function onAnchoring() {
-            root.updateAnchorRect();
-        }
-    }
-
-    function updateAnchorRect() {
-        if (!root.anchorWindow)
-            return;
-
+    // Seat of a panel on screen, as a shell offset from the surface center
+    // (surface coords == screen coords: the surface spans the full width).
+    // `item` is the anchor item to sit under (null = bar-centered);
+    // `explicitX` is a panel-local openAt point (-1 = none).
+    function seatShiftFor(item, shellW: real, explicitX: real): real {
+        const scr = root.screen || (root.anchorWindow ? root.anchorWindow.screen : null);
+        const monW = scr ? scr.width : 1920;
         const win = root.anchorWindow;
-        const scr = win.screen;
-        const monW = scr ? scr.width : Screen.width;
-        const winW = win.width;
+        const winW = win ? win.width : monW;
 
-        const base = root.anchorContentItem ? root.anchorContentItem : win.contentItem;
-        if (!base)
-            return;
-
-        const m = root.elevationMargin;
-        const barH = win.height;
-
-        // anchor.rect lives in the anchor WINDOW's coordinates, not the
-        // screen's (the item path below maps into the mapping base, which is
-        // panel-local: either win.contentItem or the exact-cover BarPopup). The
-        // window itself can be inset from the screen edges (floating bar
-        // margins), so the on-screen clamp must subtract the window's screen
-        // offset — clamping raw window-local x against monW lets the panel
-        // slide one margin width off the right edge.
-        //
-        // Clamp by the SHELL width (the visible panel), NOT the surface
-        // width: the shared host's surface is a fixed 880px while its shell
-        // can be 320px, and clamping by the surface pins right-tray panels
-        // hundreds of px left of their icon. The transparent margin may hang
-        // past the screen edge — it is transparent and click-through (mask).
-        // max() covers the swap ease (settled lags) and the pre-measure open
-        // (settled is still 0, content already reads the new panel).
+        // The bar panel is screen-centered, so its left edge sits here on
+        // screen. Panel-local coordinates (the mapping base and openAt x)
+        // convert to screen coords through this offset — clamping raw
+        // panel-local x against monW would let the panel slide one margin
+        // width off the right edge when the bar floats.
         const screenX = (monW - winW) / 2;
-        const shellW = Math.max(root.settledWidth, root.contentWidth, 1);
-        const minX = root.edgeMargin + shellW / 2 - screenX;
-        const maxX = monW - root.edgeMargin - shellW / 2 - screenX;
+
+        // Clamp by the SHELL width (the visible panel), NOT the surface
+        // width: the surface is the full screen while the shell can be 320px,
+        // and clamping by the surface would pin right-tray panels hundreds of
+        // px left of their icon. The transparent margin may hang past the
+        // screen edge — it is transparent and click-through (mask).
+        const w = Math.max(shellW, 1);
+        const minX = root.edgeMargin + w / 2;
+        const maxX = monW - root.edgeMargin - w / 2;
 
         // Horizontal: center on the anchor item; an explicit openAt(x);
-        // otherwise the BAR's center (winW / 2) — never the screen center,
-        // which in window coordinates sits one margin right of the bar.
-        let centerX = winW / 2;
-        if (root.anchorItem) {
-            const local = root.anchorItem.mapToItem(base, 0, 0);
-            centerX = local.x + root.anchorItem.width / 2;
-        } else if (root.anchorCenterX >= 0) {
-            centerX = root.anchorCenterX;
+        // otherwise the SCREEN's center — which equals the bar's center, the
+        // panel being centered.
+        let centerX = monW / 2;
+        const base = root.anchorContentItem ? root.anchorContentItem : (win ? win.contentItem : null);
+        if (item && base) {
+            const local = item.mapToItem(base, 0, 0);
+            centerX = screenX + local.x + item.width / 2;
+        } else if (explicitX >= 0) {
+            centerX = screenX + explicitX;
         }
 
-        // Vertical: measure from the bar's bottom edge, NOT the item's, so
-        // every popup sits the same `barGap` below the bar (bar items have
-        // different heights). The window includes a transparent
-        // `elevationMargin` frame around the panel, so subtract it: the panel's
-        // top edge (not the surface's) must sit `barGap` below the bar.
-        // Write the seat (lands instantly); the onSeatX/YChanged handlers push
-        // it into anchor.rect. Animated position is the host's job (shell
-        // glide, see shellShiftX) — never animate the rect itself.
-        root.seatX = Math.max(minX, Math.min(centerX, maxX));
-        root.seatY = barH + root.barGap - m;
+        return Math.max(minX, Math.min(centerX, maxX)) - monW / 2;
+    }
+
+    // Seat the shell once, before mapping. Values land instantly — animated
+    // position is the host's job (shell glide); never move the surface.
+    function updateSeat() {
+        root.shellShiftX = root.seatShiftFor(root.anchorItem, Math.max(root.settledWidth, root.contentWidth, 1), root.anchorCenterX);
     }
 
     function open() {
@@ -228,9 +221,9 @@ PopupWindow {
         openInternal();
     }
 
-    // Open centered at window-local x (clamped on screen by
-    // updateAnchorRect). Used by the bar's right-click area, whose click x is
-    // already window-local because the background fills the window.
+    // Open centered at panel-local x (clamped on screen by seatShiftFor).
+    // Used by the bar's right-click area, whose click x is pill-local (=
+    // panel-local at rest).
     function openAt(x: real) {
         root.anchorCenterX = x;
         openInternal();
@@ -256,6 +249,7 @@ PopupWindow {
         root.windowHeight = root.panelMaxHeight;
         root.settledHeight = 0;
         root.settledWidth = 0;
+        root.updateSeat();
         visible = true;
         Qt.callLater(() => {
             root.settledHeight = root.contentHeight;
@@ -280,7 +274,7 @@ PopupWindow {
 
     Timer {
         id: closeTimer
-        interval: 320
+        interval: Settings.animationsEnabled ? 320 : 0
         onTriggered: root.visible = false
     }
 
@@ -336,8 +330,8 @@ PopupWindow {
         id: shell
 
         // Centered, not stretched: the shell is `settledWidth` wide inside a
-        // (possibly much wider, fixed-size) surface, so the panel stays
-        // symmetric around the anchor point while width/height ease.
+        // full-screen-width surface, so the panel stays symmetric around the
+        // seat while width/height ease.
         anchors {
             top: parent.top
             horizontalCenter: parent.horizontalCenter

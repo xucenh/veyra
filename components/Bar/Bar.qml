@@ -23,26 +23,43 @@ PanelWindow {
         right: Settings.barFloating ? 100 : 0
     }
 
-    implicitHeight: Settings.barHeight
-    // Always transparent: the BarPopup below draws the pill. The panel only
-    // reserves input space (exclusiveZone) and parents every popup.
+    // Fixed once, never resized: barMax + the shadow frame below the pill.
+    // The pill eases inside it (see BarPopup), so floating/sticky and
+    // bar-height changes never reconfigure the layer surface. Keep the 40 in
+    // sync with BarPopup.elevationMargin.
+    implicitHeight: Settings.barMax + 40
+    // The pill itself draws the bar (BarPopup below). The surface stays
+    // transparent; `mask` keeps everything outside the pill click-through.
     color: "transparent"
-    // Render above normal windows (default Top layer); tiled windows still
-    // avoid the bar via exclusiveZone.
+    // Render above normal windows (default Top layer) but below fullscreen
+    // ones — the bar hides under fullscreen by design. Top layer surfaces are
+    // still drawn at full scale by the scroll overview (it skips xdg-popups,
+    // which is why the pill lives here and not in a PopupWindow), so the bar
+    // stays visible there too.
     aboveWindows: true
-    // Layer-shell exclusion only extends from the screen edge, so a floating
-    // bar still reserves its full height + top gap; side margins stay visual.
-    exclusiveZone: implicitHeight
+    // Reserve exactly the visible bar height: the surface is taller (shadow
+    // frame), so implicitHeight would over-reserve. Layer-shell exclusion
+    // only extends from the screen edge, so a floating bar still reserves its
+    // full height + top gap; side margins stay visual.
+    exclusiveZone: Settings.barHeight
+
+    // Limit input to the pill so the transparent shadow frame is
+    // click-through.
+    mask: Region {
+        item: barPopup.contentBase
+    }
 
     readonly property var hyprMonitor: screen ? Hyprland.monitorFor(screen) : null
 
-    // The bar surface: unique raw PopupWindow (NOT PopupBase) covering this
-    // panel exactly. It draws the pill and hosts all bar content; the panel
-    // above stays transparent and remains the parent of every popup.
+    // The bar pill, drawn directly in this panel surface (NOT a PopupWindow:
+    // the overview skips xdg-popups, so a popup pill vanished there). Hosts
+    // all bar content; its geometry is panel-local, which is what PopupBase
+    // seat math maps against via `contentBase`.
     BarPopup {
         id: barPopup
-        anchorWindow: bar
-        barHeight: bar.height
+        anchors.fill: parent
+        barHeight: Settings.barHeight
+        panelWidth: bar.width
 
         Row {
             id: leftZone
@@ -54,14 +71,14 @@ PanelWindow {
             Workspaces {
                 id: workspaces
                 anchors.verticalCenter: parent.verticalCenter
-                barHeight: bar.height
+                barHeight: Settings.barHeight
                 monitor: bar.hyprMonitor
             }
 
             MediaTray {
                 id: mediaTray
                 anchors.verticalCenter: parent.verticalCenter
-                barHeight: bar.height
+                barHeight: Settings.barHeight
                 open: popupHost.isOpen && popupHost.activeName === "media"
                 onClicked: popupHost.togglePanel("media")
             }
@@ -76,14 +93,14 @@ PanelWindow {
             Clock {
                 id: clock
                 anchors.verticalCenter: parent.verticalCenter
-                barHeight: bar.height
+                barHeight: Settings.barHeight
                 onClicked: popupHost.togglePanel("calendar")
             }
 
             NotificationIcon {
                 id: notificationIcon
                 anchors.verticalCenter: parent.verticalCenter
-                barHeight: bar.height
+                barHeight: Settings.barHeight
                 open: popupHost.isOpen && popupHost.activeName === "notifications"
                 onClicked: popupHost.togglePanel("notifications")
             }
@@ -100,7 +117,7 @@ PanelWindow {
             Battery {
                 id: battery
                 anchors.verticalCenter: parent.verticalCenter
-                barHeight: bar.height
+                barHeight: Settings.barHeight
                 open: popupHost.isOpen && popupHost.activeName === "power"
                 onClicked: popupHost.togglePanel("power")
             }
@@ -108,27 +125,27 @@ PanelWindow {
             NetworkTray {
                 id: networkTray
                 anchors.verticalCenter: parent.verticalCenter
-                barHeight: bar.height
+                barHeight: Settings.barHeight
                 onClicked: popupHost.togglePanel("network")
             }
 
             BluetoothTray {
                 id: bluetoothTray
                 anchors.verticalCenter: parent.verticalCenter
-                barHeight: bar.height
+                barHeight: Settings.barHeight
                 onClicked: popupHost.togglePanel("bluetooth")
             }
 
             KeyboardTray {
                 id: keyboardTray
                 anchors.verticalCenter: parent.verticalCenter
-                barHeight: bar.height
+                barHeight: Settings.barHeight
             }
 
             TrayIcon {
                 id: trayIcon
                 anchors.verticalCenter: parent.verticalCenter
-                barHeight: bar.height
+                barHeight: Settings.barHeight
                 open: popupHost.isOpen && popupHost.activeName === "tray"
                 onClicked: popupHost.togglePanel("tray")
             }
@@ -137,14 +154,17 @@ PanelWindow {
 
     // Single shared popup surface for every user-toggled panel. Content and
     // anchors swap inside it (see PopupHost); OSD and Polkit keep their own
-    // surfaces (different lifecycles).
+    // surfaces (different lifecycles). All three are PopupBase PanelWindows on
+    // WlrLayer.Overlay (own layer, never the bar's), so they draw above
+    // fullscreen windows and stay visible in the scroll overview; the bar
+    // itself is only a geometry reference for their seat math.
     PopupHost {
         id: popupHost
         anchorWindow: bar
-        // Bar content lives in BarPopup's pill (exact panel cover), so seat
-        // math maps against its contentBase; the panel stays the popup parent.
+        // Bar content lives in the pill, so seat math maps against its
+        // contentBase; the panel stays the geometry reference.
         anchorContentItem: barPopup.contentBase
-        barHeight: bar.height
+        barHeight: Settings.barHeight
         anchorMap: {
             "media": mediaTray,
             "network": networkTray,
@@ -166,7 +186,7 @@ PanelWindow {
         anchorWindow: bar
         anchorContentItem: barPopup.contentBase
         anchorItem: clock
-        barHeight: bar.height
+        barHeight: Settings.barHeight
     }
 
     // PolicyKit prompt, top-center like the launcher (anchorItem: null).
@@ -176,7 +196,7 @@ PanelWindow {
         anchorWindow: bar
         anchorContentItem: barPopup.contentBase
         anchorItem: null
-        barHeight: bar.height
+        barHeight: Settings.barHeight
     }
 
     // Show the OSD on the monitor that owns the focused workspace only, so a

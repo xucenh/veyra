@@ -28,7 +28,7 @@ Item {
         Text {
             anchors.centerIn: parent
             visible: Media.artUrl === ""
-            text: Media.isPlaying ? "\u{f040a}" : "\u{f075a}"
+            text: Media.isPlaying ? "\u{f04b}" : "\u{f075a}"
             color: Media.isPlaying ? Colors.primary : Colors.on_surface_variant
             font.family: Fonts.icons
             font.pixelSize: Math.round(root.barHeight * 0.9 * Settings.fontScale)
@@ -95,7 +95,7 @@ Item {
             IconButton {
                 barHeight: root.barHeight
                 sizeFactor: 1.2
-                glyph: "\u{f04ae}"
+                glyph: "\udb81\udcae"
                 tint: (root.player && root.player.canGoPrevious)
                     ? Colors.on_surface_variant : Colors.outline
                 onActivated: {
@@ -107,7 +107,7 @@ Item {
             IconButton {
                 barHeight: root.barHeight
                 sizeFactor: 1.2
-                glyph: Media.isPlaying ? "\u{f03e4}" : "\u{f040a}"
+                glyph: Media.isPlaying ? "\u{f04c}" : "\u{f04b}"
                 tint: Colors.primary
                 onActivated: Media.toggle()
             }
@@ -115,7 +115,7 @@ Item {
             IconButton {
                 barHeight: root.barHeight
                 sizeFactor: 1.2
-                glyph: "\u{f04ad}"
+                glyph: "\udb81\udcad"
                 tint: (root.player && root.player.canGoNext)
                     ? Colors.on_surface_variant : Colors.outline
                 onActivated: {

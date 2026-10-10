@@ -6,6 +6,10 @@ import qs.services
 // user-toggled panel. Opening a panel while another is open swaps the content
 // inside the same surface — no destroy/recreate, no focus-grab fight — with
 // the shell easing to the new width/height and a content crossfade.
+// The surface spans the full screen width (base left+right anchors) and never
+// moves; the shell glides between seats QML-side (shellShiftX), so swaps cost
+// zero compositor repositions and nothing is ever clipped by our own surface.
+// `mask` clips input to the shell so the rest is click-through.
 //
 // Lifecycle: Panels.current (services/Panels.qml) is the single source of
 // truth; shell.qml routes it to the focused bar's host. Content items are all
@@ -17,18 +21,6 @@ import qs.services
 //   focusFirst()                keyboard focus entry (Qt.callLater-safe)
 PopupBase {
     id: root
-
-    // Full SCREEN width + shadow margins. The surface is mapped ONCE (bar
-    // centered — it overhangs both screen edges symmetrically) and never
-    // moves or resizes afterwards: every panel seat lives inside it, and the
-    // shell glides between seats QML-side (shellShiftX). Bar-width is NOT
-    // enough: the shell at an extreme seat (power at 1642 + 170 half-width)
-    // hangs past a bar-sized surface edge and gets clipped BY OUR OWN
-    // SURFACE. Moving the surface per-frame cost a compositor reposition per
-    // frame (laggy); a texture transform is free. `mask` clips input to the
-    // shell so the rest is click-through.
-    implicitWidth: (root.anchorWindow && root.anchorWindow.screen
-        ? root.anchorWindow.screen.width : 1920) + root.elevationMargin * 2
 
     // Explicit window-local center for openAt-style opens (-1 = automatic:
     // anchor item center, else bar center). Plain opens reset it.
@@ -93,12 +85,13 @@ PopupBase {
         if (!root.isOpen) {
             root.activeName = name;
             root.syncVisibility();
-            glideAnim.stop();
-            root.shellShiftX = root.seatFor(name);
             // Base open path: map the (fixed) surface, measure, fade in.
             // contentWidth/Height already read the new item, so the first
-            // measure lands correctly.
+            // measure lands correctly. Seat AFTER openInternal: the base seats
+            // bar-centered inside it, and the host seats per panel.
             root.openInternal();
+            glideAnim.stop();
+            root.shellShiftX = root.seatFor(name);
         } else if (root.activeName !== name) {
             root.swapTo(name, false);
         } else {
@@ -147,28 +140,13 @@ PopupBase {
     }
 
     // Window-local seat (panel center) for a panel: anchor item center, an
-    // explicit openAt point, else bar center — clamped to the 8px edge rule
-    // by the panel's own width. Relative to the SURFACE center the shell
-    // sits at (seat - winW/2).
+    // explicit openAt point, else screen center — clamped to the 8px edge rule
+    // by the panel's own width. Returned as a shell offset from the surface
+    // center (see base seatShiftFor); the surface itself never moves.
     function seatFor(name: string): real {
-        const win = root.anchorWindow;
-        const winW = win ? win.width : 1720;
-        const scr = win ? win.screen : null;
-        const monW = scr ? scr.width : 1920;
-        const screenX = (monW - winW) / 2;
-        let centerX = winW / 2;
         const item = root.anchorMap[name] !== undefined ? root.anchorMap[name] : null;
-        const base = root.anchorContentItem ? root.anchorContentItem : (win ? win.contentItem : null);
-        if (item && win && base) {
-            const local = item.mapToItem(base, 0, 0);
-            centerX = local.x + item.width / 2;
-        } else if (root.pendingX >= 0) {
-            centerX = root.pendingX;
-        }
         const shellW = root.currentItem ? root.currentItem.contentWidth : 0;
-        const minX = root.edgeMargin + shellW / 2 - screenX;
-        const maxX = monW - root.edgeMargin - shellW / 2 - screenX;
-        return Math.max(minX, Math.min(centerX, maxX)) - winW / 2;
+        return root.seatShiftFor(item, shellW, root.pendingX);
     }
 
     // Swap to a panel without moving: same content/size/fade swap as below,

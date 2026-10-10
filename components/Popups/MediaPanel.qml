@@ -28,12 +28,12 @@ Item {
 
     function loopGlyph() {
         if (!player || !player.loopSupported)
-            return "\u{f045e}";
+            return "\udb81\udc57";
         if (player.loopState === MprisLoopState.Track)
-            return "\u{f045f}";
+            return "\udb81\udc58";
         if (player.loopState === MprisLoopState.Playlist)
-            return "\u{f0460}";
-        return "\u{f045e}";
+            return "\udb81\udc56";
+        return "\udb81\udc57";
     }
 
     Column {
@@ -151,7 +151,7 @@ Item {
             IconButton {
                 barHeight: root.barHeight
                 sizeFactor: 1.2
-                glyph: "\u{f074e}"
+                glyph: "\u{f074}"
                 tint: (player && player.shuffleSupported && player.shuffle)
                     ? Colors.primary : Colors.on_surface_variant
                 onActivated: {
@@ -163,7 +163,7 @@ Item {
             IconButton {
                 barHeight: root.barHeight
                 sizeFactor: 1.2
-                glyph: "\u{f04ae}"
+                glyph: "\udb81\udcae"
                 tint: (player && player.canGoPrevious)
                     ? Colors.on_surface_variant : Colors.outline
                 onActivated: {
@@ -175,7 +175,7 @@ Item {
             IconButton {
                 barHeight: root.barHeight
                 sizeFactor: 1.4
-                glyph: Media.isPlaying ? "\u{f03e4}" : "\u{f040a}"
+                glyph: Media.isPlaying ? "\u{f04c}" : "\u{f04b}"
                 tint: Colors.primary
                 onActivated: Media.toggle()
             }
@@ -183,7 +183,7 @@ Item {
             IconButton {
                 barHeight: root.barHeight
                 sizeFactor: 1.2
-                glyph: "\u{f04ad}"
+                glyph: "\udb81\udcad"
                 tint: (player && player.canGoNext)
                     ? Colors.on_surface_variant : Colors.outline
                 onActivated: {
@@ -204,7 +204,7 @@ Item {
             IconButton {
                 barHeight: root.barHeight
                 sizeFactor: 1.2
-                glyph: "\u{f04db}"
+                glyph: "\u{f04d}"
                 tint: Colors.on_surface_variant
                 onActivated: Media.stop()
             }

@@ -6,6 +6,7 @@ use std::thread;
 use std::time::{Duration, SystemTime};
 
 mod clipboard;
+mod kblayout;
 mod nightlight;
 mod settings;
 
@@ -164,7 +165,8 @@ fn ensure_daemon(kind: &str) -> Result<(), String> {
     let alive = match kind {
         "nightlight" => nightlight::ping(),
         "clipboard" => clipboard::ping(),
-        other => return Err(format!("unknown daemon {other:?} (nightlight|clipboard)")),
+        "kblayout" => kblayout::ping(),
+        other => return Err(format!("unknown daemon {other:?} (nightlight|clipboard|kblayout)")),
     };
     if alive.is_ok() {
         return Ok(());
@@ -175,7 +177,7 @@ fn ensure_daemon(kind: &str) -> Result<(), String> {
 fn ensure_all() -> Result<(), String> {
     // The normal boot path: the single daemon owns all sockets, so spawn it
     // (detached) when any of them is dead.
-    if nightlight::ping().is_ok() && clipboard::ping().is_ok() {
+    if nightlight::ping().is_ok() && clipboard::ping().is_ok() && kblayout::ping().is_ok() {
         return Ok(());
     }
     spawn_detached_daemon()
@@ -187,7 +189,7 @@ fn ensure_all() -> Result<(), String> {
 /// shared, so a crash/debug story per subsystem is unchanged.
 fn cmd_daemon() -> Result<(), String> {
     let workers: Vec<(&str, fn() -> Result<(), String>)> =
-        vec![("watch", cmd_watch), ("settings-watch", settings::watch), ("nightlight", nightlight::daemon), ("clipboard", clipboard::daemon)];
+        vec![("watch", cmd_watch), ("settings-watch", settings::watch), ("nightlight", nightlight::daemon), ("clipboard", clipboard::daemon), ("kblayout", kblayout::daemon)];
     let mut handles = Vec::new();
     for (name, run) in workers {
         handles.push(thread::spawn(move || {
@@ -279,6 +281,11 @@ fn main() {
             Some("ping") => clipboard::ping(),
             other => Err(format!("unknown clipboard mode {other:?} (daemon|ping)")),
         },
+        "kblayout" => match env::args().nth(2).as_deref() {
+            Some("daemon") => kblayout::daemon(),
+            Some("ping") => kblayout::ping(),
+            other => Err(format!("unknown kblayout mode {other:?} (daemon|ping)")),
+        },
         "settings" => match env::args().nth(2).as_deref() {
             Some("get") => settings::get(),
             Some("set") => match env::args().nth(3) {
@@ -288,11 +295,11 @@ fn main() {
             other => Err(format!("unknown settings mode {other:?} (get|set)")),
         },
         "ensure" => match env::args().nth(2).as_deref() {
-            Some(kind @ ("nightlight" | "clipboard")) => ensure_daemon(kind),
-            other => Err(format!("unknown ensure target {other:?} (nightlight|clipboard)")),
+            Some(kind @ ("nightlight" | "clipboard" | "kblayout")) => ensure_daemon(kind),
+            other => Err(format!("unknown ensure target {other:?} (nightlight|clipboard|kblayout)")),
         },
         other => Err(format!(
-            "unknown mode '{other}' (read|send|watch|daemon|wallpaper|nightlight|clipboard|settings|ensure|ensure-daemon)"
+            "unknown mode '{other}' (read|send|watch|daemon|wallpaper|nightlight|clipboard|kblayout|settings|ensure|ensure-daemon)"
         )),
     };
     if let Err(e) = result {

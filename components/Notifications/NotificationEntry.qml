@@ -118,7 +118,7 @@ QtObject {
 
     // Removes the toast from the model once its hide animation has played.
     readonly property Timer hideTimer: Timer {
-        interval: 320
+        interval: Settings.animationsEnabled ? 320 : 0
         running: root.toastState === "hiding"
         onTriggered: Notifications.finishHide(root)
     }
