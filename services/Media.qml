@@ -28,7 +28,55 @@ Singleton {
     readonly property string artUrl: root.active ? root.active.trackArtUrl : ""
 
     readonly property real length: root.active ? root.active.length : 0
-    readonly property real position: root.active ? root.active.position : 0
+
+    // Track identity: quickshell bumps uniqueId on every trackChanged.
+    readonly property int trackKey: root.active ? root.active.uniqueId : -1
+    readonly property real rawPosition: root.active ? root.active.position : 0
+
+    // Quickshell extrapolates the OLD track's position from its last anchor
+    // (positionMs = anchor + elapsed) until the async Position re-query lands,
+    // so after a track flip the raw value is a ghost (often the old length).
+    // During a flip we count from 0 on our own clock instead, and hand back to
+    // the player once its raw value agrees with that clock, or it resets below
+    // the ghost. Seeks inside a flip set the clock directly.
+    // ponytail: drop the flip clock once quickshell re-queries Position
+    // synchronously on trackChanged upstream.
+    property bool flipping: false
+    property real flipGhost: 0
+    property real flipEst: 0
+    property double flipLast: 0
+    readonly property real position: flipping ? flipEst : rawPosition
+
+    function beginFlip() {
+        flipGhost = rawPosition;
+        flipEst = 0;
+        flipLast = Date.now();
+        flipping = true;
+        flipTimer.restart();
+    }
+
+    onTrackKeyChanged: beginFlip()
+    onActiveChanged: beginFlip()
+
+    onRawPositionChanged: {
+        if (flipping && rawPosition < flipGhost - 2.0)
+            flipping = false;   // real reset below the ghost
+    }
+
+    Timer {
+        id: flipTimer
+        interval: 100
+        repeat: true
+        running: root.flipping
+        onTriggered: {
+            const now = Date.now();
+            if (root.isPlaying)
+                root.flipEst += (now - root.flipLast) / 1000;
+            root.flipLast = now;
+            if (Math.abs(root.rawPosition - root.flipEst) < 1.5)
+                root.flipping = false;   // player agrees with our clock
+        }
+    }
 
     function toggle() {
         if (root.active && root.active.canTogglePlaying)
@@ -40,10 +88,20 @@ Singleton {
             root.active.stop();
     }
 
+    // DMS behaviour: >8s in, prev restarts the track instead of skipping back.
+    function previous() {
+        const p = root.active;
+        if (!p) return;
+        if (p.position > 8 && p.canSeek && p.positionSupported) p.position = 0.1;
+        else if (p.canGoPrevious) p.previous();
+    }
+
     function seekTo(v) {
         const p = root.active;
-        if (p && p.canSeek && p.positionSupported)
+        if (p && p.canSeek && p.positionSupported) {
             p.position = v;
+            if (root.flipping) root.flipEst = v;
+        }
     }
 
     function cycleLoop() {
@@ -63,8 +121,16 @@ Singleton {
         return m + ":" + (sec < 10 ? "0" : "") + sec;
     }
 
-    FrameAnimation {
-        running: root.isPlaying
+    // Position ticker: ref-counted like DMS. Runs only while a seek bar is
+    // on screen (MediaPanel / MediaBlock call addPositionRef/removePositionRef).
+    property int positionConsumers: 0
+    function addPositionRef() { root.positionConsumers++; }
+    function removePositionRef() { root.positionConsumers = Math.max(0, root.positionConsumers - 1); }
+
+    Timer {
+        running: root.positionConsumers > 0 && root.isPlaying
+        interval: 250
+        repeat: true
         onTriggered: root.active.positionChanged()
     }
 }

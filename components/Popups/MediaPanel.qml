@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell.Services.Mpris
+import Quickshell.Widgets
 import qs.services
 import qs.components.Networking
 
@@ -19,6 +20,17 @@ Item {
     readonly property int gap: 12
 
     readonly property var player: Media.active
+    // Hold a position ref only while on screen (ticker runs only then).
+    property bool _posHeld: false
+    function _syncPosRef(wanted) {
+        if (wanted === _posHeld) return;
+        _posHeld = wanted;
+        if (wanted) Media.addPositionRef();
+        else Media.removePositionRef();
+    }
+    onActiveChanged: _syncPosRef(active)
+    Component.onCompleted: _syncPosRef(active)
+    Component.onDestruction: _syncPosRef(false)
     readonly property bool seekable: player !== null
         && player.canSeek && player.positionSupported && player.lengthSupported
         && player.length > 0
@@ -58,7 +70,7 @@ Item {
             width: layout.width
             spacing: 12
 
-            Rectangle {
+            ClippingRectangle {
                 id: art
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.round(root.barHeight * 2.2)
@@ -167,8 +179,7 @@ Item {
                 tint: (player && player.canGoPrevious)
                     ? Colors.on_surface_variant : Colors.outline
                 onActivated: {
-                    if (player && player.canGoPrevious)
-                        player.previous();
+                    if (player) Media.previous();
                 }
             }
 

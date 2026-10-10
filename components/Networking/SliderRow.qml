@@ -78,7 +78,13 @@ Item {
         color: Colors.surface_container_highest
 
         Rectangle {
-            width: parent.width * Math.max(0, Math.min(1, root.fraction))
+            id: fill
+            // Fill ends at the knob CENTER (not track.width * fraction):
+            // the old full-width mapping left a gap between fill edge and
+            // knob below 50% and overshot above it. The k/2 stub at 0%
+            // keeps the line visibly joined to the knob. Follows knob.x,
+            // so the 80ms settle animation carries the fill too.
+            width: knob.x + knob.width / 2
             height: parent.height
             radius: parent.radius
             color: Colors.primary
@@ -112,7 +118,10 @@ Item {
             cursorShape: Qt.PointingHandCursor
 
             function valueAt(mx) {
-                const f = Math.max(0, Math.min(1, mx / track.width));
+                // Map the press point to the knob CENTER so the knob sticks
+                // to the finger: knob center travels k/2 .. W-k/2.
+                const k = knob.width;
+                const f = Math.max(0, Math.min(1, (mx - k / 2) / (track.width - k)));
                 return root.snap(root.from + f * (root.to - root.from));
             }
 

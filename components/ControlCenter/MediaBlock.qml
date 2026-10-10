@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell.Services.Mpris
+import Quickshell.Widgets
 import qs.services
 import qs.components.Networking
 
@@ -12,13 +13,24 @@ Item {
     signal panelRequested
 
     readonly property var player: Media.active
+    // Hold a position ref only while on screen (ticker runs only then).
+    property bool _posHeld: false
+    function _syncPosRef(wanted) {
+        if (wanted === _posHeld) return;
+        _posHeld = wanted;
+        if (wanted) Media.addPositionRef();
+        else Media.removePositionRef();
+    }
+    onVisibleChanged: _syncPosRef(visible)
+    Component.onCompleted: _syncPosRef(visible)
+    Component.onDestruction: _syncPosRef(false)
     readonly property real frac: {
         if (!player || !player.lengthSupported || player.length <= 0)
             return 0;
         return Math.max(0, Math.min(1, player.position / player.length));
     }
 
-    Rectangle {
+    ClippingRectangle {
         id: art
         width: Math.round(root.barHeight * 2.4)
         height: width
@@ -99,8 +111,7 @@ Item {
                 tint: (root.player && root.player.canGoPrevious)
                     ? Colors.on_surface_variant : Colors.outline
                 onActivated: {
-                    if (root.player && root.player.canGoPrevious)
-                        root.player.previous();
+                    if (root.player) Media.previous();
                 }
             }
 

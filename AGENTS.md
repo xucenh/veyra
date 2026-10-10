@@ -1181,7 +1181,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   Glyph is centred, nudged up when a detail line is present; glyph cross-fades
   on change.
 - `components/ControlCenter/MediaBlock.qml`: live `Media` player block. Art thumb
-  (`trackArtUrl`) or music glyph, title/artist lines (`"nothing playing"` idle),
+  (`ClippingRectangle`, r16, clips track image) or music glyph, title/artist lines (`"nothing playing"` idle),
   live seek bar (`position/length` frac), prev / play-pause / next round
   `IconButton`s (prev `db81/dcae`, play `f04b`, pause `f04c`, next `db81/dcad`). Click art emits
   `panelRequested` → opens `MediaPanel`. Wrapped in its own
@@ -1226,14 +1226,25 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   `canTogglePlaying`), `stop()`, `seekTo(v)` (guard `canSeek &&
   positionSupported`), `cycleLoop()` (`None → Track → Playlist → None`, guard
   `canControl && loopSupported`), `fmt(s)` (`m:ss`).
-- `position` does not tick by itself: a `FrameAnimation` (`running: isPlaying`)
-  calls `active.positionChanged()` every frame so seek bars move.
+- `position` does not tick by itself. `Media` owns a ref-counted ticker (DMS
+  pattern): `Timer` 250ms, runs only while `positionConsumers > 0 && isPlaying`.
+  `MediaPanel` (on `active`) and `MediaBlock` (on `visible`) call
+  `Media.addPositionRef()` / `removePositionRef()`; no panel open = no polling.
+- Displayed `position` = `flipping ? flipEst : rawPosition`. Quickshell's
+  `positionMs()` extrapolates from the OLD track's anchor until the async
+  re-query lands (upstream only calls `requestUpdate()` on trackChanged), so
+  right after a flip the raw value is a ghost, often the full old length. Timed
+  holds fail (the ghost comes back when they expire). On flip, `flipEst` counts
+  from 0 on our own 100ms clock (playing only); release when raw drops more than
+  2s below `flipGhost` (real reset) or raw agrees with `flipEst` within 1.5s.
+  Seeks during a flip set `flipEst`. No timeout cap by design: a cap releases
+  onto the ghost. `trackKey` = `active.uniqueId`.
 - `components/Bar/MediaTray.qml`: pill right of workspaces (`anchors.left:
   workspaces.right`). Round art thumb or glyph + `title — artist` (cap 320px,
   elide) or `"nothing playing"`. Left click → `clicked()` (opens panel), right
   click → `Media.toggle()`. Hover/`open` bg `surface_container_high` pill.
 - `components/Popups/MediaPanel.qml` (host content, anchor `mediaTray`,
-  `contentWidth: 340`): art + title/artist/album + player identity line; seek
+  `contentWidth: 340`): art (`ClippingRectangle`, r16, clips track image) + title/artist/album + player identity line; seek
   `SliderRow` (`position/length`, `mm:ss / mm:ss`, `seekable` =
   `canSeek && positionSupported && lengthSupported && length > 0`); transport
   row: shuffle (`f074`, `primary` when on) / prev (`db81/dcae`) / play-pause
