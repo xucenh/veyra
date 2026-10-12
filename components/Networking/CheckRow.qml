@@ -14,7 +14,7 @@ Rectangle {
     // bounce, touch+mouse duplicate events): a second activation inside the
     // window is dropped. A lone MouseArea cannot emit twice by itself, so any
     // repeat this fast is a duplicate, never an intentional second toggle.
-    property int lastToggleMs: 0
+    property double lastToggleMs: 0
 
     implicitHeight: Math.round(barHeight * 0.86)
     radius: height / 2

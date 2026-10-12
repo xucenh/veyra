@@ -28,6 +28,17 @@ Singleton {
         scanProc.running = true;
     }
 
+    // Drop the list (and its thumb paths) while the picker is closed. `current`
+    // stays: the background and the restore depend on it. A reopen rescans and
+    // re-selects `current` via indexOfPath.
+    function release() {
+        scanProc.running = false;
+        scanProc.pending = [];
+        root.scanning = false;
+        root.wallpapers = [];
+        root.selectedIndex = 0;
+    }
+
     function fileUrl(path) {
         if (!path)
             return "";

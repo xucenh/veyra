@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import qs.services
 import qs.components.Launcher
+import qs.components.Lists
 
 // Application launcher. Same shape as the wallpaper picker: a PopupBase that
 // slides down from the centre of the bar.
@@ -32,12 +33,25 @@ Item {
     property real contentHeight: column.implicitHeight + padding * 2
 
     onActiveChanged: {
-        if (!active)
+        if (!active) {
+            // Drop the result rows after the close fade (see Launcher.release).
+            Launcher.panelOpen = false;
+            releaseTimer.restart();
             return;
+        }
+        releaseTimer.stop();
+        Launcher.panelOpen = true;
         // Fresh query + first item selected every time it opens.
         Launcher.reset();
         searchField.text = "";
         mode = "search";
+    }
+
+    // Runs after the close fade (PopupHost fades 150ms); cancelled on reopen.
+    Timer {
+        id: releaseTimer
+        interval: Settings.animationsEnabled ? 200 : 0
+        onTriggered: Launcher.release()
     }
 
     // Called by the host one tick after the surface is mapped and focused.
@@ -133,29 +147,23 @@ Item {
             onFocusGained: root.mode = "search"
         }
 
-        ListView {
+        PillList {
             id: list
             width: parent.width
-            height: Launcher.count === 0
-                ? 0
-                : Math.min(Launcher.count * rowHeight, root.maxListHeight)
-            clip: true
-            spacing: 2
+            height: list.fittedHeight
+            rowH: Math.round(root.barHeight * 1.1)
+            maxHeight: root.maxListHeight
+            filtering: Launcher.filtering
             model: Launcher.results
-            boundsBehavior: Flickable.StopAtBounds
-            interactive: contentHeight > height
             currentIndex: Launcher.selectedIndex
-            cacheBuffer: rowHeight * 4
-            onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
-
-            readonly property int rowHeight: Math.round(root.barHeight * 1.1)
+            cacheBuffer: rowH * 4
 
             delegate: LauncherRow {
                 required property var modelData
                 required property int index
 
                 width: list.width
-                height: list.rowHeight
+                height: list.rowH
                 entry: modelData
                 selected: index === Launcher.selectedIndex
 

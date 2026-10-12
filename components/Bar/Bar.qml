@@ -89,21 +89,6 @@ PanelWindow {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.verticalCenter: parent.verticalCenter
             spacing: 1
-
-            Clock {
-                id: clock
-                anchors.verticalCenter: parent.verticalCenter
-                barHeight: Settings.barHeight
-                onClicked: popupHost.togglePanel("calendar")
-            }
-
-            NotificationIcon {
-                id: notificationIcon
-                anchors.verticalCenter: parent.verticalCenter
-                barHeight: Settings.barHeight
-                open: popupHost.isOpen && popupHost.activeName === "notifications"
-                onClicked: popupHost.togglePanel("notifications")
-            }
         }
 
         Row {
@@ -113,6 +98,13 @@ PanelWindow {
             anchors.verticalCenter: parent.verticalCenter
             layoutDirection: Qt.RightToLeft
             spacing: 1
+
+            Clock {
+                id: clock
+                anchors.verticalCenter: parent.verticalCenter
+                barHeight: Settings.barHeight
+                onClicked: popupHost.togglePanel("calendar")
+            }
 
             Battery {
                 id: battery
@@ -134,6 +126,14 @@ PanelWindow {
                 anchors.verticalCenter: parent.verticalCenter
                 barHeight: Settings.barHeight
                 onClicked: popupHost.togglePanel("bluetooth")
+            }
+
+            NotificationIcon {
+                id: notificationIcon
+                anchors.verticalCenter: parent.verticalCenter
+                barHeight: Settings.barHeight
+                open: popupHost.isOpen && popupHost.activeName === "notifications"
+                onClicked: popupHost.togglePanel("notifications")
             }
 
             KeyboardTray {
@@ -177,7 +177,8 @@ PanelWindow {
             "power": battery,
             "controlcenter": null,
             "nightlight": clock,
-            "clipboard": clock
+            "clipboard": clock,
+            "display": null
         }
     }
 

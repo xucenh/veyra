@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Io
 import qs.services
 import qs.components.Clipboard
+import qs.components.Lists
 
 // Clipboard history browser. Left pane = list of captured items (newest first),
 // right pane = preview of the selected item (scrollable text, or the image).
@@ -26,6 +27,9 @@ Item {
 
     property string mode: "search"
     readonly property bool searching: mode === "search"
+    // One-tick flag covering the synchronous refilter in setQuery: the pill
+    // jumps instantly on keystrokes, but glides for j/k/arrows after.
+    property bool refiltering: false
 
     property real contentWidth: 640
     property real contentHeight: column.implicitHeight + padding * 2
@@ -37,11 +41,17 @@ Item {
     property string previewText: ""
 
     onActiveChanged: {
-        if (!active)
+        if (!active) {
+            // Memory safety (launcher pattern): drop the preview (frees any
+            // decoded image) — the list model nulls itself via the binding below.
+            previewFile.path = "";
+            root.previewText = "";
             return;
+        }
         Clipboard.reset();
         searchField.text = "";
         mode = "search";
+        root.visibleLimit = root.pageSize;
         root.refreshPreview();
     }
 
@@ -58,9 +68,37 @@ Item {
                 root.refreshPreview();
         }
         function onSelectedIndexChanged() {
-            if (root.active)
-                root.refreshPreview();
+            if (!root.active)
+                return;
+            root.growForSelection();
+            root.refreshPreview();
         }
+    }
+
+    // Pagination: full count shown, only a 10-row window instantiated.
+    // `entries`/`filtered` (plain data) stay like the launcher index; row
+    // delegates die on close via `model: active ? clipModel : null`.
+    readonly property int pageSize: 10
+    property int visibleLimit: 10
+
+    // Grow the window until it covers the selection (j/k/G past the edge).
+    function growForSelection() {
+        const need = Math.min(Clipboard.filtered.length,
+            (Math.floor(Clipboard.selectedIndex / root.pageSize) + 1) * root.pageSize);
+        if (need > root.visibleLimit)
+            root.visibleLimit = need;
+    }
+
+    // Grow one page; re-check next tick in case the new bottom is still visible.
+    function growPage() {
+        if (root.visibleLimit >= Clipboard.filtered.length)
+            return;
+        root.visibleLimit = Math.min(Clipboard.filtered.length,
+            root.visibleLimit + root.pageSize);
+        Qt.callLater(() => {
+            if (root.active && list.atYEnd)
+                root.growPage();
+        });
     }
 
     function refreshPreview() {
@@ -157,8 +195,11 @@ Item {
             activePlaceholder: "search clipboard…"
             countText: Clipboard.count > 0 ? (Clipboard.selectedIndex + 1) + " / " + Clipboard.count : ""
             onEdited: query => {
+                root.refiltering = true;
                 Clipboard.setQuery(query);
+                root.visibleLimit = root.pageSize;
                 root.refreshPreview();
+                Qt.callLater(() => root.refiltering = false);
             }
             onKeyPressed: event => root.handleKey(event)
             onFocusGained: root.mode = "search"
@@ -178,27 +219,29 @@ Item {
                 radius: 20
                 color: Colors.surface_container_low
 
-                ListView {
+                ScriptModel {
+                    id: clipModel
+                    values: Clipboard.filtered.slice(0, root.visibleLimit)
+                }
+
+                PillList {
                     id: list
                     anchors.fill: parent
                     anchors.margins: 6
-                    clip: true
-                    spacing: 2
-                    boundsBehavior: Flickable.StopAtBounds
-                    interactive: contentHeight > height
+                    rowH: 40
+                    // Typing refilters + resets index to 0: jump, don't glide.
+                    filtering: root.refiltering
                     currentIndex: Clipboard.selectedIndex
-                    onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
-
-                    model: ScriptModel {
-                        values: Clipboard.filtered
-                    }
+                    // Memory safety: null model on close destroys row delegates.
+                    model: root.active ? clipModel : null
+                    onReachedEnd: root.growPage()
 
                     delegate: ClipboardRow {
                         required property var modelData
                         required property int index
 
                         width: list.width
-                        height: 40
+                        height: list.rowH
                         entry: modelData
                         selected: index === Clipboard.selectedIndex
 

@@ -72,6 +72,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   └── KeyboardLayout.qml Singleton `KeyboardLayout`: live kb layout (en/pr)
 │   └── Fonts.qml          Singleton `Fonts`: regular/fixed/icons family names (aliases to `Settings`)
 │   └── Settings.qml       Singleton `Settings`: barHeight/fontScale/iconScale/families + window visible, IpcHandler target "settings"
+│   └── Displays.qml       Singleton `Displays`: monitor live+DB merge + hyprctl keyword apply
 ├── components/
 │   ├── ControlCenter/
 │   │   ├── ControlTile.qml    square toggle tile (left/right click)
@@ -90,6 +91,8 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   │   └── NotificationIcon.qml bell + unread badge (right of clock)
 │   ├── Calendar/
 │   │   └── DayCell.qml    one calendar day cell
+│   ├── Lists/
+│   │   └── PillList.qml     shared ListView: one gliding selection pill + reachedEnd
 │   ├── Launcher/
 │   │   └── LauncherRow.qml  one app row (icon + name)
 │   ├── Clipboard/
@@ -127,7 +130,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   │   └── SettingsSection.qml rounded section card (title + caller content)
 │   └── Popups/
 │       ├── PopupBase.qml  shared PanelWindow base (Overlay layer/seat/slide/close)
-│       ├── PopupHost.qml  single shared surface: 12 panels swap inside it
+│       ├── PopupHost.qml  single shared surface: 13 panels swap inside it
 │       ├── SearchField.qml    shared pill search field (launcher/wallpaper/clipboard)
 │       ├── NetworkPanel.qml wifi panel (scan/list/edit)
 │       ├── BluetoothPanel.qml bt panel (discover/list/edit/forget)
@@ -141,6 +144,8 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │       ├── MediaPanel.qml     media player panel (under media tray: seek + transport)
 │       ├── NightLightPanel.qml blue-light filter panel (under clock)
 │       ├── ClipboardPanel.qml clipboard history panel: list + preview (under clock)
+│       ├── DisplayPanel.qml display manager: drag rect canvas + res/hz/scale/pos + save/reset/cancel (bar-centered)
+│       ├── DisplayCombo.qml string dropdown (resolution/refresh, SecurityPicker look)
 │       ├── PolkitPanel.qml    polkit auth prompt (top-center, like launcher)
 │       └── OsdPopup.qml       volume/mic/brightness OSD pill (under clock)
 ```
@@ -347,7 +352,12 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   … }`, NOT the raw array. A raw array rebuilds every delegate on any change, so
   the list snaps; ScriptModel only creates/destroys the changed delegates, which
   lets the `add` (fade in), `remove` (fade out) and `displaced` (y slide)
-  transitions run. Used in both `BluetoothPanel` and `NetworkPanel`.
+  transitions run. Used in both `BluetoothPanel` and `NetworkPanel`. The
+  ScriptModel is named (`deviceModel` / `networkModel`) and the `ListView`
+  binds `model: root.active ? <model> : null`, so closing destroys the row
+  delegates; reopen rebuilds them. Close also `stopScan()`s and closes the
+  editor (already `Loader`-gated). `savedNetworks` (capped plain data) stays
+  so the reopened network list still shows last-seen entries pre-rescan.
 - Editor/list swaps and settings-page growth animate for free since both drive
   `contentHeight`. The shell sets `clip: true` to hide content during the ease;
   safe because it is inset `elevationMargin` from the surface edge (never the
@@ -464,6 +474,12 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   carousel with `signedDelta` wrap (last<->first), `x = center + delta*step`,
   center tile `scale 1.2` + `primary` border, `Behavior on x/scale OutCubic`,
   `visible: |delta| <= 2` (half/full/selected/full/half visible in clipped viewport).
+  RAM safety: the carousel `Repeater` sits in a `Loader { active: root.active }`,
+  so delegates and their thumb `Image`s exist only while open. On close, a
+  `releaseTimer` (200ms, 0 when animations off, cancelled on reopen) calls
+  `Wallpapers.release()`, which clears the list. Tile `Image` uses `cache: false`
+  so decoded thumbs are freed with the tile. `Wallpapers.current` is kept (background
+  + restore need it); reopen rescans and re-selects it via `indexOfPath`.
   Keys on zero-height `keys` Item (forceActiveFocus on open): `h`/`l` move
   (wrapped),   `Return` apply+close, `/` or `i` focus shared `SearchField` (`searchKey`,
   `jumpToMatch` on edit), `Esc` in the field clears + exits search. Click: side = select, center = apply.
@@ -654,7 +670,11 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   the panel.
 - `TrayPanel.qml`: `Grid` with `maxColumns: 4` (wraps to new rows); width/height
   are dynamic — `columns = min(4, count)`, sized to actual item count, not a
-  fixed 4-wide box. `NeedsAttention` draws a badge.
+  fixed 4-wide box. `NeedsAttention` draws a badge. The `Repeater` binds
+  `model: root.active ? SystemTray.items : null`, so icon delegates and their
+  menu anchors are destroyed on close; `contentWidth/Height` derive from
+  `count`, not delegates, so sizing still works. Close also closes any open
+  tray menu and re-enables the focus grab.
 - `TrayIcon` (bar toggle): down-arrow glyph `f0140`, rotates 180° when
   `open` (bound to `popup.isOpen`).
 - IPC: `qs ipc call panel toggle tray` → `Panels.current` → focused bar host.
@@ -810,6 +830,11 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   symmetrically toward the middle. A full-width left-anchored bar looks like it
   leaks past the rounded corner. Track `Rectangle`s are deliberately avoided
   here (an inner item in a `ClippingRectangle` trips a render crash).
+- RAM safety: the panel `ListView` binds `model: root.active ? notifModel :
+  null`, so row delegates (and their decoded images) are destroyed on close.
+  `entries` (capped 100 text records) stay — they are the history feature.
+  Toast/row notification `Image`s use `cache: false`; toast delegates die with
+  the queue (max 3 on screen), so decoded pixels go with them.
 - Panel: `NotificationPanel.qml` (host content, anchored to the bell): header
   (title + count, DND `IconButton`, trash `IconButton` `\u{f01b4}`) +
   `ScriptModel` `ListView` of `NotificationRow` with add/remove/displaced
@@ -848,8 +873,15 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   forked fzf hundreds of times.
 - `LauncherPanel.qml` (host content, anchored to the clock): shared `SearchField`
   + vertical `ListView` of `LauncherRow`
-  (cap `barHeight * 9`). Palette: selected row `primary` bg + `on_primary` text,
-  idle `on_surface`, panel `surface`.
+  (cap `barHeight * 9`). Selection = shared `components/Lists/PillList.qml`
+  (one pill `Rectangle` in `contentItem`, `y` glides 200ms OutCubic gated on
+  `animationsEnabled`, instant while `filtering`; same pattern as the
+  workspaces indicator): selected row text `on_primary`, idle `on_surface`,
+  panel `surface`. Rows carry no fill of their own.
+- RAM safety: `Launcher.panelOpen` gates `refilter()`/`applyResults()`. On close
+  a 200ms `releaseTimer` calls `Launcher.release()`: stop fzf, clear `results`.
+  The index (`appsSorted`, `entryById`, `tsv`) and `usageById` stay, so open is
+  instant. Reopen runs `reset()` after `panelOpen = true`, which repopulates.
 - Two modes, `mode: "search" | "select"` (search is the default on open):
   - `search`: `TextInput` focused, typing filters, ↑/↓ move, Enter launches,
     Esc → select mode, Ctrl+Shift+C pastes `Quickshell.clipboardText` into the box.
@@ -961,8 +993,12 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   `PwNodeAudio.volume`/`.muted` are invalid. `sinkNode =
   Pipewire.defaultAudioSink.audio`, `sourceNode = ...defaultAudioSource.audio`.
   `Connections` on each for `onVolumeChanged`/`onMutedChanged` → `show(...)`.
-  Per-node first-load flags (`firstSinkVolume` etc.) skip the initial sync event
-  (and a fresh bind after a device swap) so the OSD does not pop on startup.
+  Targets re-bind on every default-device swap (`sinkNode`/`sourceNode` change);
+  `onSinkNodeChanged` shows the new level (DMS `VolumeOSD` `onAudioSinkChanged`).
+  `syncSettling` (800ms after each rebind) skips the initial sync event.
+  Old one-shot `firstSinkVolume` flags removed: they swallowed the first real
+  change after a rebind and never re-armed, so the OSD went silent after a swap.
+  `ignoreUnknownSignals` guards a null target.
 - Brightness: no Pipewire API. `Process` `ls /sys/class/backlight | head -1` to
   detect the device; two `FileView` reading `max_brightness` and `brightness`;
   `Process udevadm monitor --kernel --subsystem-match=backlight` (SplitParser) →
@@ -1142,10 +1178,20 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   and on every `sync`. Search is QML-side: `query` + `filtered` (snippet substring,
   `image` matches image rows); `count`/`selected`/`select()` all operate on `filtered`.
   `selectedIndex` / `selected`, `move()`, `copySelected()`, `removeSelected()`, `clearAll()`.
-- `components/Clipboard/ClipboardRow.qml`: pill row, leading glyph
+- `components/Clipboard/ClipboardRow.qml`: fill-less row (pill lives in
+  `PillList`), leading glyph
   (`\u{f0f0e}` text / `\u{f03e}` image), snippet or the literal word "image".
 - `components/Popups/ClipboardPanel.qml` (`PopupBase`, anchor clock,
-  `contentWidth: 640`): left pane = `ScriptModel` `ListView` of rows (~250px),
+  `contentWidth: 640`): left pane = shared `PillList` (`ScriptModel` model,
+  rows ~250px, `filtering: refiltering` — one-tick flag around the synchronous
+  `setQuery`, so keystrokes jump and j/k/arrows glide.
+  Pagination 10-by-10: `clipModel.values = filtered.slice(0, visibleLimit)` —
+  full count shown, only a 10-row window instantiated. Scroll to bottom
+  (`reachedEnd` → `growPage()`, re-checks next tick) or move selection past the
+  edge (`growForSelection()`) pages more in. RAM safety (launcher pattern):
+  `model: active ? clipModel : null` destroys row delegates on close, preview
+  (`FileView` path + text) cleared too; `entries`/`filtered` plain data stay
+  for instant reopen.
   right pane = preview. Text preview is a read-only wrapping `TextEdit` inside a
   `Flickable` (scrolls when long); image preview is an `Image`
   (`PreserveAspectFit`). Full text read via `FileView { blockLoading: true }` +
@@ -1162,6 +1208,49 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   `Clipboard`;
   `Connections onCurrentChanged` -> `focusedBar()` -> host `openPanel()`. Open with
   `qs ipc call panel toggle clipboard` (IPC keybind only — no bar/tile entry).
+
+## Display
+- Monitor manager. No `monitors.lua`, no compositor reload: `quickshell.db`
+  (`displays` table) + live `hyprctl eval hl.monitor({...})` only.
+- `services/Displays.qml` singleton (in `services/qmldir`): live source =
+  `hyprctl monitors all -j` (`availableModes` parsed to res/hz lists; QML
+  `HyprlandMonitor` lacks modes, so hyprctl is required). `draft[]` = live
+  merged with DB rows; panel edits draft, Save persists + applies via
+  `monitorChunk()` (same table shape as the `hl.monitor` blocks in
+  `hyprland.lua`; `keyword monitor` is dead after the Lua migration).
+- Identity key = `make|model|serial` (`keyFor()`). Unplugged rows stay in DB
+  hidden; `monitoradded` rawEvent auto-applies the known row, `monitorremoved`
+  just refreshes. Boot: schema -> load -> live -> `applyDbRows()` (shell.qml
+  hard-refs `Displays` so this runs before first open).
+- Coords = Hyprland layout px (negatives allowed). Canvas center = 0,0; default
+  monitor locked to center, top-left derived as `(-lw/2, -lh/2)` of logical
+  size (`centerPos()`, recomputed on res/scale change) and saved that way.
+  Default resolve: DB `is_default` > `eDP-1` > focused > first.
+- `components/Popups/DisplayPanel.qml` (`contentWidth: 1092`, anchor `null` =
+  bar-centered): canvas 1050x442 with 0,0 crosshair, rects aspect from logical
+  size (`w/scale`) drawn through `ek` = `fitK`/`rectShrink` (/1.8 uniform plane
+  scale: positions AND sizes shrink together, so touching monitors touch here
+  too, center-anchored so the default monitor's world center stays
+  canvas-centered), radius 10, selected fill `primary`. Fit is frozen
+  (`frozenK`, recaptured on draft reassign = open/hotplug/reset) so drags and
+  res/scale edits never resize rects; wheel over the canvas zooms (`zoom`,
+  0.25..4, about canvas center). RAM safety: canvas `Repeater` binds
+  `model: root.active ? … : 0`, so rect delegates die on close (same pattern
+  as notification/tray lists); close also shuts all three `DisplayCombo`
+  dropdowns. `Displays.draft` (plain data, few monitors) stays like
+  `NetStatus.savedNetworks` — reopen is instant, no rescan.
+  `sel` + delegate `entry` return `Object.assign` copies: same-ref `var` never emits
+  `changed`, so in-place draft mutations left delegates half-stale (fresh `k`, stale
+  size/pos = off-center default). Copies make every `revision` bump propagate. Drag via
+  `mapToItem` + 8px-canvas snap to other rects' outer edges only
+  (`snapMove()`); default rect not draggable. Bottom: `DisplayCombo`
+  (resolution = all unique WxH, refresh = all unique Hz across modes) + scale
+  `SliderRow` (0.5-2.0, step 0.05) + position label + `CheckRow` "default"
+  beside options + save/reset/cancel (`ActionButton`s). Save stays open;
+  Esc/close with dirty draft = cancel (`resetDraft()`).
+- `revision` counter re-evaluates plain-object draft fields in delegates
+  (same pattern as Workspaces `stateRevision`). `SUPER+P` ->
+  `qs ipc call panel toggle display` (replaced `pseudo()` bind in hyprland.lua).
 
 ## Control Center
 - Opens by **right-clicking empty bar space** (no bar button). The bar's
@@ -1181,6 +1270,8 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   Glyph is centred, nudged up when a detail line is present; glyph cross-fades
   on change.
 - `components/ControlCenter/MediaBlock.qml`: live `Media` player block. Art thumb
+  (`Image` gated on `root.visible`, `cache: false`, so decoded art is freed when
+  the control center closes)
   (`ClippingRectangle`, r16, clips track image) or music glyph, title/artist lines (`"nothing playing"` idle),
   live seek bar (`position/length` frac), prev / play-pause / next round
   `IconButton`s (prev `db81/dcae`, play `f04b`, pause `f04c`, next `db81/dcad`). Click art emits
@@ -1319,8 +1410,10 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   after `respond()`, never logged.
 - `components/Lock/LockSurface.qml` (per-screen `WlSessionLockSurface`, opaque
   `Colors.background`): frozen `ScreencopyView` frame + `MultiEffect`
-  blur 64 / brightness -0.25 (falls back to blurred `Wallpapers.current` when
-  no capture); centered clock (`SystemClock`, 76 bold) + date + shared
+  full-res grade (brightness -0.2 / contrast -0.3) + blur 64, then the same
+  blur on a quarter-size copy (~256px effective, ~2x the old strength),
+  upscaled to screen
+  (falls back to blurred `Wallpapers.current` when no capture); centered clock (`SystemClock`, 76 bold) + date + shared
   `PasswordField` + error line + kb chip + hint. Enter submits, Esc clears,
   click anywhere focuses, `Qt.callLater(focusInput)` on ready (launcher rule).
 - Keyboard chip: `hyprctl devices -j` poll for the `main` keyboard on lock +
@@ -1356,7 +1449,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 ## Popup anchor audit (DONE via PopupHost)
 - Launcher, clipboard, calendar, wallpaper, nightlight anchor to the clock;
   media to the media tray; network/bluetooth/tray/power to their tray items;
-  control center is bar-centered (`null`); polkit stays top-center on its own
+  control center + display are bar-centered (`null`); polkit stays top-center on its own
   surface. Same-anchor swaps never move the surface.
 
 ## Fonts
@@ -1440,7 +1533,9 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 - Checkboxes (`components/Networking/CheckRow.qml`, one `MouseArea` → `toggled`)
   drop repeat activations within 250ms: a lone MouseArea cannot emit twice by
   itself, so anything that fast is duplicate delivery below QML (switch bounce,
-  touch+mouse skew), never an intentional second toggle.
+  touch+mouse skew), never an intentional second toggle. The stamp MUST be
+  `property double`: `Date.now()` (~1.76e12) overflows 32-bit `int`, which
+  silently disabled the guard and made every duplicate delivery toggle twice.
 - Entry: `qs ipc call settings toggle` + `SUPER+comma` (`hyprland.lua` locals +
   bind) + Hyprland float rule (`class = "quickshell", title = "Settings"`).
   shell.qml hard-refs `Settings` and instantiates one `SettingsWindow {}`.
@@ -1497,7 +1592,7 @@ qsnative ensure <nightlight|clipboard>  # compat shim: ping one, spawn merged da
 - Panel toggles live in `~/.config/hypr/hyprland.lua` (`MY PROGRAMS` locals),
   all via `qs ipc call panel toggle <name>`: `SUPER+D` launcher, `SUPER+A`
   controlcenter, `SUPER+N` notifications, `SUPER+T` wallpapers, `SUPER+C`
-  clipboard, `SUPER+B` bluetooth. `SUPER+comma` settings
+  clipboard, `SUPER+B` bluetooth, `SUPER+P` display. `SUPER+comma` settings
   (`qs ipc call settings toggle`, floats via `qs-settings-float` rule).
   Screenshots: `Print` area, `CTRL+Print` full,
   `SUPER+Print` monitor (`qs ipc call screenshot …`).

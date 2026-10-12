@@ -185,7 +185,12 @@ Item {
             // ScriptModel (not the raw array) so only added/removed delegates
             // are created/destroyed — that lets the add/remove/displaced
             // transitions actually run instead of the whole list snapping.
-            model: ScriptModel {
+            // Gated on active: closing drops the model, which destroys the
+            // row delegates; reopen rebuilds them from sortedDevices.
+            model: root.active ? deviceModel : null
+
+            ScriptModel {
+                id: deviceModel
                 values: BluetoothStatus.sortedDevices
             }
 

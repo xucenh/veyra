@@ -66,6 +66,8 @@ PopupBase {
             return nightLightContent;
         case "clipboard":
             return clipboardContent;
+        case "display":
+            return displayContent;
         default:
             return null;
         }
@@ -135,7 +137,8 @@ PopupBase {
             { name: "power", item: powerContent },
             { name: "controlcenter", item: controlCenterContent },
             { name: "nightlight", item: nightLightContent },
-            { name: "clipboard", item: clipboardContent }
+            { name: "clipboard", item: clipboardContent },
+            { name: "display", item: displayContent }
         ];
     }
 
@@ -368,6 +371,14 @@ PopupBase {
 
     ClipboardPanel {
         id: clipboardContent
+        anchors.fill: parent
+        visible: false
+        host: root
+        barHeight: root.barHeight
+    }
+
+    DisplayPanel {
+        id: displayContent
         anchors.fill: parent
         visible: false
         host: root

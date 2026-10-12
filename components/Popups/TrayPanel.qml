@@ -61,7 +61,7 @@ Item {
         columnSpacing: root.cellGap
 
         Repeater {
-            model: SystemTray.items
+            model: root.active ? SystemTray.items : null
 
             delegate: Item {
                 id: cell

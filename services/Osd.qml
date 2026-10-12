@@ -76,7 +76,10 @@ Singleton {
     }
 
     // ── Audio (volume + microphone) ──────────────────────────────────────
-    // PwObjectTracker is required for PwNodeAudio's volume/muted to be valid.
+    // PwObjectTracker keeps the default sink/source bound; PwNodeAudio
+    // volume/muted are only valid while bound. Listeners re-target on every
+    // default-device swap (sinkNode/sourceNode change) and the first event
+    // after a rebind is the sync, not a user change, so it is skipped.
     PwObjectTracker {
         objects: [Pipewire.defaultAudioSink, Pipewire.defaultAudioSource]
     }
@@ -84,52 +87,53 @@ Singleton {
     readonly property var sinkNode: Pipewire.defaultAudioSink ? Pipewire.defaultAudioSink.audio : null
     readonly property var sourceNode: Pipewire.defaultAudioSource ? Pipewire.defaultAudioSource.audio : null
 
-    // The initial sync (and a fresh bind after a device swap) emits these
-    // signals without the user having touched anything — skip the first.
-    property bool firstSinkVolume: true
-    property bool firstSinkMute: true
-    property bool firstSourceVolume: true
-    property bool firstSourceMute: true
+    // Ignore events that arrive right after a (re)bind: the initial sync.
+    property bool syncSettling: true
+    Timer {
+        id: syncTimer
+        interval: 800
+        onTriggered: root.syncSettling = false
+    }
+    function rebindSettle() {
+        root.syncSettling = true;
+        syncTimer.restart();
+    }
+    // Device swap: re-arm the sync skip, and show the new device level
+    // (DMS VolumeOSD: onAudioSinkChanged -> show).
+    onSinkNodeChanged: {
+        rebindSettle();
+        if (sinkNode)
+            show("volume", sinkNode.volume, sinkNode.muted);
+    }
+    onSourceNodeChanged: rebindSettle()
 
     Connections {
         target: root.sinkNode
-        enabled: root.sinkNode !== null
+        ignoreUnknownSignals: true
 
         function onVolumeChanged() {
-            if (root.firstSinkVolume) {
-                root.firstSinkVolume = false;
-                return;
-            }
-            root.show("volume", root.sinkNode.volume, root.sinkNode.muted);
+            if (!root.syncSettling)
+                root.show("volume", root.sinkNode.volume, root.sinkNode.muted);
         }
 
         function onMutedChanged() {
-            if (root.firstSinkMute) {
-                root.firstSinkMute = false;
-                return;
-            }
-            root.show("volume", root.sinkNode.volume, root.sinkNode.muted);
+            if (!root.syncSettling)
+                root.show("volume", root.sinkNode.volume, root.sinkNode.muted);
         }
     }
 
     Connections {
         target: root.sourceNode
-        enabled: root.sourceNode !== null
+        ignoreUnknownSignals: true
 
         function onVolumeChanged() {
-            if (root.firstSourceVolume) {
-                root.firstSourceVolume = false;
-                return;
-            }
-            root.show("mic", root.sourceNode.volume, root.sourceNode.muted);
+            if (!root.syncSettling)
+                root.show("mic", root.sourceNode.volume, root.sourceNode.muted);
         }
 
         function onMutedChanged() {
-            if (root.firstSourceMute) {
-                root.firstSourceMute = false;
-                return;
-            }
-            root.show("mic", root.sourceNode.volume, root.sourceNode.muted);
+            if (!root.syncSettling)
+                root.show("mic", root.sourceNode.volume, root.sourceNode.muted);
         }
     }
 

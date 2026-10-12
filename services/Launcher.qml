@@ -24,6 +24,9 @@ Singleton {
     // Current ordered matches (best first). The panel renders these.
     property var results: []
     property string query: ""
+    // True while the panel is on screen. Results are only computed then;
+    // see release().
+    property bool panelOpen: false
     property int selectedIndex: 0
 
     readonly property int count: results.length
@@ -152,6 +155,16 @@ Singleton {
             .replace(/\t/g, " ").replace(/\n/g, " ");
     }
 
+    // Called by the panel once it has closed: drop the result list (delegates
+    // and icons go with it) and stop any fzf run. The index (appsSorted,
+    // entryById, tsv) stays so the next open is instant.
+    function release() {
+        filterProc.running = false;
+        root.dirty = false;
+        root.results = [];
+        root.selectedIndex = 0;
+    }
+
     function setQuery(text) {
         if (text === root.query)
             return;
@@ -175,6 +188,8 @@ Singleton {
     property bool dirty: false
 
     function refilter() {
+        if (!root.panelOpen)
+            return;
         // Empty query: most-used first, then alphabetical, no fork needed.
         if (root.query === "") {
             root.results = root.rankedApps();
@@ -203,6 +218,8 @@ Singleton {
     }
 
     function applyResults(text) {
+        if (!root.panelOpen)
+            return;
         const ids = String(text).split("\n").filter(l => l.length > 0);
         const out = [];
         for (const id of ids) {

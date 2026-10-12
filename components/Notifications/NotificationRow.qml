@@ -182,6 +182,7 @@ Item {
                     source: root.entry ? root.entry.imageSource() : ""
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
+                    cache: false
                     sourceSize.width: 400
                     sourceSize.height: 225
 

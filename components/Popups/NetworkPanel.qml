@@ -189,7 +189,13 @@ Item {
             // ScriptModel (not the raw array) so only added/removed delegates
             // are created/destroyed — that lets the add/remove/displaced
             // transitions run instead of the whole list snapping.
-            model: ScriptModel {
+            // Gated on active: closing drops the model, which destroys the
+            // row delegates. savedNetworks (capped plain data) stays so the
+            // reopened list still shows last-seen entries before a rescan.
+            model: root.active ? networkModel : null
+
+            ScriptModel {
+                id: networkModel
                 values: root.displayNetworks
             }
 

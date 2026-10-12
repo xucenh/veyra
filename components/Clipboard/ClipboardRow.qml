@@ -2,7 +2,8 @@ import QtQuick
 import qs.services
 
 // One clipboard entry in the list: a leading glyph (image vs text), the snippet
-// for text rows, or the literal word "image" for image rows.
+// for text rows, or the literal word "image" for image rows. Selection pill is
+// the shared PillList highlight; rows only switch colours when selected.
 Item {
     id: root
 
@@ -12,17 +13,6 @@ Item {
     readonly property int rowHeight: Math.round(36 * 1.1)
 
     implicitHeight: rowHeight
-
-    Rectangle {
-        anchors.fill: parent
-        radius: height / 2
-        color: root.selected ? Colors.primary : "transparent"
-
-        Behavior on color {
-            enabled: Settings.animationsEnabled
-            ColorAnimation { duration: 120 }
-        }
-    }
 
     Text {
         id: icon

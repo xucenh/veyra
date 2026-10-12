@@ -74,12 +74,23 @@ Item {
         }
     }
 
+    // Release the list after the close fade (PopupHost fades 150ms), so the
+    // carousel does not empty mid-fade. Cancelled if the panel reopens.
     onActiveChanged: {
         if (active) {
+            releaseTimer.stop();
             searching = false;
             searchField.text = "";
             Wallpapers.scan();
+        } else {
+            releaseTimer.restart();
         }
+    }
+
+    Timer {
+        id: releaseTimer
+        interval: Settings.animationsEnabled ? 200 : 0
+        onTriggered: Wallpapers.release()
     }
 
     // Called by the host one tick after the surface is mapped and focused.
@@ -164,49 +175,57 @@ Item {
                 }
             }
 
-            Repeater {
-                model: Wallpapers.wallpapers
+            // Lazy: delegates + thumbnail images exist only while the panel
+            // is active; closing destroys them (see releaseTimer).
+            Loader {
+                anchors.fill: parent
+                active: root.active
+                sourceComponent: Component {
+                    Repeater {
+                        model: Wallpapers.wallpapers
 
-                delegate: Item {
-                    id: cell
-                    required property var modelData
-                    required property int index
+                        delegate: Item {
+                            id: cell
+                            required property var modelData
+                            required property int index
 
-                    readonly property int delta: root.signedDelta(index)
-                    readonly property bool isSelected: delta === 0
+                            readonly property int delta: root.signedDelta(index)
+                            readonly property bool isSelected: delta === 0
 
-                    width: root.tileW
-                    height: root.tileH
-                    visible: Math.abs(delta) <= 2
-                    x: viewport.width / 2 + delta * root.step - width / 2
-                    y: viewport.height / 2 - height / 2
-                    scale: isSelected ? 1.2 : 1.0
-                    z: 10 - Math.abs(delta)
+                            width: root.tileW
+                            height: root.tileH
+                            visible: Math.abs(delta) <= 2
+                            x: viewport.width / 2 + delta * root.step - width / 2
+                            y: viewport.height / 2 - height / 2
+                            scale: isSelected ? 1.2 : 1.0
+                            z: 10 - Math.abs(delta)
 
-                    Behavior on x {
-                        enabled: Settings.animationsEnabled
-                        NumberAnimation { duration: 280; easing.type: Easing.OutCubic }
-                    }
-                    Behavior on scale {
-                        enabled: Settings.animationsEnabled
-                        NumberAnimation { duration: 280; easing.type: Easing.OutCubic }
-                    }
+                            Behavior on x {
+                                enabled: Settings.animationsEnabled
+                                NumberAnimation { duration: 280; easing.type: Easing.OutCubic }
+                            }
+                            Behavior on scale {
+                                enabled: Settings.animationsEnabled
+                                NumberAnimation { duration: 280; easing.type: Easing.OutCubic }
+                            }
 
-                    WallpaperTile {
-                        anchors.fill: parent
-                        source: Wallpapers.fileUrl(cell.modelData.thumb)
-                        selected: cell.isSelected
-                    }
+                            WallpaperTile {
+                                anchors.fill: parent
+                                source: Wallpapers.fileUrl(cell.modelData.thumb)
+                                selected: cell.isSelected
+                            }
 
-                    MouseArea {
-                        anchors.fill: parent
-                        enabled: Math.abs(cell.delta) <= 2
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            if (cell.isSelected)
-                                root.applyCurrent();
-                            else
-                                Wallpapers.selectedIndex = cell.index;
+                            MouseArea {
+                                anchors.fill: parent
+                                enabled: Math.abs(cell.delta) <= 2
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    if (cell.isSelected)
+                                        root.applyCurrent();
+                                    else
+                                        Wallpapers.selectedIndex = cell.index;
+                                }
+                            }
                         }
                     }
                 }

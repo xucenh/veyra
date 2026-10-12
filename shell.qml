@@ -84,6 +84,10 @@ ShellRoot {
     // push (`settings update`) always lands.
     readonly property var settingsService: Settings
 
+    // Display manager: instantiate at boot so stored rows auto-apply
+    // via hyprctl keyword before the first panel open.
+    readonly property var displaysService: Displays
+
     SettingsWindow {}
 
     // Pre-warm screencopy so the lock screen's first frame capture succeeds

@@ -27,7 +27,8 @@ Item {
             source: root.source
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
-            cache: true
+            // no global pixmap cache: decoded thumbs are freed with the tile
+            cache: false
             sourceSize.width: Math.round(root.width * 2)
             sourceSize.height: Math.round(root.height * 2)
             opacity: root.selected ? 1 : 0.7

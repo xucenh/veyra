@@ -48,8 +48,10 @@ Item {
 
         Image {
             anchors.fill: parent
-            visible: Media.artUrl !== ""
-            source: Media.artUrl
+            visible: root.visible && Media.artUrl !== ""
+            source: root.visible ? Media.artUrl : ""
+            // no global pixmap cache: decoded art is freed with the image
+            cache: false
             fillMode: Image.PreserveAspectCrop
             smooth: true
         }

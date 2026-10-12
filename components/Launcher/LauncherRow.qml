@@ -3,8 +3,8 @@ import Quickshell
 import Quickshell.Widgets
 import qs.services
 
-// One launcher row: application icon + name. Selection colours come from the
-// panel (surface background, primary fill, on_primary text).
+// One launcher row: application icon + name. Selection pill is the ListView's
+// shared highlight; rows only switch text colour when selected.
 Item {
     id: root
 
@@ -14,17 +14,6 @@ Item {
     readonly property int rowHeight: Math.round(36 * 1.1)
 
     implicitHeight: rowHeight
-
-    Rectangle {
-        anchors.fill: parent
-        radius: height / 2
-        color: root.selected ? Colors.primary : "transparent"
-
-        Behavior on color {
-            enabled: Settings.animationsEnabled
-            ColorAnimation { duration: 120 }
-        }
-    }
 
     IconImage {
         id: icon

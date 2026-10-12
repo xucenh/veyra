@@ -31,13 +31,39 @@ WlSessionLockSurface {
         asynchronous: true
     }
 
+    // Two chained passes: blurMax 64 is the MultiEffect ceiling, and gaussian
+    // radii add in quadrature, so two full passes blur ~90px effective (~40%
+    // stronger than one). Screen content must stay unrecognizable when locked.
+    // Grade + first blur at full resolution, then the same 64px blur on a
+    // quarter-size copy (each pixel there covers 4 screen pixels → ~256px
+    // effective, ~2x the old triple-pass strength), then upscale to screen.
+    // Cheap (tiny texture) and screen content stays unrecognizable.
     MultiEffect {
+        id: blurPass1
         anchors.fill: parent
         source: shot.hasContent ? shot : wallFallback
         blurEnabled: true
         blur: 1.0
         blurMax: 64
-        brightness: -0.25
+        brightness: -0.2
+        contrast: -0.3
+        autoPaddingEnabled: false
+    }
+
+    MultiEffect {
+        id: smallBlur
+        width: Math.max(1, Math.round(parent.width / 4))
+        height: Math.max(1, Math.round(parent.height / 4))
+        source: blurPass1
+        blurEnabled: true
+        blur: 1.0
+        blurMax: 64
+        autoPaddingEnabled: false
+    }
+
+    MultiEffect {
+        anchors.fill: parent
+        source: smallBlur
         autoPaddingEnabled: false
     }
 
