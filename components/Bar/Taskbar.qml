@@ -355,12 +355,18 @@ Item {
                     cursorShape: Qt.PointingHandCursor
                     acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
                     onClicked: mouse => {
-                        if (mouse.button === Qt.MiddleButton)
+                        if (mouse.button === Qt.MiddleButton) {
                             root.closeAddr(btn.win.addr);
-                        else if (root.menuAddr === btn.win.addr)
-                            root.menuAddr = "";
-                        else
-                            root.menuAddr = btn.win.addr;
+                        } else if (mouse.button === Qt.RightButton) {
+                            if (root.menuAddr === btn.win.addr)
+                                root.menuAddr = "";
+                            else
+                                root.menuAddr = btn.win.addr;
+                        } else {
+                            if (root.menuAddr === btn.win.addr)
+                                root.menuAddr = "";
+                            root.focusAddr(btn.win.addr);
+                        }
                     }
                     onContainsMouseChanged: {
                         if (hover.containsMouse)

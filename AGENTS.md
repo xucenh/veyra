@@ -263,7 +263,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   240ms OutCubic gated on `Settings.animationsEnabled`. Icons carry the same
   `Behavior on x`, so they slide in step. Buttons carry no active fill; active
   icon fallback text is `on_primary`.
-- Left-click or right-click toggles the window menu (the tooltip expands
+- Left-click focuses the window (closes its menu when open); right-click toggles the window menu (the tooltip expands
   into it in place); middle-click closes; wheel cycles focus.
 - Tooltip + menu = ONE surface: `components/Popups/TaskbarTip.qml`
   (PopupBase, one per bar in `Bar.qml`, Overlay layer — above fullscreen).
@@ -902,7 +902,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   are content-sized, so counting rows was wrong.
 - Bar: `NotificationIcon.qml` bell glyph `f0f3` / bell-off `f1f6` when
   `doNotDisturb`, `error` badge for `Notifications.unread`, anchored
-  `left: clock.right` (center of bar).
+  `left: clock.right` (center of bar). Left/right click both open panel.
 - IPC: `qs ipc call panel toggle notifications` → `Panels.current` → focused bar host.
 - `shell.qml` holds a hard ref (`readonly property var notificationService: Notifications`)
   so the singleton instantiates at startup and claims the DBus name before any
@@ -1352,7 +1352,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   4 night light L: toggle `NightLight.toggle()`  R: open `NightLightPanel`
     (`\u{f0594}` glyph)
   5 dnd       L: toggle `Notifications.doNotDisturb`
-  6 display   L: placeholder (visual only, no effect yet)
+  6 display   L/R: open `DisplayPanel` (no toggle state)
 - Power-profile glyphs (verified present in IosevkaTerm): power saver
   `\udb83\ude63`, balanced `\uf24e`, performance `\udb81\udcc5`; control-center
   power tile is `active` only when the profile is NOT balanced (balanced = idle,

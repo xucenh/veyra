@@ -16,7 +16,7 @@ import qs.components.ControlCenter
 //   3 power    left: cycle profile right: open PowerPanel
 //   4 night    left: toggle night light  right: open NightLightPanel
 //   5 dnd      left: toggle notifications do-not-disturb
-//   6 display  left: placeholder (no effect yet)
+//   6 display  left/right: open DisplayPanel
 //
 // State is shown by the glyph and the button colour (active = `primary` fill +
 // `on_primary` content). No text labels: the network/bluetooth tiles show only
@@ -184,6 +184,7 @@ Item {
                 glyph: Notifications.doNotDisturb ? "\u{f1f6}" : "\u{f0f3}"
                 active: Notifications.doNotDisturb
                 onActivated: Notifications.doNotDisturb = !Notifications.doNotDisturb
+                onSecondaryActivated: root.requestPanel("notifications")
             }
 
             ControlTile {
@@ -191,7 +192,8 @@ Item {
                 height: root.tileHeight
                 barHeight: root.barHeight
                 glyph: "\u{f0379}"
-                onActivated: {}
+                onActivated: root.requestPanel("display")
+                onSecondaryActivated: root.requestPanel("display")
             }
         }
 
