@@ -82,6 +82,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   │   ├── BarPopup.qml   the bar pill itself: plain Item in panel surface, pill + zones
 │   │   ├── MediaTray.qml  track pill right of workspaces (left: panel, right: toggle; art thumb is a ClippingRectangle circle)
 │   │   ├── Workspaces.qml workspace pills + sliding indicator
+│   │   ├── Taskbar.qml    window icons on active ws, sorted by layout pos (at.x, at.y)
 │   │   ├── Clock.qml      centered time (SystemClock, Minutes)
 │   │   ├── Battery.qml    right side: AC/charge icon + %
 │   │   ├── NetworkTray.qml network status icon
@@ -136,17 +137,18 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │       ├── BluetoothPanel.qml bt panel (discover/list/edit/forget)
 │       ├── TrayPanel.qml  system tray grid (4 cols) + item menus
 │       ├── CalendarPanel.qml month grid popup (under clock)
-│       ├── WallpaperPanel.qml wallpaper carousel popup (under clock)
+│       ├── WallpaperPanel.qml wallpaper carousel popup (bar-centered)
 │       ├── NotificationPanel.qml notification shade (under bell)
-│       ├── LauncherPanel.qml  app launcher popup (under clock)
+│       ├── LauncherPanel.qml  app launcher popup (bar-centered)
 │       ├── PowerPanel.qml     battery status + power profile + fan (under battery)
 │       ├── ControlCenterPanel.qml 2x3 quick tiles + media placeholder
 │       ├── MediaPanel.qml     media player panel (under media tray: seek + transport)
 │       ├── NightLightPanel.qml blue-light filter panel (under clock)
-│       ├── ClipboardPanel.qml clipboard history panel: list + preview (under clock)
+│       ├── ClipboardPanel.qml clipboard history panel: list + preview (bar-centered)
 │       ├── DisplayPanel.qml display manager: drag rect canvas + res/hz/scale/pos + save/reset/cancel (bar-centered)
 │       ├── DisplayCombo.qml string dropdown (resolution/refresh, SecurityPicker look)
 │       ├── PolkitPanel.qml    polkit auth prompt (top-center, like launcher)
+│       ├── TaskbarTip.qml     taskbar tooltip→menu morph (under button, gap 2)
 │       └── OsdPopup.qml       volume/mic/brightness OSD pill (under clock)
 ```
 
@@ -246,6 +248,63 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 - Theme: `Colors.primary` indicator, `Colors.on_primary` active text,
   `Colors.on_surface_variant` idle text. Bar bg `Colors.surface`.
 
+## Taskbar
+- Source: `Hyprland.toplevels` (membership, `activated`, `urgent`, `workspace`) +
+  `tl.lastIpcObject` (`at`, `focusHistoryID`, `pinned`). Sorted left-to-right by
+  `at.x`, then `at.y`, then focus history.
+- Geometry: NO `Row`. Icons and the focus circle live in `slots`, a zero-width
+  Item with `anchors.horizontalCenter: parent.horizontalCenter` (fixed origin).
+  `slotX(i) = (i - (count-1)/2) * step - btnSize/2` (`step = btnSize + gap`), so
+  x=0 is the taskbar centre. Do NOT position slots relative to the taskbar's
+  `width`: the bar re-centres the taskbar on every count change, which shifted
+  the origin instantly and made the circle animate from the wrong place.
+- Focus indicator: ONE sliding circle `Rectangle` (`Colors.primary`, diameter
+  `btnSize`, `radius: height/2`), `x = slotX(activeIndex)`, `Behavior on x`
+  240ms OutCubic gated on `Settings.animationsEnabled`. Icons carry the same
+  `Behavior on x`, so they slide in step. Buttons carry no active fill; active
+  icon fallback text is `on_primary`.
+- Left-click or right-click toggles the window menu (the tooltip expands
+  into it in place); middle-click closes; wheel cycles focus.
+- Tooltip + menu = ONE surface: `components/Popups/TaskbarTip.qml`
+  (PopupBase, one per bar in `Bar.qml`, Overlay layer — above fullscreen).
+  Hover (after the 800ms `tipDelay` arms `Taskbar.hoverAddr`) shows the dark
+  `surface_container_highest` pill; clicking morphs it into the menu without
+  remapping — the PopupHost swap pattern miniaturized: shell width/height
+  ease (PopupBase Behaviors), old content fades out / new fades in
+  (`tipOpacity`/`menuOpacity`, 180ms), bg color + corner radius cross-fade
+  (pill `settledHeight/2` ↔ menu 20). Menu close while still hovering morphs
+  back into the tooltip; `focusGrab` is on only in menu mode so a hover tip
+  never steals focus.
+- Sources of truth: `Taskbar.menuAddr` + `Taskbar.hoverAddr` (addresses,
+  `""` = none; menu wins). Bar calls `TaskbarTip.sync()` on either change:
+  snapshot target into `shownWin`/`shownMode`, seat under
+  `Taskbar.buttonFor(addr)`, `updateSeat()` + `open()` — or `close()` when
+  both null. Content/sizes bind ONLY to the snapshot; Bar clears `menuAddr`
+  on `visible=false` (never at fade-start) and `hoverAddr` on mouse-leave
+  alone, so open and close always animate whole content. Content opacity
+  Behaviors are gated on `isOpen` (snap while closed) and the snapshot
+  resets on hide, so a reopened tip never ghosts the previous menu rows.
+- Menu rows: the app's own .desktop `Actions=` first (Firefox/terminal "New
+  Window", … — `DesktopEntry.actions` → `DesktopAction{id,name,icon,
+  execString}`, vendors define them, never hardcoded here), then Floating
+  (on/off) / Pin (on/off) / Close. Focus + Fullscreen were tried and removed
+  as clutter (both have keybinds). `Taskbar.entryOf()` (same
+  `heuristicLookup` keys as icons) stores the entry per window; `runAction`
+  expands the action Exec itself (Quickshell offers no action execute():
+  quote-aware split, `%i`→`--icon`, `%c`→name, `%%`→`%`, file/URL codes
+  dropped — a menu click has no context for them), terminal-wrapped like
+  `Launcher.spawn` when `runInTerminal`. All verbs are `Hyprland.dispatch`
+  lua forms (`hl.dsp.window.close/float/pin({ window = 'address:…' })`
+  — plain `hyprctl dispatch <verb> address:…` fails on this Lua Hyprland).
+  States read live off `tl.lastIpcObject`.
+- Refresh is signal-only: `Hyprland.rawEvent` (non-title events) →
+  `Hyprland.refreshToplevels()`; per-toplevel `lastIpcObjectChanged` re-sorts.
+- Swap/move dispatches (`SUPER+SHIFT+H/J/K/L`, `SUPER+[`/`]`) emit NO Hyprland
+  event, so `hyprland.lua` `layout_bind_sync` / `sync_taskbar()` runs
+  `qs ipc call taskbar layoutsync` after the dispatch. `shell.qml` IpcHandler
+  `taskbar.layoutsync()` → `Hyprland.refreshToplevels()`. Any new move keybind
+  must call `sync_taskbar()` too.
+
 ## Popups
 - Base: `components/Popups/PopupBase.qml` extends `PanelWindow` (NOT
   `PopupWindow`: popups must own their layer, and `PopupWindow` has no layer
@@ -264,10 +323,11 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   clamped to the 8px edge rule by shell width). For a top bar the surface top
   (`margins.top`) sits so the panel's top edge lands `barGap` below the bar's
   bottom edge. (Exact edge/gravity per side TBD; qs-hypr used a bottom bar.)
-- **Bar gap**: `PopupBase.barGap` (default 10) is the ONLY distance between the
-  bar and any popup — do NOT redeclare it in derived popups. Derived panels use
-  their own `gap` property for *internal* content spacing (spacing of their
-  Column), which is unrelated and must stay separate.
+- **Bar gap**: `PopupBase.barGap` (default 5) is the distance between the bar
+  and any popup — do NOT redeclare it in derived popups, with ONE sanctioned
+  exception: `TaskbarTip` sets `barGap: 2` (tip and menu must read attached to its
+  button). Derived panels use their own `gap` property for *internal* content
+  spacing (spacing of their Column), which is unrelated and must stay separate.
 - **Edge gap**: `PopupBase.edgeMargin` (8) is the minimum distance between the
   visible panel and the screen's left/right edges, enforced by the clamp in
   `seatShiftFor`. No popup may touch the screen edge.
@@ -470,7 +530,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   (extensionless — Qt sniffs the format; alongside /tmp copy). User copies
   `./greetd/quickshell/` -> `/etc/greetd/quickshell/` by hand, no privileged
   write from the session.
-- `components/Popups/WallpaperPanel.qml` (host content, anchored under clock):
+- `components/Popups/WallpaperPanel.qml` (host content, bar-centered: anchor `null`):
   carousel with `signedDelta` wrap (last<->first), `x = center + delta*step`,
   center tile `scale 1.2` + `primary` border, `Behavior on x/scale OutCubic`,
   `visible: |delta| <= 2` (half/full/selected/full/half visible in clipped viewport).
@@ -871,7 +931,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 - **`onAppsChanged` fires once per entry** while the index fills, so rebuilds are
   coalesced through a 250ms `rebuildTimer` — otherwise startup re-sorted and
   forked fzf hundreds of times.
-- `LauncherPanel.qml` (host content, anchored to the clock): shared `SearchField`
+- `LauncherPanel.qml` (host content, bar-centered: anchor `null`): shared `SearchField`
   + vertical `ListView` of `LauncherRow`
   (cap `barHeight * 9`). Selection = shared `components/Lists/PillList.qml`
   (one pill `Rectangle` in `contentItem`, `y` glides 200ms OutCubic gated on
@@ -1181,7 +1241,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 - `components/Clipboard/ClipboardRow.qml`: fill-less row (pill lives in
   `PillList`), leading glyph
   (`\u{f0f0e}` text / `\u{f03e}` image), snippet or the literal word "image".
-- `components/Popups/ClipboardPanel.qml` (`PopupBase`, anchor clock,
+- `components/Popups/ClipboardPanel.qml` (`PopupBase`, anchor `null` = bar-centered,
   `contentWidth: 640`): left pane = shared `PillList` (`ScriptModel` model,
   rows ~250px, `filtering: refiltering` — one-tick flag around the synchronous
   `setQuery`, so keystrokes jump and j/k/arrows glide.
@@ -1447,7 +1507,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   logout/reboot (cage + greetd).
 
 ## Popup anchor audit (DONE via PopupHost)
-- Launcher, clipboard, calendar, wallpaper, nightlight anchor to the clock;
+- Launcher, clipboard, wallpaper: bar-centered (`null`, screen center). Calendar, nightlight anchor to the clock;
   media to the media tray; network/bluetooth/tray/power to their tray items;
   control center + display are bar-centered (`null`); polkit stays top-center on its own
   surface. Same-anchor swaps never move the surface.

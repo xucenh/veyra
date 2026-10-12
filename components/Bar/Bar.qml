@@ -89,6 +89,13 @@ PanelWindow {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.verticalCenter: parent.verticalCenter
             spacing: 1
+
+            Taskbar {
+                id: taskbar
+                anchors.verticalCenter: parent.verticalCenter
+                barHeight: Settings.barHeight
+                monitor: bar.hyprMonitor
+            }
         }
 
         Row {
@@ -171,13 +178,13 @@ PanelWindow {
             "bluetooth": bluetoothTray,
             "tray": trayIcon,
             "calendar": clock,
-            "launcher": clock,
-            "wallpapers": clock,
+            "launcher": null,
+            "wallpapers": null,
             "notifications": notificationIcon,
             "power": battery,
             "controlcenter": null,
             "nightlight": clock,
-            "clipboard": clock,
+            "clipboard": null,
             "display": null
         }
     }
@@ -188,6 +195,37 @@ PanelWindow {
         anchorContentItem: barPopup.contentBase
         anchorItem: clock
         barHeight: Settings.barHeight
+    }
+
+    // Taskbar tooltip + menu on one PopupBase surface. Bar syncs it off
+    // Taskbar.menuWin/hoverWin (menu wins): an address morphs the open
+    // surface in place (PopupHost-style swap), nulls close it. Closing from
+    // inside (grab-clear, Esc, row click) clears menuAddr only once fully
+    // hidden — the tip's snapshot outlives the fade, so close always
+    // animates whole content. hoverAddr clears on mouse-leave alone, so a
+    // menu close while still hovering morphs back into the tooltip.
+    TaskbarTip {
+        id: taskbarTip
+        anchorWindow: bar
+        anchorContentItem: barPopup.contentBase
+        barHeight: Settings.barHeight
+        taskbar: taskbar
+        menuWin: taskbar.menuWin
+        hoverWin: taskbar.hoverWin
+        onVisibleChanged: {
+            if (!visible && taskbar.menuAddr !== "")
+                taskbar.menuAddr = "";
+        }
+    }
+
+    Connections {
+        target: taskbar
+        function onMenuAddrChanged() {
+            taskbarTip.sync();
+        }
+        function onHoverAddrChanged() {
+            taskbarTip.sync();
+        }
     }
 
     // PolicyKit prompt, top-center like the launcher (anchorItem: null).

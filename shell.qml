@@ -129,6 +129,16 @@ ShellRoot {
         Bar {}
     }
 
+    // Hyprland swap/move dispatches emit no IPC event, so hyprland.lua calls
+    // this right after them. Refreshing toplevels re-reads every `at`, and
+    // Taskbar's per-toplevel listeners re-sort from there.
+    IpcHandler {
+        target: "taskbar"
+        function layoutsync(): void {
+            Hyprland.refreshToplevels();
+        }
+    }
+
     IpcHandler {
         target: "panel"
         function toggle(name: string): void {
