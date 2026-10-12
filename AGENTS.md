@@ -1351,7 +1351,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
     profile (see icons below)
   4 night light L: toggle `NightLight.toggle()`  R: open `NightLightPanel`
     (`\u{f0594}` glyph)
-  5 dnd       L: toggle `Notifications.doNotDisturb`
+  5 dnd       L: toggle `Notifications.doNotDisturb`  R: open `NotificationPanel`
   6 display   L/R: open `DisplayPanel` (no toggle state)
 - Power-profile glyphs (verified present in IosevkaTerm): power saver
   `\udb83\ude63`, balanced `\uf24e`, performance `\udb81\udcc5`; control-center

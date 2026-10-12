@@ -15,7 +15,7 @@ import qs.components.ControlCenter
 //   2 bluetooth left: toggle adapter right: open BluetoothPanel
 //   3 power    left: cycle profile right: open PowerPanel
 //   4 night    left: toggle night light  right: open NightLightPanel
-//   5 dnd      left: toggle notifications do-not-disturb
+//   5 dnd      left: toggle notifications do-not-disturb  right: open NotificationPanel
 //   6 display  left/right: open DisplayPanel
 //
 // State is shown by the glyph and the button colour (active = `primary` fill +
