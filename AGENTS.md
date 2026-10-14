@@ -278,13 +278,26 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   never steals focus.
 - Sources of truth: `Taskbar.menuAddr` + `Taskbar.hoverAddr` (addresses,
   `""` = none; menu wins). Bar calls `TaskbarTip.sync()` on either change:
-  snapshot target into `shownWin`/`shownMode`, seat under
-  `Taskbar.buttonFor(addr)`, `updateSeat()` + `open()` — or `close()` when
-  both null. Content/sizes bind ONLY to the snapshot; Bar clears `menuAddr`
+  snapshot PLAIN data (`shownAddr/Title/Class/Floating/Pinned/Actions/...`) +
+  `shownMode`, seat under `Taskbar.buttonFor(addr)`, `updateSeat()` + `open()`
+  — or clear `anchorItem` + `close()` when both null. Content/sizes bind ONLY
+  to the snapshot; Bar clears `menuAddr`
   on `visible=false` (never at fade-start) and `hoverAddr` on mouse-leave
   alone, so open and close always animate whole content. Content opacity
   Behaviors are gated on `isOpen` (snap while closed) and the snapshot
   resets on hide, so a reopened tip never ghosts the previous menu rows.
+  `anchorItem` is also nulled on close/hide: its button delegate dies with the
+  model rebuild (workspace switch), and seating off a destroyed item crashes.
+- Crash rule (uvekiwmt segfault in `Qt::endPropertyUpdateGroup` via socket):
+  `windows[]` stores PLAIN scalars only (`addr/x/y/f/icon/active/urgent/
+  title/initial/winClass/floating/pinned/actions/runInTerminal/
+  workingDirectory`) — NEVER the live `tl` or `DesktopEntry`. Delegates read
+  the guarded `winAddr/winIcon/winInitial/winUrgent/isActive` props (index can
+  briefly outlive a rebuild), `tipDelay` arms the cached addr, and the tip
+  never dereferences `tl`/`entry` (menu actions are snapshotted
+  `{name,execString,icon}` at build; `runAction` takes plain data). Freshness
+  comes from `stateRevision` (activewindow/workspace/windowtitle events +
+  per-toplevel IPC/workspace listeners), same tick as the change.
 - Menu rows: the app's own .desktop `Actions=` first (Firefox/terminal "New
   Window", … — `DesktopEntry.actions` → `DesktopAction{id,name,icon,
   execString}`, vendors define them, never hardcoded here), then Floating

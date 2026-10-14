@@ -76,10 +76,16 @@ Item {
         return (entry && entry.icon) ? Quickshell.iconPath(entry.icon, true) : "";
     }
 
-    // Plain data, sorted like the layout. Reads `lastIpcObject` per toplevel,
-    // so every `refreshToplevels()` re-sorts through the normal binding —
-    // no manual model surgery. Pinned windows show on every workspace of
-    // their own monitor.
+    // Plain-data snapshot, sorted like the layout. Only scalars are stored
+    // (addr/geometry/state/title/icon/actions) — NEVER the live `tl` or
+    // `DesktopEntry` QObjects. Those are destroyed on the C++ side while our
+    // bindings/delegates still evaluate (window close, workspace switch,
+    // DesktopEntries rescan), and dereferencing the stale wrapper segfaults
+    // the shell in Qt::endPropertyUpdateGroup via the socket notifier.
+    // Freshness comes from `stateRevision`: focus changes emit Hyprland
+    // activewindow/workspace events, titles emit windowtitle events, and the
+    // per-toplevel listeners below bump on every IPC/workspace change.
+    // Pinned windows show on every workspace of their own monitor.
     readonly property var windows: {
         stateRevision;
         const aw = root.activeWs;
@@ -95,14 +101,32 @@ Item {
             if (!wsMatch && !pinMatch)
                 continue;
             const at = o.at || [0, 0];
+            const entry = entryOf(tl);
+            const acts = entry && entry.actions ? entry.actions : [];
+            const plainActs = [];
+            for (let i = 0; i < acts.length; i++)
+                plainActs.push({
+                    name: acts[i].name || "",
+                    execString: acts[i].execString || "",
+                    icon: acts[i].icon || ""
+                });
+            const title = String(tl.title || "");
             out.push({
-                tl: tl,
                 addr: addrOf(tl),
-                entry: entryOf(tl),
                 x: +at[0] || 0,
                 y: +at[1] || 0,
                 f: +(o.focusHistoryID ?? o.focusHistoryId ?? 0) || 0,
-                icon: iconOf(tl)
+                icon: iconOf(tl),
+                active: !!tl.activated,
+                urgent: !!tl.urgent,
+                title: title,
+                initial: (title !== "" ? title : "?").charAt(0).toUpperCase(),
+                winClass: String(o.class || o.initialClass || ""),
+                floating: o.floating === true,
+                pinned: o.pinned === true,
+                actions: plainActs,
+                runInTerminal: entry ? !!entry.runInTerminal : false,
+                workingDirectory: entry ? String(entry.workingDirectory || "") : ""
             });
         }
         out.sort((a, b) => a.x - b.x || a.y - b.y || a.f - b.f
@@ -156,10 +180,13 @@ Item {
     }
 
     // Index of the focused window in the sorted list, -1 when none is on this bar.
+    // Reads the cached `active` snapshot (never the live `tl`): focus changes
+    // arrive as Hyprland activewindow/workspace events, which bump
+    // `stateRevision` and rebuild `windows` on the same tick.
     readonly property int activeIndex: {
         const list = root.windows;
         for (let i = 0; i < list.length; i++)
-            if (list[i].tl.activated)
+            if (list[i].active)
                 return i;
         return -1;
     }
@@ -188,7 +215,7 @@ Item {
         const n = root.windows.length;
         if (n < 2)
             return;
-        let i = root.windows.findIndex(w => w.tl.activated);
+        let i = root.windows.findIndex(w => w.active);
         if (i === -1)
             i = backward ? n - 1 : 0;
         else
@@ -294,8 +321,16 @@ Item {
 
                 required property int index
 
+                // Plain snapshot for this slot. `windows` is rebuilt on every
+                // state change, so during the rebuild this index can briefly
+                // outlive the array — guard everything and render empty.
                 readonly property var win: root.windows[index]
-                readonly property bool isActive: win.tl.activated
+                readonly property bool hasWin: !!win
+                readonly property bool isActive: hasWin && !!win.active
+                readonly property string winAddr: hasWin ? (win.addr || "") : ""
+                readonly property string winIcon: hasWin ? (win.icon || "") : ""
+                readonly property string winInitial: hasWin ? (win.initial || "?") : "?"
+                readonly property bool winUrgent: hasWin ? !!win.urgent : false
 
                 width: root.btnSize
                 height: root.btnSize
@@ -322,15 +357,15 @@ Item {
                 IconImage {
                     anchors.centerIn: parent
                     implicitSize: Math.round(root.btnSize * 0.62)
-                    source: btn.win.icon
+                    source: btn.winIcon
                     smooth: true
-                    visible: btn.win.icon !== ""
+                    visible: btn.winIcon !== ""
                 }
 
                 Text {
                     anchors.centerIn: parent
-                    visible: btn.win.icon === ""
-                    text: String(btn.win.tl.title || "?").charAt(0).toUpperCase()
+                    visible: btn.winIcon === ""
+                    text: btn.winInitial
                     color: btn.isActive ? Colors.on_primary : Colors.on_surface_variant
                     font.family: Fonts.regular
                     font.pixelSize: Math.round(root.btnSize * 0.42 * Settings.fontScale)
@@ -345,7 +380,7 @@ Item {
                     height: 8
                     radius: 4
                     color: Colors.error
-                    visible: btn.win.tl.urgent && !btn.isActive
+                    visible: btn.winUrgent && !btn.isActive
                 }
 
                 MouseArea {
@@ -355,17 +390,18 @@ Item {
                     cursorShape: Qt.PointingHandCursor
                     acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
                     onClicked: mouse => {
+                        const addr = btn.winAddr;
                         if (mouse.button === Qt.MiddleButton) {
-                            root.closeAddr(btn.win.addr);
+                            root.closeAddr(addr);
                         } else if (mouse.button === Qt.RightButton) {
-                            if (root.menuAddr === btn.win.addr)
+                            if (root.menuAddr === addr)
                                 root.menuAddr = "";
                             else
-                                root.menuAddr = btn.win.addr;
+                                root.menuAddr = addr;
                         } else {
-                            if (root.menuAddr === btn.win.addr)
+                            if (root.menuAddr === addr)
                                 root.menuAddr = "";
-                            root.focusAddr(btn.win.addr);
+                            root.focusAddr(addr);
                         }
                     }
                     onContainsMouseChanged: {
@@ -373,20 +409,22 @@ Item {
                             tipDelay.restart();
                         else {
                             tipDelay.stop();
-                            if (root.hoverAddr === btn.win.addr)
+                            if (root.hoverAddr === btn.winAddr)
                                 root.hoverAddr = "";
                         }
                     }
                 }
 
                 // Tooltip delay: the shared TaskbarTip (PopupBase) opens off
-                // hoverAddr, so hovering only arms the address here.
+                // hoverAddr, so hovering only arms the address here. Reads the
+                // cached plain addr (never a live toplevel): the delegate can
+                // outlive a model rebuild by one frame.
                 Timer {
                     id: tipDelay
                     interval: 800
                     onTriggered: {
-                        if (hover.containsMouse)
-                            root.hoverAddr = btn.win.addr;
+                        if (hover.containsMouse && btn.winAddr !== "")
+                            root.hoverAddr = btn.winAddr;
                     }
                 }
             }

@@ -11,9 +11,12 @@ import qs.services
 // Closing the menu while still hovering morphs back into the tooltip.
 //
 // Driven by Bar.qml off Taskbar.menuWin/hoverWin (menu wins): sync() snapshots
-// the target into shownWin/shownMode and opens, or closes when both are null.
-// Content and sizes bind ONLY to the snapshot, never to the live addresses —
-// clearing an address mid-fade would collapse the rows before the fade ends.
+// PLAIN data (addr/title/class/state/actions) into the props below and opens,
+// or closes when both are null. Content and sizes bind ONLY to the snapshot —
+// never to a live toplevel or DesktopEntry: those QObjects are destroyed on
+// the C++ side while the fade still evaluates (close, workspace switch,
+// DesktopEntries rescan), and touching the stale wrapper segfaults the shell.
+// Clearing an address mid-fade would also collapse the rows before it ends.
 //
 // Gap is tighter than every other popup (barGap 2, the one sanctioned
 // exception to the shared-gap rule): tip and menu must read attached to the
@@ -25,7 +28,16 @@ PopupBase {
     property var menuWin: null
     property var hoverWin: null
 
-    property var shownWin: null
+    // Plain snapshot of the shown window. Copied in sync(), read by every
+    // binding below. Never holds the live toplevel/DesktopEntry (see above).
+    property string shownAddr: ""
+    property string shownTitle: ""
+    property string shownClass: ""
+    property bool shownFloating: false
+    property bool shownPinned: false
+    property var shownActions: []
+    property bool shownRunInTerminal: false
+    property string shownWorkDir: ""
     property string shownMode: ""
 
     barGap: 2
@@ -68,20 +80,26 @@ PopupBase {
 
     // Full reset once hidden: the next sync snapshots fresh before opening,
     // so a reopened tip can never flash the previous menu rows mid-fade.
+    // Also drops the anchor item: its button delegate dies with the model
+    // rebuild (workspace switch), and seating off a destroyed item crashes.
     onVisibleChanged: {
         if (!visible) {
-            shownWin = null;
-            shownMode = "";
+            root.anchorItem = null;
+            root.shownAddr = "";
+            root.shownTitle = "";
+            root.shownClass = "";
+            root.shownFloating = false;
+            root.shownPinned = false;
+            root.shownActions = [];
+            root.shownRunInTerminal = false;
+            root.shownWorkDir = "";
+            root.shownMode = "";
         }
     }
 
     readonly property var menuRows: {
-        const w = root.shownWin;
-        if (!w)
-            return [];
-        const o = (w.tl && w.tl.lastIpcObject) || {};
+        const acts = root.shownActions || [];
         const rows = [];
-        const acts = (w.entry && w.entry.actions) || [];
         for (let i = 0; i < acts.length; i++)
             rows.push({
                 kind: "action",
@@ -97,13 +115,13 @@ PopupBase {
         rows.push({
             kind: "float",
             label: "Floating",
-            state: o.floating === true ? "on" : "off",
+            state: root.shownFloating ? "on" : "off",
             danger: false
         });
         rows.push({
             kind: "pin",
             label: "Pin",
-            state: o.pinned === true ? "on" : "off",
+            state: root.shownPinned ? "on" : "off",
             danger: false
         });
         rows.push({
@@ -118,31 +136,41 @@ PopupBase {
     function sync() {
         const m = root.menuWin ? "menu" : (root.hoverWin ? "tip" : "");
         if (m === "") {
+            root.anchorItem = null;
             root.close();
             return;
         }
         const w = root.menuWin || root.hoverWin;
+        // Snapshot scalars NOW: `w` is a plain row today, but even so never
+        // keep the reference — the next model rebuild replaces the object.
+        root.shownAddr = w.addr || "";
+        root.shownTitle = w.title || "";
+        root.shownClass = w.winClass || "";
+        root.shownFloating = !!w.floating;
+        root.shownPinned = !!w.pinned;
+        root.shownActions = w.actions || [];
+        root.shownRunInTerminal = !!w.runInTerminal;
+        root.shownWorkDir = w.workingDirectory || "";
         if (root.taskbar)
-            root.anchorItem = root.taskbar.buttonFor(w.addr);
-        root.shownWin = w;
+            root.anchorItem = root.taskbar.buttonFor(root.shownAddr);
         root.shownMode = m;
         root.updateSeat();
         root.open();
     }
 
     function floatWin() {
-        if (root.shownWin)
-            Hyprland.dispatch("hl.dsp.window.float({ action = 'toggle', window = 'address:" + root.shownWin.addr + "' })");
+        if (root.shownAddr !== "")
+            Hyprland.dispatch("hl.dsp.window.float({ action = 'toggle', window = 'address:" + root.shownAddr + "' })");
     }
 
     function pinWin() {
-        if (root.shownWin)
-            Hyprland.dispatch("hl.dsp.window.pin({ window = 'address:" + root.shownWin.addr + "' })");
+        if (root.shownAddr !== "")
+            Hyprland.dispatch("hl.dsp.window.pin({ window = 'address:" + root.shownAddr + "' })");
     }
 
     function closeWin() {
-        if (root.shownWin)
-            Hyprland.dispatch("hl.dsp.window.close({ window = 'address:" + root.shownWin.addr + "' })");
+        if (root.shownAddr !== "")
+            Hyprland.dispatch("hl.dsp.window.close({ window = 'address:" + root.shownAddr + "' })");
     }
 
     // Run one .desktop Action. Quickshell exposes the action's Exec string
@@ -150,9 +178,10 @@ PopupBase {
     // answers, %f/%F/%u/%U/%k need a file/URL/desktop-path context a menu
     // click cannot provide and are dropped, %% is a literal %. Terminal
     // wrap mirrors Launcher.spawn (DesktopEntry.execute ignores
-    // runInTerminal, and so must we).
-    function runAction(entry, action) {
-        if (!entry || !action)
+    // runInTerminal, and so must we). Plain-data only: the caller passes the
+    // snapshotted action + terminal flags, never a live DesktopEntry.
+    function runAction(action, runInTerminal: bool, workDir: string) {
+        if (!action)
             return;
         const raw = String(action.execString || "");
         const toks = [];
@@ -190,15 +219,15 @@ PopupBase {
         if (argv.length === 0)
             return;
         const term = (Launcher.terminal || "") !== "" ? Launcher.terminal : "xterm";
-        if (entry.runInTerminal)
+        if (runInTerminal)
             Quickshell.execDetached({
                 command: [term, "-e"].concat(argv),
-                workingDirectory: entry.workingDirectory
+                workingDirectory: workDir
             });
         else
             Quickshell.execDetached({
                 command: argv,
-                workingDirectory: entry.workingDirectory
+                workingDirectory: workDir
             });
     }
 
@@ -209,8 +238,8 @@ PopupBase {
             root.pinWin();
         else if (kind === "close")
             root.closeWin();
-        else if (kind === "action" && root.shownWin)
-            root.runAction(root.shownWin.entry, root.shownWin.entry.actions[index]);
+        else if (kind === "action" && index >= 0 && index < root.shownActions.length)
+            root.runAction(root.shownActions[index], root.shownRunInTerminal, root.shownWorkDir);
         if (root.taskbar)
             root.taskbar.menuAddr = "";
     }
@@ -233,12 +262,7 @@ PopupBase {
             horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight
             maximumLineCount: 1
-            text: {
-                const w = root.shownWin;
-                if (!w || !w.tl)
-                    return "";
-                return w.tl.title || (w.tl.lastIpcObject.class || w.tl.lastIpcObject.initialClass || "");
-            }
+            text: root.shownTitle !== "" ? root.shownTitle : root.shownClass
             color: Colors.on_surface
             font.family: Fonts.regular
             font.pixelSize: Math.round(12 * Settings.fontScale)
@@ -258,7 +282,7 @@ PopupBase {
         Text {
             width: parent.width - 16
             x: 8
-            text: (root.shownWin && root.shownWin.tl ? (root.shownWin.tl.lastIpcObject.class || root.shownWin.tl.lastIpcObject.initialClass || "") : "")
+            text: root.shownClass
             color: Colors.on_surface
             font.family: Fonts.regular
             font.pixelSize: Math.round(13 * Settings.fontScale)
@@ -271,7 +295,7 @@ PopupBase {
             width: parent.width - 16
             x: 8
             visible: text !== ""
-            text: (root.shownWin && root.shownWin.tl ? (root.shownWin.tl.title || "") : "")
+            text: root.shownTitle
             color: Colors.on_surface_variant
             font.family: Fonts.regular
             font.pixelSize: Math.round(11 * Settings.fontScale)
