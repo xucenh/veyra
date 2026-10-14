@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import qs.services
 import qs.components.Networking
+import qs.components.Popups
 
 // Settings app: a normal OS window (FloatingWindow, managed by Hyprland like
 // any other application), NOT a layer-shell popup. Visibility is owned by
