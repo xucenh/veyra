@@ -115,7 +115,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   │   ├── CheckRow.qml       labelled pill checkbox row
 │   │   ├── SecurityPicker.qml security dropdown
 │   │   ├── ToggleSwitch.qml   pill toggle
-│   │   ├── IconButton.qml     round glyph button
+│   │   ├── IconButton.qml     round glyph/SVG button (`glyph` or `iconSource`)
 │   │   ├── ActionButton.qml   text button
 │   │   ├── Spinner.qml        rotating glyph for busy ops (shared, swaps for IconButton)
 │   │   ├── TintedIcon.qml     sharp svg host (ALL svg go through here)
@@ -205,9 +205,10 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   unchanged. Right-click `MouseArea` sits in the pill before the injected
   content (click x is pill-local = panel-local, matching `openAt(x)`).
 - Floating vs sticky: `Settings.barFloating` (bool, default true, persisted;
-  toggle in the settings window "bar" section). Floating = 3px top + 100px
-  side margins, pill radius `height/2`; sticky = zero margins (full-width bar),
-  pill radius 0. `BarPopup.radius` follows it (pill + shadow).
+  toggle in the settings window "bar" section). Floating = 3px top +
+  `Settings.barSideMargin` (int px, 0..400, default 100, persisted; "floating
+  side inset" slider, dimmed while sticky) side margins, pill radius `height/2`;
+  sticky = zero margins (full-width bar), pill radius 0. `BarPopup.radius` follows it (pill + shadow).
  - `PopupBase.anchorContentItem`: mapping base for anchor items. Bar sets it to
    `barPopup.contentBase` on all three popups (pill x = panel-local
   coordinates); null falls back to `win.contentItem`. Read in
@@ -751,7 +752,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   rows).
 - Do Not Disturb: `Notifications.doNotDisturb` (rw bool) suppresses **toasts
   only**; records are still saved. Toggled from the panel header `IconButton`
-  (bell `f0f3` / bell-off `f1f6`) and reflected on the bar bell.
+  (`iconSource: Notifications.stateIcon`, SVG `icons/notifications/`) and reflected on the bar bell.
 - `onNotification(n)`: drop empty ones (`tracked = false`); UPSERT by
   `(app, n.id)`; else `entryComponent.createObject` + prepend. Only toast when
   `!entry.isTransient && !doNotDisturb` — `transient` notifications are never
@@ -880,7 +881,8 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 - Toast card: Low/Normal identical, **no border** + countdown bar pinned to the
   card bottom; Critical = `border.width: 2` + `Colors.error`, no countdown, no
   auto-expire. Close button top-right → `dismissToast`. Body click → `open()`.
-  Circular app icon; real image thumbnail only when `imageSource() !== ""`;
+  Circular app icon (SVG bell fallback `icons/notifications/notifications.svg` tinted
+  `urgencyColor` when no app icon); real image thumbnail only when `imageSource() !== ""`;
   action buttons (icon from `hasActionIcons`); inline reply `TextInput` when
   `hasInlineReply`; client progress bar when `progress >= 0`, else countdown.
   The old left urgency accent strip was removed — Critical is signalled only by
@@ -900,8 +902,8 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   `ScriptModel` `ListView` of `NotificationRow` with add/remove/displaced
   transitions. List `height = Math.min(list.contentHeight, maxListHeight)` — rows
   are content-sized, so counting rows was wrong.
-- Bar: `NotificationIcon.qml` bell glyph `f0f3` / bell-off `f1f6` when
-  `doNotDisturb`, `error` badge for `Notifications.unread`, anchored
+- Bar: `NotificationIcon.qml` SVG bell (`Notifications.stateIcon` via `TintedIcon`,
+  `icons/notifications/notifications[-off].svg`), `error` badge for `Notifications.unread`, anchored
   `left: clock.right` (center of bar). Left/right click both open panel.
 - IPC: `qs ipc call panel toggle notifications` → `Panels.current` → focused bar host.
 - `shell.qml` holds a hard ref (`readonly property var notificationService: Notifications`)
@@ -1075,7 +1077,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   high `U+F057E`, medium `U+F0580`, low `U+F057F`, mute `U+F075F`,
   mic `U+F036C`, mic-off `U+F036D`, brightness `U+F00E0`
   (`U+F00E0` = `md-brightness-6`). All verified present in IosevkaTerm Nerd Font.
-- `components/Popups/OsdPopup.qml` (`PopupBase`, anchored to the clock):
+- `components/Popups/OsdPopup.qml` (`PopupBase`, bar-centered: anchor `null` like launcher):
   `focusGrab: false` — the OSD must never steal typing focus nor be dismissed by a
   click (PopupBase's `HyprlandFocusGrab` would). Content `RowLayout`: a FIXED
   `Item` slot (24px) holding the icon centred both ways (so a glyph's width can
@@ -1085,7 +1087,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   coloured `Osd.muted ? Colors.outline : Colors.primary`. `contentWidth: 220`,
   `contentHeight: 44`, `radius: contentHeight/2` → full pill. Everything
   vertically centred (`Layout.alignment: Qt.AlignVCenter`). NO percentage text.
-- `components/Bar/Bar.qml`: instantiates one `OsdPopup` (anchor clock) and a
+- `components/Bar/Bar.qml`: instantiates one `OsdPopup` (anchor `null` = bar-centered) and a
   `Connections { target: Osd }` gated to the focused monitor
   (`Hyprland.focusedMonitor.name === bar.hyprMonitor.name`), so the OSD appears
   only on the monitor with focus — same routing idea as the launcher/wallpaper IPC.
@@ -1356,7 +1358,10 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 - Power-profile glyphs (verified present in IosevkaTerm): power saver
   `\udb83\ude63`, balanced `\uf24e`, performance `\udb81\udcc5`; control-center
   power tile is `active` only when the profile is NOT balanced (balanced = idle,
-  the "normal" state).
+  the "normal" state). SVG replacements exist at `icons/power/power-saver.svg`
+  (feather: quill shaft + scalloped 3-lobe vane), `power-balanced.svg` (equal-bars `=`), `power-performance.svg` (bolt) — same
+  metaphors, family construction (2.4-unit rounded bars, `currentColor`); NOT
+  wired into the UI yet.
 - Opening a panel from a tile: the tile calls `ControlCenterPanel.requestPanel(name)`
   which swaps the host straight to the panel (`host.openPanelInPlace(name)` +
   `Panels.current = name`, in that order) — same seat, same surface, no
@@ -1539,11 +1544,12 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 ## Settings
 - `services/Settings.qml` singleton (in `services/qmldir`): `barHeight`
   (24..48, default 36), `barFloating` (bool, default true: island vs sticky),
+  `barSideMargin` (int px, 0..400, default 100: floating side inset),
   `fontScale`/`iconScale` (0.8..1.5, default 1.0),
   `fontRegular/fontFixed/fontIcons`, `animationsEnabled`, `shadowsEnabled`
   (both bool, default true, persisted), `visible`, `IpcHandler { target:
   "settings" }` with `show()/hide()/toggle()` + `update(json: string)`.
-  `setBarHeight/setFontScale/setIconScale/setFont*` clamp + debounced persist
+  `setBarHeight/setBarSideMargin/setFontScale/setIconScale/setFont*` clamp + debounced persist
   (300ms `Timer` → one `Process [qsnative, "settings", "set", json]`);;  `applyJson` (startup `settings get` + watch push) assigns WITHOUT persisting
   (no write loop); `resetDefaults()` restores Iosevka/36/1.0.
 - `Settings.animationsEnabled` (bool, default true, persisted) is the master

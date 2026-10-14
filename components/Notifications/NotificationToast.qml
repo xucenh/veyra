@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Widgets
 import Quickshell.Services.Notifications
 import qs.services
+import qs.components.Networking
 
 // One notification toast. Height is driven by its content (the host lays the
 // column out from `entry.cardHeight`, reported by the Binding below, so card
@@ -81,13 +82,13 @@ Item {
                         }
                     }
 
-                    Text {
+                    TintedIcon {
                         anchors.centerIn: parent
                         visible: !appIconImg.visible
-                        text: "\u{f0f3}"
-                        color: root.urgencyColor
-                        font.family: Fonts.icons
-                        font.pixelSize: Math.round(15 * Settings.fontScale)
+                        width: Math.round(15 * Settings.iconScale)
+                        height: width
+                        path: Notifications.iconDir + "/notifications.svg"
+                        tint: root.urgencyColor
                     }
                 }
 

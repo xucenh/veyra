@@ -19,6 +19,9 @@ Singleton {
     readonly property int barMin: 24
     readonly property int barMax: 48
     readonly property int barDefault: 36
+    readonly property int barMarginMin: 0
+    readonly property int barMarginMax: 400
+    readonly property int barMarginDefault: 100
     readonly property real scaleMin: 0.8
     readonly property real scaleMax: 1.5
 
@@ -26,6 +29,8 @@ Singleton {
     // Floating island (inset margins, pill) vs sticky (full-width bar stuck
     // to the top edge).
     property bool barFloating: true
+    // Side inset (px) applied left/right when the bar floats. Sticky ignores it.
+    property int barSideMargin: root.barMarginDefault
     property real fontScale: 1.0
     property real iconScale: 1.0
     property string fontRegular: "Iosevka"
@@ -123,9 +128,17 @@ Singleton {
         root.barFloating = b;
         root.schedulePersist();
     }
+    function setBarSideMargin(m) {
+        const c = root.clampInt(m, root.barMarginMin, root.barMarginMax);
+        if (c === root.barSideMargin)
+            return;
+        root.barSideMargin = c;
+        root.schedulePersist();
+    }
 
     function resetDefaults(): void {
         root.barHeight = root.barDefault;
+        root.barSideMargin = root.barMarginDefault;
         root.fontScale = 1.0;
         root.iconScale = 1.0;
         root.fontRegular = "Iosevka";
@@ -140,6 +153,7 @@ Singleton {
     function toJson(): string {
         return JSON.stringify({
             barHeight: root.barHeight,
+            barSideMargin: root.barSideMargin,
             fontScale: root.fontScale,
             iconScale: root.iconScale,
             fontRegular: root.fontRegular,
@@ -164,6 +178,8 @@ Singleton {
             return;
         if (typeof data.barHeight === "number")
             root.barHeight = root.clampInt(data.barHeight, root.barMin, root.barMax);
+        if (typeof data.barSideMargin === "number")
+            root.barSideMargin = root.clampInt(data.barSideMargin, root.barMarginMin, root.barMarginMax);
         if (typeof data.fontScale === "number")
             root.fontScale = root.clampReal(data.fontScale, root.scaleMin, root.scaleMax);
         if (typeof data.iconScale === "number")

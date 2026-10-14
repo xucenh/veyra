@@ -19,8 +19,8 @@ PanelWindow {
     }
     margins {
         top: Settings.barFloating ? 3 : 0
-        left: Settings.barFloating ? 100 : 0
-        right: Settings.barFloating ? 100 : 0
+        left: Settings.barFloating ? Settings.barSideMargin : 0
+        right: Settings.barFloating ? Settings.barSideMargin : 0
     }
 
     // Fixed once, never resized: barMax + the shadow frame below the pill.
@@ -193,7 +193,7 @@ PanelWindow {
         id: osdPopup
         anchorWindow: bar
         anchorContentItem: barPopup.contentBase
-        anchorItem: clock
+        anchorItem: null
         barHeight: Settings.barHeight
     }
 

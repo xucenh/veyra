@@ -28,6 +28,9 @@ Singleton {
     // Do Not Disturb: new notifications are recorded but never toast.
     property bool doNotDisturb: false
 
+    readonly property string iconDir: Quickshell.shellDir + "/icons/notifications"
+    readonly property string stateIcon: doNotDisturb ? iconDir + "/notifications-off.svg" : iconDir + "/notifications.svg"
+
     // Toast geometry, shared so the card and its host can never drift apart.
     // Cards are content-sized (cardHeight lives on the entry); these are the
     // host's spacing / capacity.

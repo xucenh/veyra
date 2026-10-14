@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Widgets
 import Quickshell.Services.Notifications
 import qs.services
+import qs.components.Networking
 
 // One row in the notification panel. Same building blocks as the toast, plus a
 // per-row remove button that also deletes the DB row, and a click-to-expand
@@ -53,13 +54,13 @@ Item {
                         visible: source !== "" && status !== Image.Error
                     }
 
-                    Text {
+                    TintedIcon {
                         anchors.centerIn: parent
                         visible: !rowIcon.visible
-                        text: "\u{f0f3}"
-                        color: root.urgencyColor
-                        font.family: Fonts.icons
-                        font.pixelSize: Math.round(13 * Settings.fontScale)
+                        width: Math.round(13 * Settings.iconScale)
+                        height: width
+                        path: Notifications.iconDir + "/notifications.svg"
+                        tint: root.urgencyColor
                     }
                 }
 

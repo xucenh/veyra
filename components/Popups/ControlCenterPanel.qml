@@ -181,7 +181,8 @@ Item {
                 width: root.tileWidth
                 height: root.tileHeight
                 barHeight: root.barHeight
-                glyph: Notifications.doNotDisturb ? "\u{f1f6}" : "\u{f0f3}"
+                glyph: ""
+                iconSource: Notifications.stateIcon
                 active: Notifications.doNotDisturb
                 onActivated: Notifications.doNotDisturb = !Notifications.doNotDisturb
                 onSecondaryActivated: root.requestPanel("notifications")

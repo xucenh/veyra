@@ -1,5 +1,6 @@
 import QtQuick
 import qs.services
+import qs.components.Networking
 
 // Bell button in the bar, immediately right of the clock (center of the bar).
 Item {
@@ -9,6 +10,9 @@ Item {
     property bool open: false
 
     signal clicked
+
+    readonly property string icon: Notifications.stateIcon
+    readonly property color tint: Notifications.doNotDisturb ? Colors.on_surface_variant : Colors.on_surface
 
     implicitWidth: Math.round(barHeight * 0.72) + 10
     implicitHeight: barHeight
@@ -20,16 +24,16 @@ Item {
         color: hover.containsMouse ? Colors.surface_container_high : "transparent"
     }
 
-    Text {
+    TintedIcon {
         anchors.centerIn: parent
-        text: Notifications.doNotDisturb ? "\u{f1f6}" : "\u{f0f3}"
-        color: Notifications.doNotDisturb ? Colors.on_surface_variant : Colors.on_surface
-        font.family: Fonts.icons
-        font.pixelSize: Math.round(root.barHeight * 0.46 * Settings.fontScale)
+        width: Math.round(root.barHeight * 0.506 * Settings.iconScale)
+        height: width
+        path: root.icon
+        tint: root.tint
 
-        Behavior on color {
+        Behavior on tint {
             enabled: Settings.animationsEnabled
-            ColorAnimation { duration: 150 }
+            ColorAnimation { duration: 200; easing.type: Easing.InOutQuad }
         }
     }
 

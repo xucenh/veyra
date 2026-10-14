@@ -6,6 +6,8 @@ Rectangle {
 
     required property int barHeight
     property string glyph: ""
+    property string iconSource: ""
+    readonly property bool isSvg: root.iconSource !== ""
     property color tint: Colors.on_surface_variant
     property real sizeFactor: 1.0
 
@@ -18,10 +20,20 @@ Rectangle {
 
     Text {
         anchors.centerIn: parent
+        visible: !root.isSvg
         text: root.glyph
         color: root.tint
         font.family: Fonts.icons
         font.pixelSize: Math.round(root.barHeight * 0.38 * root.sizeFactor * Settings.fontScale)
+    }
+
+    TintedIcon {
+        anchors.centerIn: parent
+        visible: root.isSvg
+        width: Math.round(root.barHeight * 0.5 * root.sizeFactor * Settings.iconScale)
+        height: width
+        path: root.iconSource
+        tint: root.tint
     }
 
     MouseArea {

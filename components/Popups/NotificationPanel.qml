@@ -71,7 +71,7 @@ Item {
                 id: dndBtn
                 anchors.verticalCenter: parent.verticalCenter
                 barHeight: root.barHeight
-                glyph: Notifications.doNotDisturb ? "\u{f1f6}" : "\u{f0f3}"
+                iconSource: Notifications.stateIcon
                 tint: Notifications.doNotDisturb ? Colors.primary : Colors.on_surface_variant
                 onActivated: Notifications.doNotDisturb = !Notifications.doNotDisturb
             }

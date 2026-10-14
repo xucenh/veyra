@@ -94,6 +94,19 @@ FloatingWindow {
                             onToggled: Settings.setBarFloating(!Settings.barFloating)
                         }
 
+                        SliderRow {
+                            width: parent.width
+                            barHeight: Settings.barHeight
+                            label: "floating side inset"
+                            valueText: Settings.barSideMargin + " px"
+                            from: Settings.barMarginMin
+                            to: Settings.barMarginMax
+                            stepSize: 1
+                            value: Settings.barSideMargin
+                            enabled: Settings.barFloating
+                            onMoved: (v) => Settings.setBarSideMargin(v)
+                        }
+
                         Text {
                             width: parent.width
                             text: "off = bar spans the full width, stuck to the top edge"

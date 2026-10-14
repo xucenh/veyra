@@ -14,6 +14,8 @@ Item {
     property real to: 1
     property real value: root.from
     property real stepSize: 0
+    // Disabled rows dim and ignore drags (e.g. floating-only sliders while sticky).
+    property bool enabled: true
 
     signal moved(real value)
 
@@ -21,6 +23,7 @@ Item {
         ? (root.value - root.from) / (root.to - root.from) : 0
 
     implicitHeight: header.implicitHeight + track.height + 10
+    opacity: root.enabled ? 1 : 0.4
 
     function snap(v) {
         let x = Math.max(root.from, Math.min(root.to, v));
@@ -115,7 +118,8 @@ Item {
             // Grow the hit area vertically so the thin track is easy to grab.
             anchors.topMargin: -Math.round(root.barHeight * 0.18)
             anchors.bottomMargin: -Math.round(root.barHeight * 0.18)
-            cursorShape: Qt.PointingHandCursor
+            cursorShape: root.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+            enabled: root.enabled
 
             function valueAt(mx) {
                 // Map the press point to the knob CENTER so the knob sticks

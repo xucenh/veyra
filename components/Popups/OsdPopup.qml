@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import qs.services
 
 // On-screen display for volume / microphone / brightness changes. Slides down
-// from the centre of the bar (anchored to the clock) like the launcher panel.
+// from the bar center (anchorItem null) like the launcher panel.
 //
 // Not interactive: no focus grab (it must never steal typing focus or be
 // dismissed by a stray click) and the window mask is limited to the panel.
