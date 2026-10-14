@@ -88,6 +88,10 @@ ShellRoot {
     // via hyprctl keyword before the first panel open.
     readonly property var displaysService: Displays
 
+    // MIME defaults: instantiate at boot so the full type index (python3,
+    // one fork) is ready before the settings tab opens.
+    readonly property var mimeAppsService: MimeApps
+
     SettingsWindow {}
 
     // Pre-warm screencopy so the lock screen's first frame capture succeeds

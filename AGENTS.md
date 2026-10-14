@@ -54,7 +54,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   ├── src/clipboard.rs   native clipboard-history daemon (ext-data-control)
 │   └── target/release/qsnative
 ├── services/
-│   ├── qmldir             singletons: Colors, NetStatus, BluetoothStatus, Wallpapers, Panels, Notifications, Launcher, Screenshot, Osd, Power, NightLight, Clipboard, Media, Polkit, Settings
+│   ├── qmldir             singletons: Colors, NetStatus, BluetoothStatus, Wallpapers, Panels, Notifications, Launcher, Screenshot, Osd, Power, NightLight, Clipboard, Media, Polkit, Lock, KeyboardLayout, Fonts, Settings, Displays, MimeApps
 │   ├── Colors.qml         Singleton: color props + IpcHandler target "colors"
 │   ├── NetworkStatus.qml  Singleton `NetStatus`: wifi/wired derived status
 │   ├── BluetoothStatus.qml Singleton `BluetoothStatus`: adapter/device derived
@@ -73,6 +73,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   └── Fonts.qml          Singleton `Fonts`: regular/fixed/icons family names (aliases to `Settings`)
 │   └── Settings.qml       Singleton `Settings`: barHeight/fontScale/iconScale/families + window visible, IpcHandler target "settings"
 │   └── Displays.qml       Singleton `Displays`: monitor live+DB merge + hyprctl keyword apply
+│   └── MimeApps.qml       Singleton `MimeApps`: full MIME index + xdg-mime default-app routing
 ├── components/
 │   ├── ControlCenter/
 │   │   ├── ControlTile.qml    square toggle tile (left/right click)
@@ -127,8 +128,9 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   ├── Power/
 │   │   └── OptionRow.qml      selectable row: state dot + label + trailing text
 │   ├── Settings/
-│   │   ├── SettingsWindow.qml FloatingWindow app (bar/text/icons sections + reset/close)
-│   │   └── SettingsSection.qml rounded section card (title + caller content)
+│   │   ├── SettingsWindow.qml FloatingWindow app (vertical tabs: appearance + default apps)
+│   │   ├── SettingsSection.qml rounded section card (title + caller content)
+│   │   └── MimeRow.qml        one MIME row: desc/mime/exts + default picker + test + reset
 │   └── Popups/
 │       ├── PopupBase.qml  shared PanelWindow base (Overlay layer/seat/slide/close)
 │       ├── PopupHost.qml  single shared surface: 13 panels swap inside it
@@ -1609,6 +1611,9 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   from any child TextInput). Sections are `SettingsSection` cards reusing
   `SliderRow`/`FieldLabel`/`ActionButton` from `components/Networking/`
   (no forks). After WM-close, reopening re-shows the same instance (state kept).
+  Two vertical tabs share the window: `appearance` (all the above) and
+  `default apps` (MIME routing, see below). Rail = 150px pills, selected =
+  `primary` + `on_primary`; tab state is window-local (not persisted).
 - Checkboxes (`components/Networking/CheckRow.qml`, one `MouseArea` → `toggled`)
   drop repeat activations within 250ms: a lone MouseArea cannot emit twice by
   itself, so anything that fast is duplicate delivery below QML (switch bounce,
@@ -1620,6 +1625,47 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   shell.qml hard-refs `Settings` and instantiates one `SettingsWindow {}`.
   `qs.components.Settings` import requires the dir to be non-empty (empty dir
   → `module "qs.components.Settings" is not installed` at shell.qml import).
+
+## MIME / default apps
+- `services/MimeApps.qml` singleton (in `services/qmldir`, hard-ref'd in
+  shell.qml so the index is warm before the tab opens): ALL mime types =
+  `/usr/share/mime/types` ∪ every `MimeType=` declared by installed desktop
+  files (this also pulls in `x-scheme-handler/*`, which the freedesktop db
+  never lists). Quickshell's `DesktopEntry` exposes NO mime property
+  (verified in quickshell-core.qmltypes), so handlers are parsed from the
+  desktop files by the index script itself.
+- Index = ONE `python3 -c` fork emitting TSV
+  (`mime<TAB>comment<TAB>exts<TAB>handlers<TAB>sysDefault`): comment = first
+  `<comment>` (no lang) from the per-type XML, exts from `globs2` (`*.ext`,
+  cap 6), handlers from `*.desktop` in `/usr/share/applications`,
+  `~/.local/share/applications` + both flatpak export dirs (cap 24),
+  sysDefault from `mimeinfo.cache` (user + system). Handler display
+  names/icons resolve LIVE via `DesktopEntries.byId`-style `entryById` map
+  (rebuilt debounced 250ms on `onAppsChanged`, Launcher pattern) — never
+  stored in `entries[]`, which stays plain data.
+- User defaults are read straight from `~/.config/mimeapps.list`
+  (`[Default Applications]`) via `FileView` — the same file `xdg-mime`
+  writes, so no per-type `xdg-mime query` fork (1130 types = 1130 forks).
+  Effective = user override || sysDefault. Reloaded on tab open + after
+  every write.
+- Writes are serialized through one `Process` (`opQueue` + `pumpOps`,
+  Notifications pattern): set = `xdg-mime default <id> <mime>` (argv, no
+  interpolation); reset = `python3 -c` line-drop of the key inside
+  `[Default Applications]` only (xdg-mime cannot unset). Both apply
+  optimistically to `userDefaults` first, then the file reload confirms.
+- Test button = `execDetached sh` wrapper (dir/ext as positional argv,
+  screenshot pattern): `mkdir -p /tmp/quickshell-mime-test`,
+  `sample.<first-ext>`, `xdg-open`. Shown only when the type has a known
+  extension AND an effective default.
+- Tab UI (`SettingsWindow` mime page): shared `SearchField` (matches mime +
+  description + extensions + current app name) with `filtered/total`
+  counter, `Flow` group chips (`all/text/image/audio/video/application/
+  font/model/other`), virtualized `ListView` of `MimeRow` cards
+  (`surface_container_low`, radius 16), footer notes the mimeapps path.
+  `MimeRow`: default-app pill (icon + name, disabled when unhandled) opens
+  the inline handler picker (selected row = `primary` + "default" tag);
+  trash `IconButton` (`f01b4`, verified) appears only when a user default
+  overrides the system one.
 
 ## SVG icons
 - ALL svg icons render through `components/Networking/TintedIcon.qml`

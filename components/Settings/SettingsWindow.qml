@@ -7,17 +7,33 @@ import qs.components.Networking
 // any other application), NOT a layer-shell popup. Visibility is owned by
 // `Settings.visible` (`qs ipc call settings toggle`); closing the window
 // hides it instead of destroying state.
+//
+// Two vertical tabs share the window: `appearance` (today's bar/text/icons/
+// effects sections) and `mime` (system MIME database + default apps, owned by
+// services/MimeApps.qml). The rail is fully rounded pills per the design rule.
 FloatingWindow {
     id: root
 
+    property string tab: "appearance"
+
     title: "Settings"
-    minimumSize: Qt.size(520, 420)
-    implicitWidth: 600
+    minimumSize: Qt.size(640, 520)
+    implicitWidth: 760
     implicitHeight: 720
     visible: Settings.visible
     color: Colors.background
 
     onClosed: Settings.hide()
+
+    function showMime() {
+        MimeApps.ensureIndex();
+        MimeApps.reloadDefaults();
+    }
+
+    onTabChanged: {
+        if (root.tab === "mime")
+            root.showMime();
+    }
 
     Item {
         id: focusHolder
@@ -57,198 +73,373 @@ FloatingWindow {
                 }
             }
 
-            Flickable {
+            Row {
+                id: body
                 width: parent.width
                 height: parent.height - headerRow.height - layout.spacing
-                contentWidth: width
-                contentHeight: sections.implicitHeight
-                clip: true
-                flickableDirection: Flickable.VerticalFlick
+                spacing: 12
 
                 Column {
-                    id: sections
-                    width: parent.width
-                    spacing: 14
+                    id: rail
+                    width: 150
+                    height: parent.height
+                    spacing: 8
 
-                    SettingsSection {
-                        width: parent.width
-                        title: "bar"
+                    Repeater {
+                        model: [
+                            { key: "appearance", label: "appearance" },
+                            { key: "mime", label: "default apps" }
+                        ]
 
-                        SliderRow {
+                        Rectangle {
+                            required property var modelData
+                            readonly property bool selected: root.tab === modelData.key
+
+                            width: rail.width
+                            height: Math.round(Settings.barHeight * 1.0)
+                            radius: height / 2
+                            color: selected ? Colors.primary : (tabHover.containsMouse ? Colors.surface_container_high : "transparent")
+
+                            Behavior on color {
+                                enabled: Settings.animationsEnabled
+                                ColorAnimation { duration: 150 }
+                            }
+
+                            Text {
+                                anchors.centerIn: parent
+                                width: parent.width - 28
+                                horizontalAlignment: Text.AlignHCenter
+                                text: parent.modelData.label
+                                color: parent.selected ? Colors.on_primary : Colors.on_surface
+                                font.family: Fonts.regular
+                                font.pixelSize: Math.round(Settings.barHeight * 0.36 * Settings.fontScale)
+                                font.bold: parent.selected
+                                elide: Text.ElideRight
+                                maximumLineCount: 1
+                            }
+
+                            MouseArea {
+                                id: tabHover
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.tab = parent.modelData.key
+                            }
+                        }
+                    }
+                }
+
+                Item {
+                    id: content
+                    width: parent.width - rail.width - body.spacing
+                    height: parent.height
+
+                    Flickable {
+                        anchors.fill: parent
+                        visible: root.tab === "appearance"
+                        contentWidth: width
+                        contentHeight: sections.implicitHeight
+                        clip: true
+                        flickableDirection: Flickable.VerticalFlick
+
+                        Column {
+                            id: sections
                             width: parent.width
+                            spacing: 14
+
+                            SettingsSection {
+                                width: parent.width
+                                title: "bar"
+
+                                SliderRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    label: "bar height"
+                                    valueText: Settings.barHeight + " px"
+                                    from: Settings.barMin
+                                    to: Settings.barMax
+                                    stepSize: 1
+                                    value: Settings.barHeight
+                                    onMoved: (v) => Settings.setBarHeight(v)
+                                }
+
+                                CheckRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    label: "floating bar"
+                                    checked: Settings.barFloating
+                                    onToggled: Settings.setBarFloating(!Settings.barFloating)
+                                }
+
+                                SliderRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    label: "floating side inset"
+                                    valueText: Settings.barSideMargin + " px"
+                                    from: Settings.barMarginMin
+                                    to: Settings.barMarginMax
+                                    stepSize: 1
+                                    value: Settings.barSideMargin
+                                    enabled: Settings.barFloating
+                                    onMoved: (v) => Settings.setBarSideMargin(v)
+                                }
+
+                                Text {
+                                    width: parent.width
+                                    text: "off = bar spans the full width, stuck to the top edge"
+                                    color: Colors.on_surface_variant
+                                    font.family: Fonts.regular
+                                    font.pixelSize: Math.round(Settings.barHeight * 0.32 * Settings.fontScale)
+                                    wrapMode: Text.WordWrap
+                                }
+                            }
+
+                            SettingsSection {
+                                width: parent.width
+                                title: "text"
+
+                                SliderRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    label: "font size"
+                                    valueText: Math.round(Settings.fontScale * 100) + "%"
+                                    from: Settings.scaleMin
+                                    to: Settings.scaleMax
+                                    stepSize: 0.05
+                                    value: Settings.fontScale
+                                    onMoved: (v) => Settings.setFontScale(v)
+                                }
+
+                                FieldLabel {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    label: "interface font"
+                                    placeholder: "Iosevka"
+                                    value: Settings.fontRegular
+                                    onEdited: (v) => Settings.setFontRegular(v)
+                                }
+
+                                FieldLabel {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    label: "fixed-width font"
+                                    placeholder: "Iosevka Fixed"
+                                    value: Settings.fontFixed
+                                    onEdited: (v) => Settings.setFontFixed(v)
+                                }
+
+                                FieldLabel {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    label: "icon font"
+                                    placeholder: "IosevkaTerm Nerd Font"
+                                    value: Settings.fontIcons
+                                    onEdited: (v) => Settings.setFontIcons(v)
+                                }
+                            }
+
+                            SettingsSection {
+                                width: parent.width
+                                title: "icons"
+
+                                SliderRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    label: "icon size"
+                                    valueText: Math.round(Settings.iconScale * 100) + "%"
+                                    from: Settings.scaleMin
+                                    to: Settings.scaleMax
+                                    stepSize: 0.05
+                                    value: Settings.iconScale
+                                    onMoved: (v) => Settings.setIconScale(v)
+                                }
+                            }
+
+                            SettingsSection {
+                                width: parent.width
+                                title: "animations"
+
+                                CheckRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    label: "enable animations"
+                                    checked: Settings.animationsEnabled
+                                    onToggled: Settings.setAnimationsEnabled(!Settings.animationsEnabled)
+                                }
+
+                                Text {
+                                    width: parent.width
+                                    text: "off = every fade, slide and transition applies instantly"
+                                    color: Colors.on_surface_variant
+                                    font.family: Fonts.regular
+                                    font.pixelSize: Math.round(Settings.barHeight * 0.32 * Settings.fontScale)
+                                    wrapMode: Text.WordWrap
+                                }
+                            }
+
+                            SettingsSection {
+                                width: parent.width
+                                title: "effects"
+
+                                CheckRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    label: "enable shadows"
+                                    checked: Settings.shadowsEnabled
+                                    onToggled: Settings.setShadowsEnabled(!Settings.shadowsEnabled)
+                                }
+
+                                Text {
+                                    width: parent.width
+                                    text: "off = flat bar and popups, no drop shadows"
+                                    color: Colors.on_surface_variant
+                                    font.family: Fonts.regular
+                                    font.pixelSize: Math.round(Settings.barHeight * 0.32 * Settings.fontScale)
+                                    wrapMode: Text.WordWrap
+                                }
+                            }
+
+                            Row {
+                                width: parent.width
+                                spacing: 10
+
+                                ActionButton {
+                                    width: (parent.width - 10) / 2
+                                    barHeight: Settings.barHeight
+                                    label: "reset defaults"
+                                    onActivated: Settings.resetDefaults()
+                                }
+
+                                ActionButton {
+                                    width: (parent.width - 10) / 2
+                                    barHeight: Settings.barHeight
+                                    label: "close"
+                                    accent: true
+                                    onActivated: Settings.hide()
+                                }
+                            }
+
+                            Text {
+                                width: parent.width
+                                text: "changes apply instantly and persist across reloads"
+                                color: Colors.on_surface_variant
+                                font.family: Fonts.regular
+                                font.pixelSize: Math.round(Settings.barHeight * 0.32 * Settings.fontScale)
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+                    }
+
+                    Item {
+                        anchors.fill: parent
+                        visible: root.tab === "mime"
+
+                        SearchField {
+                            id: mimeSearch
+                            anchors.top: parent.top
+                            anchors.left: parent.left
+                            anchors.right: parent.right
                             barHeight: Settings.barHeight
-                            label: "bar height"
-                            valueText: Settings.barHeight + " px"
-                            from: Settings.barMin
-                            to: Settings.barMax
-                            stepSize: 1
-                            value: Settings.barHeight
-                            onMoved: (v) => Settings.setBarHeight(v)
+                            activePlaceholder: "search types, extensions, mime…"
+                            countText: MimeApps.ready ? (MimeApps.filtered.length + " / " + MimeApps.totalCount) : "indexing…"
+                            onEdited: (q) => MimeApps.setQuery(q)
                         }
 
-                        CheckRow {
-                            width: parent.width
-                            barHeight: Settings.barHeight
-                            label: "floating bar"
-                            checked: Settings.barFloating
-                            onToggled: Settings.setBarFloating(!Settings.barFloating)
+                        Flow {
+                            id: chipFlow
+                            anchors.top: mimeSearch.bottom
+                            anchors.topMargin: 10
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            spacing: 8
+
+                            Repeater {
+                                model: MimeApps.chips
+
+                                Rectangle {
+                                    required property string modelData
+                                    readonly property bool selected: MimeApps.groupFilter === modelData
+
+                                    width: chipText.implicitWidth + 26
+                                    height: 30
+                                    radius: 15
+                                    color: selected ? Colors.primary : (chipHover.containsMouse ? Colors.surface_container_high : Colors.surface_container_low)
+
+                                    Behavior on color {
+                                        enabled: Settings.animationsEnabled
+                                        ColorAnimation { duration: 140; easing.type: Easing.InOutQuad }
+                                    }
+
+                                    Text {
+                                        id: chipText
+                                        anchors.centerIn: parent
+                                        text: parent.modelData
+                                        color: parent.selected ? Colors.on_primary : Colors.on_surface
+                                        font.family: Fonts.regular
+                                        font.pixelSize: Math.round(Settings.barHeight * 0.32 * Settings.fontScale)
+                                        font.bold: parent.selected
+                                    }
+
+                                    MouseArea {
+                                        id: chipHover
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: MimeApps.setGroup(parent.modelData)
+                                    }
+                                }
+                            }
                         }
 
-                        SliderRow {
-                            width: parent.width
-                            barHeight: Settings.barHeight
-                            label: "floating side inset"
-                            valueText: Settings.barSideMargin + " px"
-                            from: Settings.barMarginMin
-                            to: Settings.barMarginMax
-                            stepSize: 1
-                            value: Settings.barSideMargin
-                            enabled: Settings.barFloating
-                            onMoved: (v) => Settings.setBarSideMargin(v)
+                        ListView {
+                            id: mimeList
+                            anchors.top: chipFlow.bottom
+                            anchors.topMargin: 10
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.bottom: mimeFooter.top
+                            anchors.bottomMargin: 8
+                            clip: true
+                            spacing: 8
+                            boundsBehavior: Flickable.StopAtBounds
+                            model: MimeApps.filtered
+
+                            delegate: MimeRow {
+                                barHeight: Settings.barHeight
+                                entry: modelData
+                            }
+
+                            Text {
+                                anchors.centerIn: parent
+                                visible: MimeApps.ready && MimeApps.filtered.length === 0
+                                text: "no types match this search"
+                                color: Colors.on_surface_variant
+                                font.family: Fonts.regular
+                                font.pixelSize: Math.round(Settings.barHeight * 0.36 * Settings.fontScale)
+                            }
+
+                            Text {
+                                anchors.centerIn: parent
+                                visible: !MimeApps.ready
+                                text: "indexing mime database…"
+                                color: Colors.on_surface_variant
+                                font.family: Fonts.regular
+                                font.pixelSize: Math.round(Settings.barHeight * 0.36 * Settings.fontScale)
+                            }
                         }
 
                         Text {
-                            width: parent.width
-                            text: "off = bar spans the full width, stuck to the top edge"
+                            id: mimeFooter
+                            anchors.bottom: parent.bottom
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            text: "defaults live in ~/.config/mimeapps.list · trash = back to system default"
                             color: Colors.on_surface_variant
                             font.family: Fonts.regular
-                            font.pixelSize: Math.round(Settings.barHeight * 0.32 * Settings.fontScale)
-                            wrapMode: Text.WordWrap
+                            font.pixelSize: Math.round(Settings.barHeight * 0.3 * Settings.fontScale)
+                            elide: Text.ElideRight
+                            maximumLineCount: 1
                         }
-                    }
-
-                    SettingsSection {
-                        width: parent.width
-                        title: "text"
-
-                        SliderRow {
-                            width: parent.width
-                            barHeight: Settings.barHeight
-                            label: "font size"
-                            valueText: Math.round(Settings.fontScale * 100) + "%"
-                            from: Settings.scaleMin
-                            to: Settings.scaleMax
-                            stepSize: 0.05
-                            value: Settings.fontScale
-                            onMoved: (v) => Settings.setFontScale(v)
-                        }
-
-                        FieldLabel {
-                            width: parent.width
-                            barHeight: Settings.barHeight
-                            label: "interface font"
-                            placeholder: "Iosevka"
-                            value: Settings.fontRegular
-                            onEdited: (v) => Settings.setFontRegular(v)
-                        }
-
-                        FieldLabel {
-                            width: parent.width
-                            barHeight: Settings.barHeight
-                            label: "fixed-width font"
-                            placeholder: "Iosevka Fixed"
-                            value: Settings.fontFixed
-                            onEdited: (v) => Settings.setFontFixed(v)
-                        }
-
-                        FieldLabel {
-                            width: parent.width
-                            barHeight: Settings.barHeight
-                            label: "icon font"
-                            placeholder: "IosevkaTerm Nerd Font"
-                            value: Settings.fontIcons
-                            onEdited: (v) => Settings.setFontIcons(v)
-                        }
-                    }
-
-                    SettingsSection {
-                        width: parent.width
-                        title: "icons"
-
-                        SliderRow {
-                            width: parent.width
-                            barHeight: Settings.barHeight
-                            label: "icon size"
-                            valueText: Math.round(Settings.iconScale * 100) + "%"
-                            from: Settings.scaleMin
-                            to: Settings.scaleMax
-                            stepSize: 0.05
-                            value: Settings.iconScale
-                            onMoved: (v) => Settings.setIconScale(v)
-                        }
-                    }
-
-                    SettingsSection {
-                        width: parent.width
-                        title: "animations"
-
-                        CheckRow {
-                            width: parent.width
-                            barHeight: Settings.barHeight
-                            label: "enable animations"
-                            checked: Settings.animationsEnabled
-                            onToggled: Settings.setAnimationsEnabled(!Settings.animationsEnabled)
-                        }
-
-                        Text {
-                            width: parent.width
-                            text: "off = every fade, slide and transition applies instantly"
-                            color: Colors.on_surface_variant
-                            font.family: Fonts.regular
-                            font.pixelSize: Math.round(Settings.barHeight * 0.32 * Settings.fontScale)
-                            wrapMode: Text.WordWrap
-                        }
-                    }
-
-                    SettingsSection {
-                        width: parent.width
-                        title: "effects"
-
-                        CheckRow {
-                            width: parent.width
-                            barHeight: Settings.barHeight
-                            label: "enable shadows"
-                            checked: Settings.shadowsEnabled
-                            onToggled: Settings.setShadowsEnabled(!Settings.shadowsEnabled)
-                        }
-
-                        Text {
-                            width: parent.width
-                            text: "off = flat bar and popups, no drop shadows"
-                            color: Colors.on_surface_variant
-                            font.family: Fonts.regular
-                            font.pixelSize: Math.round(Settings.barHeight * 0.32 * Settings.fontScale)
-                            wrapMode: Text.WordWrap
-                        }
-                    }
-
-                    Row {
-                        width: parent.width
-                        spacing: 10
-
-                        ActionButton {
-                            width: (parent.width - 10) / 2
-                            barHeight: Settings.barHeight
-                            label: "reset defaults"
-                            onActivated: Settings.resetDefaults()
-                        }
-
-                        ActionButton {
-                            width: (parent.width - 10) / 2
-                            barHeight: Settings.barHeight
-                            label: "close"
-                            accent: true
-                            onActivated: Settings.hide()
-                        }
-                    }
-
-                    Text {
-                        width: parent.width
-                        text: "changes apply instantly and persist across reloads"
-                        color: Colors.on_surface_variant
-                        font.family: Fonts.regular
-                        font.pixelSize: Math.round(Settings.barHeight * 0.32 * Settings.fontScale)
-                        wrapMode: Text.WordWrap
                     }
                 }
             }
