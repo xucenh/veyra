@@ -406,6 +406,8 @@ FloatingWindow {
                             model: MimeApps.filtered
 
                             delegate: MimeRow {
+                                required property var modelData
+
                                 barHeight: Settings.barHeight
                                 entry: modelData
                             }
