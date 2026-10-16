@@ -25,6 +25,10 @@ FloatingWindow {
     color: Colors.background
 
     onClosed: Settings.hide()
+    onVisibleChanged: {
+        if (!visible)
+            MimeApps.closeCombo();
+    }
 
     function showMime() {
         MimeApps.ensureIndex();
@@ -32,6 +36,7 @@ FloatingWindow {
     }
 
     onTabChanged: {
+        MimeApps.closeCombo();
         if (root.tab === "mime")
             root.showMime();
     }
@@ -403,6 +408,9 @@ FloatingWindow {
                             clip: true
                             spacing: 8
                             boundsBehavior: Flickable.StopAtBounds
+                            // Locked while a row combo is out: the dropdown
+                            // owns the wheel then, the page must not move.
+                            interactive: MimeApps.openCombo === ""
                             model: MimeApps.filtered
 
                             delegate: MimeRow {

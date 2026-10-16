@@ -17,8 +17,13 @@ import Quickshell.Io
 // User defaults are read straight from ~/.config/mimeapps.list
 // ([Default Applications]) — the same file `xdg-mime` writes — so no per-type
 // `xdg-mime query` fork is needed (1130 types would mean 1130 forks).
-// Writes go through `xdg-mime default` (set) and a line-drop edit (reset,
-// which xdg-mime cannot express). One writer Process, serialized.
+// Writes edit that section directly (line-preserving python for set; a
+// line-drop edit for reset, which xdg-mime cannot express). One writer
+// Process, serialized; a nonzero exit is logged and the post-write reload
+// restores the true file state.
+// Search is tokenized AND with relevance ranking: exact extension / mime
+// subtype first, then prefixes, then description words, then the current
+// default app's name; ties prefer more handlers, then alphabetical.
 Singleton {
     id: root
 
@@ -58,25 +63,100 @@ Singleton {
         root.groupFilter = g;
     }
 
+    // Which row's combo is open (mime, "" = none). Owned here so opening
+    // one row closes the others, clicks outside close it, and the list can
+    // lock its own scrolling while a dropdown is out.
+    property string openCombo: ""
+
+    function toggleCombo(mime) {
+        root.openCombo = root.openCombo === mime ? "" : mime;
+    }
+
+    function closeCombo() {
+        root.openCombo = "";
+    }
+
+    // Max rows a search ever instantiates (delegate perf). The unfiltered
+    // browse list is uncapped, like before.
+    readonly property int resultLimit: 400
+
     readonly property var filtered: {
-        const q = root.query.trim().toLowerCase();
+        const rawQ = root.query.trim().toLowerCase();
         const g = root.groupFilter;
         // Depend on these so the list re-evaluates when defaults/handlers change.
         const list = root.entries;
         root.userDefaults;
         root.entryById;
-        const out = [];
+        const toks = rawQ === "" ? [] : rawQ.split(/\s+/).filter(t => t !== "");
+        const scored = [];
         for (const e of list) {
             if (g !== "all" && e.group !== g)
                 continue;
-            if (q !== "") {
-                const hay = (e.mime + " " + e.desc + " " + e.exts.join(" ") + " " + root.appName(root.effectiveOf(e))).toLowerCase();
-                if (hay.indexOf(q) === -1)
+            let score = 0;
+            if (toks.length > 0) {
+                score = root.matchScore(e, toks);
+                if (score < 0)
                     continue;
             }
-            out.push(e);
+            scored.push([score, e]);
         }
-        return out;
+        scored.sort((a, b) => (a[0] - b[0])
+            || (b[1].handlers.length - a[1].handlers.length)
+            || (a[1].mime < b[1].mime ? -1 : a[1].mime > b[1].mime ? 1 : 0));
+        const cap = toks.length > 0 ? root.resultLimit : scored.length;
+        return scored.slice(0, cap).map(s => s[1]);
+    }
+
+    // AND over tokens; -1 when any token matches nothing. Lower is better.
+    function matchScore(e, toks) {
+        let total = 0;
+        for (const t of toks) {
+            const s = root.tokenScore(e, t);
+            if (s < 0)
+                return -1;
+            total += s;
+        }
+        return total;
+    }
+
+    // One token, best-field-wins: an exact extension ("txt") or mime
+    // subtype ("csv" = text/csv) outranks every substring hit, so the
+    // obvious type floats above alphabetical neighbours like
+    // application/x-extension-txt. Description word-prefix beats an inner
+    // substring; the current default app's name is a last resort.
+    function tokenScore(e, t) {
+        const mime = String(e.mime || "").toLowerCase();
+        const slash = mime.indexOf("/");
+        const sub = slash !== -1 ? mime.slice(slash + 1) : mime;
+        for (const x of (e.exts || [])) {
+            if (String(x).toLowerCase() === t)
+                return 0;
+        }
+        if (mime === t || sub === t)
+            return 0;
+        for (const x of (e.exts || [])) {
+            if (String(x).toLowerCase().startsWith(t))
+                return 10;
+        }
+        if (mime.startsWith(t) || sub.startsWith(t))
+            return 11;
+        for (const x of (e.exts || [])) {
+            if (String(x).toLowerCase().indexOf(t) !== -1)
+                return 20;
+        }
+        if (mime.indexOf(t) !== -1)
+            return 21;
+        const desc = String(e.desc || "").toLowerCase();
+        const words = desc.split(/[^a-z0-9]+/);
+        for (const w of words) {
+            if (w !== "" && w.startsWith(t))
+                return 30;
+        }
+        if (desc.indexOf(t) !== -1)
+            return 40;
+        if (root.appName(root.effectiveOf(e)).toLowerCase().indexOf(t) !== -1)
+            return 50;
+        return -1;
     }
 
     function effectiveOf(e) {
@@ -203,7 +283,8 @@ Singleton {
         "                    continue",
         "                k, v = ln.split(\"=\", 1)",
         "                ids = [x for x in v.split(\";\") if x]",
-        "                if k and ids and k not in sysdef:",
+        "# user-local cache wins over the system one (read last, overwrite)",
+        "                if k and ids:",
         "                    sysdef[k] = ids[0]",
         "    except Exception:",
         "        pass",
@@ -298,7 +379,12 @@ Singleton {
         mimeappsFile.reload();
     }
 
-    // ── Writes (serialized: one xdg-mime at a time) ──
+    // ── Writes (serialized: one file edit at a time) ──
+    // Set and reset both edit mimeapps.list [Default Applications] directly
+    // (line-preserving python, the same file xdg-mime writes). No xdg-mime
+    // dependency and no silent PATH failures: a nonzero exit is logged and
+    // the post-write reload restores the true file state, self-correcting
+    // the optimistic UI below.
     property var opQueue: []
     property bool opBusy: false
 
@@ -314,11 +400,57 @@ Singleton {
         root.opQueue = root.opQueue.slice(1);
         root.opBusy = true;
         if (op.kind === "set")
-            writer.command = ["xdg-mime", "default", op.id, op.mime];
+            writer.command = ["python3", "-c", root.setScript, op.mime, op.id, root.mimeappsPath];
         else
             writer.command = ["python3", "-c", root.resetScript, op.mime, root.mimeappsPath];
         writer.running = true;
     }
+
+    readonly property string setScript: [
+        "import sys",
+        "mime, did, path = sys.argv[1], sys.argv[2], sys.argv[3]",
+        "header = \"[Default Applications]\"",
+        "if not mime or \"/\" not in mime or not did or not did.endswith(\".desktop\"):",
+        "    sys.exit(2)",
+        "if \"\\n\" in mime or \"\\n\" in did or \"=\" in did or \";\" in did or \"/\" in did:",
+        "    sys.exit(2)",
+        "try:",
+        "    text = open(path, errors=\"ignore\").read()",
+        "except Exception:",
+        "    text = \"\"",
+        "lines = text.split(\"\\n\") if text != \"\" else []",
+        "if lines and lines[-1] == \"\":",
+        "    lines = lines[:-1]",
+        "key = mime + \"=\"",
+        "val = mime + \"=\" + did + \";\"",
+        "out = []",
+        "sec = None",
+        "sec_idx = -1",
+        "done = False",
+        "for ln in lines:",
+        "    s = ln.strip()",
+        "    if s.startswith(\"[\") and s.endswith(\"]\"):",
+        "        sec = s",
+        "        if sec == header and sec_idx == -1:",
+        "            sec_idx = len(out)",
+        "        out.append(ln)",
+        "        continue",
+        "    if sec == header and s.startswith(key):",
+        "        if not done:",
+        "            out.append(val)",
+        "            done = True",
+        "        continue",
+        "    out.append(ln)",
+        "if not done:",
+        "    if sec_idx == -1:",
+        "        if out:",
+        "            out.append(\"\")",
+        "        out.append(header)",
+        "        out.append(val)",
+        "    else:",
+        "        out.insert(sec_idx + 1, val)",
+        "open(path, \"w\").write(\"\\n\".join(out) + \"\\n\")"
+    ].join("\n")
 
     readonly property string resetScript: [
         "import sys",
@@ -348,6 +480,8 @@ Singleton {
         running: false
         command: ["true"]
         onExited: {
+            if (writer.exitCode !== 0)
+                console.log("[MimeApps] write failed, exit", writer.exitCode);
             root.opBusy = false;
             root.reloadDefaults();
             root.pumpOps();
@@ -372,23 +506,6 @@ Singleton {
         delete next[mime];
         root.userDefaults = next;
         root.enqueue({ kind: "reset", mime: mime });
-    }
-
-    // Open a throwaway sample file with the default handler, proving the
-    // routing works. Extension comes from globs2; dir/extension travel as
-    // positional argv (never interpolated), same pattern as the screenshot
-    // capture wrappers.
-    function testOpen(mime) {
-        const e = root.entryFor(mime);
-        if (!e || e.exts.length === 0)
-            return;
-        if (root.effectiveOf(e) === "")
-            return;
-        Quickshell.execDetached({
-            command: ["sh", "-c",
-                'd="$1"; e="$2"; mkdir -p "$d"; f="$d/sample.$e"; [ -e "$f" ] || : > "$f"; xdg-open "$f"',
-                "sh", "/tmp/quickshell-mime-test", e.exts[0]]
-        });
     }
 
     function entryFor(mime) {

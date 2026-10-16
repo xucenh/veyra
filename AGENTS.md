@@ -130,7 +130,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   ├── Settings/
 │   │   ├── SettingsWindow.qml FloatingWindow app (vertical tabs: appearance + default apps)
 │   │   ├── SettingsSection.qml rounded section card (title + caller content)
-│   │   └── MimeRow.qml        one MIME row: desc/mime/exts + default picker + test + reset
+│   │   └── MimeRow.qml        one MIME row: desc/mime/exts + Controls ComboBox default picker
 │   └── Popups/
 │       ├── PopupBase.qml  shared PanelWindow base (Overlay layer/seat/slide/close)
 │       ├── PopupHost.qml  single shared surface: 13 panels swap inside it
@@ -1639,7 +1639,8 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   `<comment>` (no lang) from the per-type XML, exts from `globs2` (`*.ext`,
   cap 6), handlers from `*.desktop` in `/usr/share/applications`,
   `~/.local/share/applications` + both flatpak export dirs (cap 24),
-  sysDefault from `mimeinfo.cache` (user + system). Handler display
+  sysDefault from `mimeinfo.cache` (user-local cache wins over the system
+  one). Handler display
   names/icons resolve LIVE via `DesktopEntries.byId`-style `entryById` map
   (rebuilt debounced 250ms on `onAppsChanged`, Launcher pattern) — never
   stored in `entries[]`, which stays plain data.
@@ -1649,23 +1650,39 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   Effective = user override || sysDefault. Reloaded on tab open + after
   every write.
 - Writes are serialized through one `Process` (`opQueue` + `pumpOps`,
-  Notifications pattern): set = `xdg-mime default <id> <mime>` (argv, no
-  interpolation); reset = `python3 -c` line-drop of the key inside
-  `[Default Applications]` only (xdg-mime cannot unset). Both apply
-  optimistically to `userDefaults` first, then the file reload confirms.
-- Test button = `execDetached sh` wrapper (dir/ext as positional argv,
-  screenshot pattern): `mkdir -p /tmp/quickshell-mime-test`,
-  `sample.<first-ext>`, `xdg-open`. Shown only when the type has a known
-  extension AND an effective default.
-- Tab UI (`SettingsWindow` mime page): shared `SearchField` (matches mime +
-  description + extensions + current app name) with `filtered/total`
-  counter, `Flow` group chips (`all/text/image/audio/video/application/
+  Notifications pattern): set AND reset are `python3 -c` line-preserving
+  edits of `[Default Applications]` only (set writes `mime=id;`, replacing
+  the first match and dropping later duplicates, or appending under the
+  header / creating the file; reset drops the key, which xdg-mime cannot
+  express). No `xdg-mime` dependency. Both apply optimistically to
+  `userDefaults` first, then the file reload confirms; a nonzero writer
+  exit is `console.log`ged.
+- Tab UI (`SettingsWindow` mime page): shared `SearchField` (tokenized AND
+  with relevance ranking: exact extension / mime subtype first, then
+  prefixes, then description words, then the current app's name; ties
+  prefer more handlers, then alphabetical; ranked searches cap at 400
+  rows) with `filtered/total` counter, `Flow` group chips (`all/text/image/audio/video/application/
   font/model/other`), virtualized `ListView` of `MimeRow` cards
   (`surface_container_low`, radius 16), footer notes the mimeapps path.
-  `MimeRow`: default-app pill (icon + name, disabled when unhandled) opens
-  the inline handler picker (selected row = `primary` + "default" tag);
-  trash `IconButton` (`f01b4`, verified) appears only when a user default
-  overrides the system one.
+  `MimeRow`: QtQuick.Controls `ComboBox` (native popup: outside-press and
+  Esc close it, delegates die with the popup via `delegateModel`, slim 6px
+  `ScrollBar.AsNeeded` thumb (bar `implicitWidth` pinned — the style
+  default groove stretches wide behind the thumb otherwise) past 6 rows), fixed 210px box with current-default
+  icon + name + chevron, disabled when unhandled and no default. Model is
+  "system default" first then every installed handler; picking a handler
+  sets the user default, picking "system default" clears the override
+  (reset). A stale user default (app uninstalled since) is appended so
+  the current value stays visible. The box always shows the true default:
+  `syncIndex()` pushes `currentIndex` into the combo (guarded by
+  `syncing`), reverting stray arrow-cycling that bypasses `onActivated`.
+  Single-open via `MimeApps.openCombo` (toggle/close helpers; popup
+  `onVisibleChanged` publishes, `Connections` closes rivals); the mime
+  list sets `interactive: openCombo === ""` so the dropdown owns the
+  wheel and the page never scrolls under it. Tab switch and window hide
+  also `closeCombo()`. Combo and delegate both set `padding: 0` (Controls
+  default insets stacked extra space onto our margins) and share one
+  12px left edge, so box text and item text align. No test button, no
+  reset icon (both tried and removed).
 
 ## SVG icons
 - ALL svg icons render through `components/Networking/TintedIcon.qml`
