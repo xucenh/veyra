@@ -24,6 +24,12 @@ FloatingWindow {
     visible: Settings.visible
     color: Colors.background
 
+    // WM close: quickshell emits `closed` from the backing window's hide —
+    // which runs BEFORE the platform surface is destroyed (QWindow flips
+    // visibility first, tears the platform window down only after) — so
+    // hide() still gets its `hiding` blur in while the wl_surface is alive
+    // (see the sink note below). `closing` is not exposed by quickshell's
+    // FloatingWindow (proxy type).
     onClosed: Settings.hide()
     onVisibleChanged: {
         if (!visible)
@@ -39,6 +45,24 @@ FloatingWindow {
         MimeApps.closeCombo();
         if (root.tab === "mime")
             root.showMime();
+    }
+
+    // Wayland text-input-v3 bookkeeping: Qt only releases a window's
+    // text-input surface on a focus-object change made while that surface is
+    // still alive (see PopupBase.close()). `Settings.hide()` emits `hiding`
+    // BEFORE `visible` flips, so parking focus on this plain item (never
+    // IM-accepting → setFocusObject() skips the re-enable) makes Qt disable
+    // the surface right there. Covers Esc, IPC/toggle (hide()) and the WM
+    // close (onClosed → hide()).
+    Connections {
+        target: Settings
+        function onHiding() {
+            inputSink.forceActiveFocus();
+        }
+    }
+
+    Item {
+        id: inputSink
     }
 
     Item {
@@ -342,6 +366,7 @@ FloatingWindow {
 
                         SearchField {
                             id: mimeSearch
+                            active: Settings.visible && root.tab === "mime"
                             anchors.top: parent.top
                             anchors.left: parent.left
                             anchors.right: parent.right

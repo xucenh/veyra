@@ -48,14 +48,27 @@ Singleton {
     // Settings app window visibility (normal OS window, NOT Panels/host).
     property bool visible: false
 
+    // Emitted right BEFORE `visible` flips false. The window uses it to park
+    // keyboard focus on a plain item while it is still mapped — Wayland's
+    // text-input-v3 plugin only releases its "focused surface" on a
+    // focus-object change made while that surface is alive (see
+    // SettingsWindow / the "Wayland text-input focus" section in AGENTS.md).
+    signal hiding()
+
     function show(): void {
         root.visible = true;
     }
     function hide(): void {
+        if (!root.visible)
+            return;
+        root.hiding();
         root.visible = false;
     }
     function toggle(): void {
-        root.visible = !root.visible;
+        if (root.visible)
+            root.hide();
+        else
+            root.show();
     }
 
     function clampInt(v, lo, hi) {

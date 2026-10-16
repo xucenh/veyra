@@ -168,7 +168,7 @@ PopupBase {
         id: keys
         width: 0
         height: 0
-        focus: true
+        focus: root.isOpen
         Keys.onPressed: event => root.handleKey(event)
     }
 }

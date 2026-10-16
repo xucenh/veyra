@@ -134,7 +134,7 @@ Item {
         SearchField {
             id: searchField
             barHeight: root.barHeight
-            active: root.searching
+            active: root.searching && root.active
             idlePlaceholder: "press / to search"
             activePlaceholder: "type to search\u2026"
             countText: Wallpapers.count > 0 ? (Wallpapers.selectedIndex + 1) + " / " + Wallpapers.count : ""

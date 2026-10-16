@@ -181,6 +181,22 @@ WlSessionLockSurface {
         }
     }
 
+    // Focus sink: `Lock.preUnlock()` fires on PAM success while this surface
+    // is still mapped, so parking focus here (plain Item, never
+    // IM-accepting → no re-enable) makes Qt disable the text-input-v3 surface
+    // before quickshell tears the lock surfaces down — see the "Wayland
+    // text-input focus" section in AGENTS.md.
+    Item {
+        id: inputSink
+    }
+
+    Connections {
+        target: Lock
+        function onPreUnlock() {
+            inputSink.forceActiveFocus();
+        }
+    }
+
     // Layer surface must be mapped before focus lands (same as launcher).
     Component.onCompleted: Qt.callLater(field.focusInput)
 }

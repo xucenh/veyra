@@ -1,5 +1,4 @@
 import QtQuick
-import Quickshell
 import Quickshell.Hyprland
 import qs.services
 
@@ -46,50 +45,85 @@ Item {
     // slotWidthOf, and their width Behaviors animate every change.
     property real magicTextWidth: 0
 
+    // Plain monitor name so `belongs()` never dereferences the live
+    // HyprlandMonitor wrapper.
+    readonly property string monitorName: monitor ? String(monitor.name) : ""
+
+    // Plain-data snapshot: id -> {focused, active, monitor, toplevels}.
+    // Rebuilt only when `stateRevision` bumps (same rule as Taskbar). NEVER
+    // read live HyprlandWorkspace/HyprlandMonitor QObjects from pill or
+    // indicator bindings: quickshell frees and replaces them while bindings
+    // still evaluate (workspace create/destroy during a Hyprland IPC socket
+    // read) and touching a stale wrapper segfaults the shell in
+    // Qt::endPropertyUpdateGroup (`report sxpkwzmt`: crash right after
+    // `createworkspace 7` + the `j/workspaces` socket reply). Wraparound:
+    // never hold `ws`/`m` outside this binding; everything below reads the
+    // snapshot only.
+    readonly property var snapshot: {
+        stateRevision;
+        const map = {};
+        for (const ws of Hyprland.workspaces.values) {
+            const m = ws.monitor;
+            let toplevels = 0;
+            if (ws.toplevels)
+                toplevels = ws.toplevels.values.length;
+            map[String(ws.id)] = {
+                focused: !!ws.focused,
+                active: !!ws.active,
+                monitor: m ? String(m.name) : "",
+                toplevels: toplevels
+            };
+        }
+        return map;
+    }
+
+    // Globally focused workspace id, extracted once from the live object.
+    readonly property int focusedId: {
+        stateRevision;
+        const fw = Hyprland.focusedWorkspace;
+        return fw ? fw.id : -1;
+    }
+
     function roman(n: int): string {
         const table = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
         return n >= 1 && n <= 10 ? table[n] : String(n);
     }
 
-    function workspaceById(id: int): var {
-        stateRevision;
-        return Hyprland.workspaces.values.find(w => w.id === id);
+    function entry(id: int): var {
+        return root.snapshot[String(id)] || null;
     }
 
-    function belongs(ws): bool {
-        if (!monitor)
+    function belongs(s: var): bool {
+        if (root.monitorName === "")
             return true;
-        return !!ws.monitor && ws.monitor.name === monitor.name;
+        return s.monitor !== "" && s.monitor === root.monitorName;
     }
 
-    function live(ws): bool {
-        return ws.focused || ws.active || ws.toplevels.values.length > 0;
+    function live(s: var): bool {
+        return s.focused || s.active || s.toplevels > 0;
     }
 
     function slotVisible(id: int): bool {
-        stateRevision;
-        const ws = workspaceById(id);
-        if (!ws)
+        const s = root.entry(id);
+        if (!s)
             return false;
-        if (id === magicId)
-            return belongs(ws);
-        return belongs(ws) && live(ws);
+        if (id === root.magicId)
+            return belongs(s);
+        return belongs(s) && live(s);
     }
 
     function isActive(id: int): bool {
-        stateRevision;
-        const ws = workspaceById(id);
-        if (!ws)
+        const s = root.entry(id);
+        if (!s)
             return false;
-        if (id === magicId) {
+        if (id === root.magicId) {
             // Quickshell never flags the special workspace `active`, so
             // detect it through the globally focused workspace instead.
-            const fw = Hyprland.focusedWorkspace;
-            return !!fw && fw.id === magicId && belongs(ws);
+            return root.focusedId === root.magicId && belongs(s);
         }
-        if (monitor)
-            return ws.active;
-        return ws.focused || ws.active;
+        if (root.monitorName !== "")
+            return s.active;
+        return s.focused || s.active;
     }
 
     function slotWidthOf(id: int): int {
@@ -99,7 +133,6 @@ Item {
     }
 
     function slotX(id: int): real {
-        stateRevision;
         let x = 0;
         for (const other of allIds) {
             if (other === id)
@@ -111,7 +144,6 @@ Item {
     }
 
     readonly property int activeId: {
-        stateRevision;
         for (const id of allIds)
             if (slotVisible(id) && isActive(id))
                 return id;
@@ -119,7 +151,6 @@ Item {
     }
 
     readonly property real contentWidth: {
-        stateRevision;
         let w = 0;
         let any = false;
         for (const id of allIds) {
@@ -133,12 +164,13 @@ Item {
 
     function activate(id: int) {
         if (id === magicId) {
-            if (monitor)
-                Hyprland.dispatch("hl.dsp.focus({ monitor = \"" + monitor.name + "\" })");
+            if (root.monitorName !== "")
+                Hyprland.dispatch("hl.dsp.focus({ monitor = \"" + root.monitorName + "\" })");
             Hyprland.dispatch("hl.dsp.workspace.toggle_special(\"magic\")");
             return;
         }
-        const ws = workspaceById(id);
+        // Fetch the live workspace at click time only (never cached).
+        const ws = Hyprland.workspaces.values.find(w => w.id === id);
         if (ws)
             ws.activate();
         else

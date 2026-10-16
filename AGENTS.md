@@ -114,7 +114,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   │   ├── NetworkEditor.qml  edit/add connection form
 │   │   ├── FieldLabel.qml     labelled text input
 │   │   ├── CheckRow.qml       labelled pill checkbox row
-│   │   ├── SecurityPicker.qml security dropdown
+│   │   ├── QsComboBox.qml     shared dropdown (Qt Basic-style ComboBox, qualified import)
 │   │   ├── ToggleSwitch.qml   pill toggle
 │   │   ├── IconButton.qml     round glyph/SVG button (`glyph` or `iconSource`)
 │   │   ├── ActionButton.qml   text button
@@ -130,7 +130,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   ├── Settings/
 │   │   ├── SettingsWindow.qml FloatingWindow app (vertical tabs: appearance + default apps)
 │   │   ├── SettingsSection.qml rounded section card (title + caller content)
-│   │   └── MimeRow.qml        one MIME row: desc/mime/exts + Controls ComboBox default picker
+│   │   └── MimeRow.qml        one MIME row: desc/mime/exts + QsComboBox default picker
 │   └── Popups/
 │       ├── PopupBase.qml  shared PanelWindow base (Overlay layer/seat/slide/close)
 │       ├── PopupHost.qml  single shared surface: 13 panels swap inside it
@@ -148,7 +148,6 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │       ├── NightLightPanel.qml blue-light filter panel (under clock)
 │       ├── ClipboardPanel.qml clipboard history panel: list + preview (bar-centered)
 │       ├── DisplayPanel.qml display manager: drag rect canvas + res/hz/scale/pos + save/reset/cancel (bar-centered)
-│       ├── DisplayCombo.qml string dropdown (resolution/refresh, SecurityPicker look)
 │       ├── PolkitPanel.qml    polkit auth prompt (top-center, like launcher)
 │       ├── TaskbarTip.qml     taskbar tooltip→menu morph (under button, gap 2)
 │       └── OsdPopup.qml       volume/mic/brightness OSD pill (under clock)
@@ -248,6 +247,17 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   lands at x=0 on the wrong bar.
 - `stateRevision` counter bumped on `Hyprland.toplevels/workspaces.valuesChanged` +
   `Hyprland.rawEvent` to force re-eval of filtered/sorted JS-bound lists.
+- **Crash rule** (same class as Taskbar): pills/indicator NEVER read live
+  `HyprlandWorkspace`/`HyprlandMonitor` QObjects. `snapshot` (plain data,
+  id -> `{focused, active, monitor, toplevels}`) is rebuilt on every
+  `stateRevision` bump; every helper (`entry/belongs/live/slotVisible/
+  isActive/slotX/…`) reads the snapshot only, `focusedId` extracts the id
+  once and `monitorName` is a plain string (the live `monitor` prop is read
+  in those two bindings alone; `activate()` fetches a live workspace at
+  click time only). Reason: quickshell frees/replaces workspace wrappers
+  while bindings still evaluate (crash report `sxpkwzmt`: segfault in
+  `Qt::endPropertyUpdateGroup` right after `createworkspace 7` + the
+  `j/workspaces` socket reply) — touching a stale wrapper = segfault.
 - Theme: `Colors.primary` indicator, `Colors.on_primary` active text,
   `Colors.on_surface_variant` idle text. Bar bg `Colors.surface`.
 
@@ -377,6 +387,8 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   both 300ms OutCubic — it does NOT animate geometry during the open/close
   transition (an animated clip region + rounded AA edge on the surface edge
   leaves a stale 1px column until the window hides, quickshell issue #589).
+  `close()` first focuses the zero-size `inputSink` (see "Wayland text-input
+  focus" below) while the grab still holds keyboard focus.
 - **Height changes** are animated separately via `Behavior on height` on the
   shell (see "Animated + debounced height" below); the shell sets `clip: true`
   for that. This is safe because the shell is inset `elevationMargin` from the
@@ -630,6 +642,51 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   connected rows show plain or `-nonet`.
 - IPC: `qs ipc call panel toggle network` → `Panels.current` → focused bar host
   (same routing as bluetooth).
+
+## Dropdown (QsComboBox)
+- ONE shared dropdown for everything: `components/Networking/QsComboBox.qml`
+  wraps the **Qt "Basic" style's** `ComboBox`, imported QUALIFIED
+  (`import QtQuick.Controls.Basic as B` + `import QtQuick.Templates as T`;
+  types `B.ComboBox`/`B.ItemDelegate`/`B.Popup`/`B.ScrollBar`, enums
+  `T.Popup.CloseOnEscape`, attached `T.ScrollBar.vertical`,
+  `T.ScrollBar.AsNeeded`). `import QtQuick.Controls` is NOT used — the active
+  platform QQC2 style must never touch this control. Reason: this box's active
+  style is `org.kde.desktop` (qt6ct → Breeze), whose `ComboBox.qml` is written
+  around ITS OWN TextField `contentItem` (it calls `positionToRectangle` on it)
+  and a `Menu` popup, so our overrides made it throw TypeErrors on every
+  evaluation (crash-report log). Basic is the style meant for customization and
+  calls no methods on contentItem/indicator/background. When adding any other
+  QtQuick.Controls type anywhere, pin/qualify it the same way or expect the
+  same class of style-dependent breakage. Features: outside-press + Esc close,
+  slim 6px scrollbar past `maxRows`, `StopAtBounds`, wheel trapped by a
+  `modal: true, dim: false` popup so the view behind never scrolls.
+  Used by NetworkEditor (security; same-directory type, no import), MimeRow
+  (default app) and DisplayPanel (resolution/refresh/scale).
+  `SecurityPicker.qml` + `DisplayCombo.qml` are deleted — never reintroduce a
+  bespoke dropdown.
+- **Delegate must stay an AbstractButton** (`B.ItemDelegate`): the ComboBox
+  C++ (`qquickcombobox.cpp` `createdItem`) wires click-activation and
+  hover-highlight ONLY to `QQuickAbstractButton` delegates (`clicked` →
+  itemClicked → activated + close; `hoveredChanged` → highlightedIndex). A
+  plain Item delegate silently loses both. `B.ItemDelegate`'s own default
+  label renders nothing (we set no `text`), children anchor to the delegate
+  itself (AbstractButton has no contentData reparenting).
+- API: `barHeight` (required), `label` (small caption above the box),
+  `options` (strings or objects), `textRole`/`iconRole` (object fields),
+  `mono`, `dropUp`, `maxRows`, `fallbackText` (when `targetIndex` is out of
+  range), `targetIndex` (source of truth), `activated(int)` / `opened` /
+  `closed` signals, `open` readonly + `close()`.
+- `targetIndex` is the truth: stray `currentIndex` changes (arrow-cycling a
+  closed box, dismiss without picking) are reverted; callers only learn picks
+  through `activated(int)`.
+- **Left-alignment rule**: the button face (icon + label) is drawn by sibling
+  `IconImage`/`Text` anchored to the box — NOT by `ComboBox.contentItem`
+  (which is left empty). A custom contentItem gets positioned/sized by the
+  control and renders the label off the 12px field margin; the siblings keep
+  the exact same left edge as text fields regardless of control internals.
+  Delegates follow the same rule: `ItemDelegate` with the icon/text as direct
+  children anchored to the delegate itself.
+- `z` lifts to 100 while open so the open dropdown paints over neighbours.
 
 ## Bluetooth
 - Source: `Quickshell.Bluetooth` (`Bluetooth` singleton + `BluetoothAdapter`
@@ -1295,6 +1352,13 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   merged with DB rows; panel edits draft, Save persists + applies via
   `monitorChunk()` (same table shape as the `hl.monitor` blocks in
   `hyprland.lua`; `keyword monitor` is dead after the Lua migration).
+- Resolution options = native `availableModes` + synthetic same-aspect variants
+  (`resListOf()`: detects each aspect present on the panel — 16:9/16:10/21:9/
+  32:9/3:2/4:3/5:4 with an 8% tolerance, so 1366x768 counts as 16:9 — and adds
+  that bucket's common sizes, e.g. a 1920x1080 panel gains 1600x900/1366x768/
+  1280x720). Variants never exceed the panel's max mode (`w <= maxW && h <= maxH`).
+  Current refresh rate carries to the picked mode; Hyprland rejects combos it
+  cannot drive.
 - Identity key = `make|model|serial` (`keyFor()`). Unplugged rows stay in DB
   hidden; `monitoradded` rawEvent auto-applies the known row, `monitorremoved`
   just refreshes. Boot: schema -> load -> live -> `applyDbRows()` (shell.qml
@@ -1313,16 +1377,17 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   res/scale edits never resize rects; wheel over the canvas zooms (`zoom`,
   0.25..4, about canvas center). RAM safety: canvas `Repeater` binds
   `model: root.active ? … : 0`, so rect delegates die on close (same pattern
-  as notification/tray lists); close also shuts all three `DisplayCombo`
+  as notification/tray lists); close also shuts all three `QsComboBox`
   dropdowns. `Displays.draft` (plain data, few monitors) stays like
   `NetStatus.savedNetworks` — reopen is instant, no rescan.
   `sel` + delegate `entry` return `Object.assign` copies: same-ref `var` never emits
   `changed`, so in-place draft mutations left delegates half-stale (fresh `k`, stale
   size/pos = off-center default). Copies make every `revision` bump propagate. Drag via
   `mapToItem` + 8px-canvas snap to other rects' outer edges only
-  (`snapMove()`); default rect not draggable. Bottom: `DisplayCombo`
-  (resolution = all unique WxH, refresh = all unique Hz across modes) + scale
-  `SliderRow` (0.5-2.0, step 0.05) + position label + `CheckRow` "default"
+  (`snapMove()`); default rect not draggable. Bottom: three `QsComboBox`es
+  (`dropUp: true`, `maxRows: 5`, mono; resolution = all unique WxH + synthetic
+  same-aspect variants, refresh = all unique Hz across modes, scale = 0.50-2.00)
+  + position label + `CheckRow` "default"
   beside options + save/reset/cancel (`ActionButton`s). Save stays open;
   Esc/close with dirty draft = cancel (`resetDraft()`).
 - `revision` counter re-evaluates plain-object draft fields in delegates
@@ -1484,7 +1549,8 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   auto-lock), `IpcHandler { target: "lock" }` with `lock(): void` /
   `isLocked(): bool` (NO ipc unlock — only `PamResult.Success` unlocks).
 - Auth flow: `submit(text)` stashes `pendingText`; `flush()` answers exactly
-  once when `responseRequired`. `completed`: Success → clear + `locked=false`;
+  once when `responseRequired`. `completed`: Success → clear + `preUnlock()`
+  (see "Wayland text-input focus") + `locked=false`;
   Failed → error line + `failCount++` (surfaces clear + shake) + `start()`
   again; MaxTries/Error → stay locked, Enter retries. Password cleared right
   after `respond()`, never logged.
@@ -1531,6 +1597,46 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   media to the media tray; network/bluetooth/tray/power to their tray items;
   control center + display are bar-centered (`null`); polkit stays top-center on its own
   surface. Same-anchor swaps never move the surface.
+
+## Wayland text-input focus (qt.qpa.wayland.textinput warning)
+- Symptom: `qt.qpa.wayland.textinput: QWaylandTextInputv3::enableSurface(wl_surface*) Trying to enable <surface> but <surface> has focus`
+  on the SECOND and every later open of any panel with a `TextInput` (launcher,
+  clipboard, wifi/bt editors, settings window, lock). OSD/TaskbarTip never warn
+  (no text fields / never keyboard-focused).
+- Cause (Qt 6.12): the plugin clears its "focused surface" ONLY via
+  `disableSurface()`, which runs solely from
+  `QWaylandInputContext::setFocusObject()` — and that needs a focus-object
+  change while the window still maps its wl_surface AND still owns keyboard
+  focus. Every window that hid while a field was focused (panel close over a
+  focused field, settings window close, unlock) delivered its focus-object
+  change only after the surface was gone → disable skipped → the dead surface
+  stayed registered → the next enable warns.
+- Fix pattern (all four window kinds): a zero-size plain `Item` named
+  `inputSink` + `inputSink.forceActiveFocus()` at the last moment the surface
+  is still mapped and the window still focused. A plain Item never accepts
+  input methods (`ItemAcceptsInputMethod` unset), so `setFocusObject()` takes
+  the disable branch and SKIPS the re-enable branch — the state actually
+  clears. Same focus move as the launcher's proven `keys.forceActiveFocus()`.
+- `PopupBase.close()` — blur BEFORE `isOpen = false` (focus grab still holds
+  keyboard focus). Covers the shared host (all 13 panels), polkit, taskbar
+  tip; OSD harmless (never keyboard-focused). `PopupHost` re-runs
+  `content.focusFirst()` on every open, so fields regain focus as usual.
+- `SettingsWindow` — `Settings.hide()` emits `hiding` right BEFORE `visible`
+  flips (`services/Settings.qml` `signal hiding()`; `toggle()` routes through
+  `hide()`); the window's `Connections onHiding` focuses `inputSink`. WM close
+  keeps `onClosed: Settings.hide()`: quickshell's `closed` and Qt's hide both
+  fire while the platform surface is still alive (`QWindowPrivate::destroy()`
+  hides first, deletes the platform window after), so the blur still lands.
+  `closing` does NOT exist on quickshell's FloatingWindow (proxy type) — do
+  not use `onClosing`.
+- `Lock` — `signal preUnlock()` emitted on `PamResult.Success` BEFORE
+  `locked = false` (quickshell tears the lock surfaces down on that change, so
+  a plain `Connections onLocked` would race it); every `LockSurface` focuses
+  its `inputSink` synchronously.
+- Rules: never hide/destroy a window that may hold a focused text field
+  without this blur; never blur to an item that accepts input methods (plain
+  `Item` only, else Qt re-enables on the same call); the blur must be
+  synchronous and BEFORE the surface mapping is removed.
 
 ## Fonts
 - `services/Fonts.qml` singleton: `regular: "Iosevka"`, `fixed: "Iosevka Fixed"`,
@@ -1608,7 +1714,9 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   (`title: "Settings"`, normal Hyprland-managed toplevel, NOT Panels/host —
   no anchor/seat/grab), `visible: Settings.visible`, `onClosed:
   Settings.hide()`, Esc closes via a full-size focus holder (key events bubble
-  from any child TextInput). Sections are `SettingsSection` cards reusing
+  from any child TextInput). `Settings.hide()` emits `hiding` before
+  `visible` flips; the window answers it by focusing its `inputSink` (see
+  "Wayland text-input focus"). Sections are `SettingsSection` cards reusing
   `SliderRow`/`FieldLabel`/`ActionButton` from `components/Networking/`
   (no forks). After WM-close, reopening re-shows the same instance (state kept).
   Two vertical tabs share the window: `appearance` (all the above) and
@@ -1664,25 +1772,19 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   rows) with `filtered/total` counter, `Flow` group chips (`all/text/image/audio/video/application/
   font/model/other`), virtualized `ListView` of `MimeRow` cards
   (`surface_container_low`, radius 16), footer notes the mimeapps path.
-  `MimeRow`: QtQuick.Controls `ComboBox` (native popup: outside-press and
-  Esc close it, delegates die with the popup via `delegateModel`, slim 6px
-  `ScrollBar.AsNeeded` thumb (bar `implicitWidth` pinned — the style
-  default groove stretches wide behind the thumb otherwise) past 6 rows), fixed 210px box with current-default
-  icon + name + chevron, disabled when unhandled and no default. Model is
-  "system default" first then every installed handler; picking a handler
-  sets the user default, picking "system default" clears the override
-  (reset). A stale user default (app uninstalled since) is appended so
-  the current value stays visible. The box always shows the true default:
-  `syncIndex()` pushes `currentIndex` into the combo (guarded by
-  `syncing`), reverting stray arrow-cycling that bypasses `onActivated`.
-  Single-open via `MimeApps.openCombo` (toggle/close helpers; popup
-  `onVisibleChanged` publishes, `Connections` closes rivals); the mime
-  list sets `interactive: openCombo === ""` so the dropdown owns the
-  wheel and the page never scrolls under it. Tab switch and window hide
-  also `closeCombo()`. Combo and delegate both set `padding: 0` (Controls
-  default insets stacked extra space onto our margins) and share one
-  12px left edge, so box text and item text align. No test button, no
-  reset icon (both tried and removed).
+  `MimeRow`: shared `QsComboBox` (see "Dropdown (QsComboBox)") — fixed 210px
+  box with current-default icon + name + chevron, disabled when unhandled and
+  no default. Model is "system default" first then every installed handler;
+  picking a handler sets the user default, picking "system default" clears
+  the override (reset). A stale user default (app uninstalled since) is
+  appended so the current value stays visible. `targetIndex` carries the
+  current default (`currentIndex` binding), so the box always shows the true
+  default and QsComboBox reverts stray arrow-cycling itself.
+  Single-open via `MimeApps.openCombo`: the combo's `opened`/`closed` signals
+  set/clear the mime key, a `Connections` closes rival rows, and the mime
+  list sets `interactive: openCombo === ""` so the dropdown owns the wheel
+  and the page never scrolls under it. Tab switch and window hide also
+  `closeCombo()`. No test button, no reset icon (both tried and removed).
 
 ## SVG icons
 - ALL svg icons render through `components/Networking/TintedIcon.qml`

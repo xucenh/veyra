@@ -190,7 +190,7 @@ Item {
         SearchField {
             id: searchField
             barHeight: root.barHeight
-            active: root.searching
+            active: root.searching && root.active
             idlePlaceholder: "press / to search"
             activePlaceholder: "search clipboard…"
             countText: Clipboard.count > 0 ? (Clipboard.selectedIndex + 1) + " / " + Clipboard.count : ""

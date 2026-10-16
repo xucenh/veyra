@@ -21,6 +21,13 @@ Singleton {
 
     property string pendingText: ""
 
+    // Emitted right BEFORE `locked` flips false, while the lock surfaces are
+    // still mapped: they park focus on a plain item so Qt's Wayland plugin
+    // releases the text-input surface while it is still alive (see
+    // LockSurface / the "Wayland text-input focus" section in AGENTS.md). A
+    // plain `Connections onLocked` would race quickshell's surface teardown.
+    signal preUnlock()
+
     IpcHandler {
         target: "lock"
         function lock(): void {
@@ -42,6 +49,7 @@ Singleton {
             root.pendingText = "";
             if (result === PamResult.Success) {
                 root.errorLine = "";
+                root.preUnlock();
                 root.locked = false;
             } else if (result === PamResult.Failed) {
                 root.errorLine = "incorrect password, try again";

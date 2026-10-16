@@ -118,9 +118,9 @@ Item {
             Displays.refresh(false);
             focusHolder.forceActiveFocus();
         } else {
-            resCombo.open = false;
-            hzCombo.open = false;
-            scaleCombo.open = false;
+            resCombo.close();
+            hzCombo.close();
+            scaleCombo.close();
             if (Displays.dirty)
                 Displays.resetDraft();
         }
@@ -348,52 +348,46 @@ Item {
                 width: parent.width
                 spacing: root.gap
 
-                DisplayCombo {
+                QsComboBox {
                     id: resCombo
                     width: (parent.width - root.gap * 2) / 3
                     barHeight: root.barHeight
                     label: "resolution"
+                    mono: true
+                    dropUp: true
+                    maxRows: 5
                     options: root.sel ? root.sel.resList : []
-                    value: root.sel ? root.sel.width + "x" + root.sel.height : ""
-                    onPicked: v => Displays.setRes(root.sel.key, v)
-                    onOpenChanged: {
-                        if (open) {
-                            hzCombo.open = false;
-                            scaleCombo.open = false;
-                        }
-                    }
+                    fallbackText: root.sel ? root.sel.width + "x" + root.sel.height : ""
+                    targetIndex: root.sel ? options.indexOf(root.sel.width + "x" + root.sel.height) : -1
+                    onActivated: i => Displays.setRes(root.sel.key, options[i])
                 }
 
-                DisplayCombo {
+                QsComboBox {
                     id: hzCombo
                     width: (parent.width - root.gap * 2) / 3
                     barHeight: root.barHeight
                     label: "refresh rate"
+                    mono: true
+                    dropUp: true
+                    maxRows: 5
                     options: root.sel ? root.sel.hzList.map(h => h + " hz") : []
-                    value: root.sel ? Displays.fmtHz(root.sel.refresh) + " hz" : ""
-                    onPicked: v => Displays.setHz(root.sel.key, parseFloat(v))
-                    onOpenChanged: {
-                        if (open) {
-                            resCombo.open = false;
-                            scaleCombo.open = false;
-                        }
-                    }
+                    fallbackText: root.sel ? Displays.fmtHz(root.sel.refresh) + " hz" : ""
+                    targetIndex: root.sel ? options.indexOf(Displays.fmtHz(root.sel.refresh) + " hz") : -1
+                    onActivated: i => Displays.setHz(root.sel.key, parseFloat(options[i]))
                 }
 
-                DisplayCombo {
+                QsComboBox {
                     id: scaleCombo
                     width: (parent.width - root.gap * 2) / 3
                     barHeight: root.barHeight
                     label: "scale"
+                    mono: true
+                    dropUp: true
+                    maxRows: 5
                     options: root.sel ? root.sel.scaleList.map(s => s + "×") : []
-                    value: root.sel ? Number(root.sel.scale).toFixed(2) + "×" : ""
-                    onPicked: v => Displays.setScale(root.sel.key, parseFloat(v))
-                    onOpenChanged: {
-                        if (open) {
-                            resCombo.open = false;
-                            hzCombo.open = false;
-                        }
-                    }
+                    fallbackText: root.sel ? Number(root.sel.scale).toFixed(2) + "×" : ""
+                    targetIndex: root.sel ? options.indexOf(Number(root.sel.scale).toFixed(2) + "×") : -1
+                    onActivated: i => Displays.setScale(root.sel.key, parseFloat(options[i]))
                 }
             }
 

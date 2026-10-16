@@ -66,12 +66,24 @@ Column {
         onEdited: (v) => root.connName = v
     }
 
-    SecurityPicker {
+    QsComboBox {
         width: parent.width
         barHeight: root.barHeight
         label: "security"
-        value: root.security
-        onPicked: (v) => root.security = v
+        textRole: "label"
+        options: [
+            { key: WifiSecurityType.Open, label: "none" },
+            { key: WifiSecurityType.WpaPsk, label: "wpa" },
+            { key: WifiSecurityType.Wpa2Psk, label: "wpa2" },
+            { key: WifiSecurityType.Sae, label: "sae" }
+        ]
+        targetIndex: {
+            for (let i = 0; i < options.length; i++)
+                if (options[i].key === root.security)
+                    return i;
+            return 2;
+        }
+        onActivated: (i) => root.security = options[i].key
     }
 
     FieldLabel {

@@ -258,9 +258,28 @@ PanelWindow {
         });
     }
 
+    // Focus sink for close() — must stay a plain Item.
+    //
+    // Wayland text-input bookkeeping (Qt 6.12 qtbase plugin): the plugin only
+    // clears its "focused surface" via disableSurface(), and that only runs on
+    // a focus-object change while the window still maps its wl_surface and
+    // still owns keyboard focus. Hiding straight from a focused text field
+    // skipped it (the surface died first), so the dead surface stayed
+    // registered and the NEXT popup open logged "Trying to enable <surface>
+    // but <surface> has focus". Parking focus here — before `isOpen` flips and
+    // the grab releases — runs the disable while everything is still alive.
+    // A plain Item never accepts input methods (no ItemAcceptsInputMethod
+    // flag), so setFocusObject() skips the re-enable branch and the surface is
+    // actually released. PopupHost re-runs content.focusFirst() on every open,
+    // so panel fields regain focus as usual.
+    Item {
+        id: inputSink
+    }
+
     function close() {
         if (!isOpen)
             return;
+        inputSink.forceActiveFocus();
         isOpen = false;
         closeTimer.start();
     }

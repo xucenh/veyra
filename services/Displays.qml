@@ -70,12 +70,58 @@ Singleton {
     }
 
     function resListOf(modes: var): var {
+        // Native modes + synthetic same-aspect variants capped by panel max.
+        // e.g. a 1920x1080 panel also offers 1600x900/1366x768/1280x720.
+        const presets = [
+            { ratio: 16 / 9, list: ["7680x4320", "5120x2880", "3840x2160", "2560x1440", "1920x1080", "1600x900", "1366x768", "1280x720"] },
+            { ratio: 16 / 10, list: ["2560x1600", "1920x1200", "1680x1050", "1440x900", "1280x800"] },
+            { ratio: 21 / 9, list: ["5120x2160", "3440x1440", "2560x1080"] },
+            { ratio: 32 / 9, list: ["5120x1440", "3840x1080"] },
+            { ratio: 3 / 2, list: ["3000x2000", "2256x1504", "1920x1280", "1440x960"] },
+            { ratio: 4 / 3, list: ["2048x1536", "1600x1200", "1400x1050", "1280x960", "1024x768", "800x600"] },
+            { ratio: 5 / 4, list: ["1280x1024"] }
+        ];
+        let maxW = 0, maxH = 0;
+        for (const m of modes || []) {
+            maxW = Math.max(maxW, m.w);
+            maxH = Math.max(maxH, m.h);
+        }
         const seen = {}, out = [];
-        for (const m of modes) {
-            const k = m.w + "x" + m.h;
+        const add = (w, h) => {
+            const k = w + "x" + h;
             if (!seen[k]) {
                 seen[k] = true;
-                out.push({ key: k, area: m.w * m.h });
+                out.push({ key: k, area: w * h });
+            }
+        };
+        for (const m of modes || [])
+            add(m.w, m.h);
+        // Aspects present on this panel (nearest bucket within tolerance,
+        // so 1366x768 still counts as 16:9).
+        const has = presets.map(() => false);
+        for (const m of modes || []) {
+            const r = m.w / m.h;
+            let best = -1, bestD = 0.08;
+            for (let i = 0; i < presets.length; i++) {
+                const d = Math.abs(r - presets[i].ratio);
+                if (d < bestD) {
+                    bestD = d;
+                    best = i;
+                }
+            }
+            if (best >= 0)
+                has[best] = true;
+        }
+        for (let i = 0; i < presets.length; i++) {
+            if (!has[i])
+                continue;
+            for (const p of presets[i].list) {
+                const mt = /(\d+)x(\d+)/.exec(p);
+                const w = parseInt(mt[1]), h = parseInt(mt[2]);
+                // ponytail: dimension cap only; a pixel-clock (w*h*hz) cap
+                // would be stricter if fake modes ever fail to apply.
+                if (w <= maxW && h <= maxH)
+                    add(w, h);
             }
         }
         out.sort((a, b) => b.area - a.area);

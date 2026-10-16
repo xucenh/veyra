@@ -138,7 +138,7 @@ Item {
         SearchField {
             id: searchField
             barHeight: root.barHeight
-            active: root.searching
+            active: root.searching && root.active
             idlePlaceholder: "press / to search"
             activePlaceholder: "search applications\u2026"
             countText: Launcher.count > 0 ? (Launcher.selectedIndex + 1) + " / " + Launcher.count : ""
