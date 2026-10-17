@@ -3,7 +3,6 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Quickshell.Hyprland
 
 // Application index for the launcher.
 //
@@ -295,28 +294,17 @@ Singleton {
         return out;
     }
 
-    // Addresses of every toplevel whose WM class matches this entry.
-    function matchingAddresses(entry) {
-        const cands = root.classCandidates(entry);
-        const out = [];
-        if (cands.length === 0)
-            return out;
-        for (const t of Hyprland.toplevels.values) {
-            const info = t.lastIpcObject || {};
-            const cls = String(info.class || info.initialClass || "").toLowerCase();
-            let addr = String(info.address || "");
-            if (addr !== "" && !addr.startsWith("0x"))
-                addr = "0x" + addr;
-            if (cls !== "" && addr !== "" && cands.indexOf(cls) !== -1
-                    && out.indexOf(addr) === -1)
-                out.push(addr);
-        }
-        return out;
+    // Opaque window keys (Hyprland address / niri window id) of every window
+    // whose app class matches this entry, via the session backend.
+    function matchingKeys(entry) {
+        if (!Session.ops)
+            return [];
+        return Session.ops.windowKeys(root.classCandidates(entry));
     }
 
-    function focusAddress(addr) {
-        if (addr)
-            Hyprland.dispatch('hl.dsp.focus({ window = "address:' + addr + '" })');
+    function focusKey(key) {
+        if (key && Session.ops)
+            Session.ops.focusKey(String(key));
     }
 
     // After a launch, if the app opened no new window but one was already
@@ -348,7 +336,7 @@ Singleton {
             return;
         }
 
-        const after = root.matchingAddresses(p.entry);
+        const after = root.matchingKeys(p.entry);
         const fresh = after.filter(a => p.before.indexOf(a) === -1);
         if (fresh.length > 0) {
             // A new window appeared: the app allows multiple instances.
@@ -365,7 +353,7 @@ Singleton {
         root.pendingLaunch = null;
         launchWatchTimer.stop();
         if (p.before.length > 0)
-            root.focusAddress(p.before[0]);
+            root.focusKey(p.before[0]);
     }
 
     function spawn(target) {
@@ -398,7 +386,7 @@ Singleton {
         // immediately is unreliable: the popup still owns its Hyprland focus
         // grab and the restore-to-previous-window overrides our dispatch, so
         // the decision always happens after this timer, once the panel is gone.
-        const before = root.matchingAddresses(target);
+        const before = root.matchingKeys(target);
         root.spawn(target);
         root.pendingLaunch = {
             entry: target,

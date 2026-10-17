@@ -1,6 +1,5 @@
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import qs.services
 
 // Taskbar tooltip + menu on ONE PopupBase surface. Hover shows the tooltip
@@ -11,7 +10,7 @@ import qs.services
 // Closing the menu while still hovering morphs back into the tooltip.
 //
 // Driven by Bar.qml off Taskbar.menuWin/hoverWin (menu wins): sync() snapshots
-// PLAIN data (addr/title/class/state/actions) into the props below and opens,
+// PLAIN data (key/title/class/state/actions) into the props below and opens,
 // or closes when both are null. Content and sizes bind ONLY to the snapshot —
 // never to a live toplevel or DesktopEntry: those QObjects are destroyed on
 // the C++ side while the fade still evaluates (close, workspace switch,
@@ -29,8 +28,10 @@ PopupBase {
     property var hoverWin: null
 
     // Plain snapshot of the shown window. Copied in sync(), read by every
-    // binding below. Never holds the live toplevel/DesktopEntry (see above).
-    property string shownAddr: ""
+    // binding below. Never holds a live window/DesktopEntry (see above). The
+    // key is opaque and goes back out through the taskbar's verbs, which are
+    // the session's own (Hyprland dispatch / niri action).
+    property string shownKey: ""
     property string shownTitle: ""
     property string shownClass: ""
     property bool shownFloating: false
@@ -85,7 +86,7 @@ PopupBase {
     onVisibleChanged: {
         if (!visible) {
             root.anchorItem = null;
-            root.shownAddr = "";
+            root.shownKey = "";
             root.shownTitle = "";
             root.shownClass = "";
             root.shownFloating = false;
@@ -112,18 +113,22 @@ PopupBase {
             rows.push({
                 kind: "sep"
             });
-        rows.push({
-            kind: "float",
-            label: "Floating",
-            state: root.shownFloating ? "on" : "off",
-            danger: false
-        });
-        rows.push({
-            kind: "pin",
-            label: "Pin",
-            state: root.shownPinned ? "on" : "off",
-            danger: false
-        });
+        // Capability-gated: niri has no pinning and no per-window float, so
+        // the rows simply do not exist there.
+        if (root.capFloat)
+            rows.push({
+                kind: "float",
+                label: "Floating",
+                state: root.shownFloating ? "on" : "off",
+                danger: false
+            });
+        if (root.capPin)
+            rows.push({
+                kind: "pin",
+                label: "Pin",
+                state: root.shownPinned ? "on" : "off",
+                danger: false
+            });
         rows.push({
             kind: "close",
             label: "Close",
@@ -143,7 +148,7 @@ PopupBase {
         const w = root.menuWin || root.hoverWin;
         // Snapshot scalars NOW: `w` is a plain row today, but even so never
         // keep the reference — the next model rebuild replaces the object.
-        root.shownAddr = w.addr || "";
+        root.shownKey = w.key || "";
         root.shownTitle = w.title || "";
         root.shownClass = w.winClass || "";
         root.shownFloating = !!w.floating;
@@ -152,25 +157,31 @@ PopupBase {
         root.shownRunInTerminal = !!w.runInTerminal;
         root.shownWorkDir = w.workingDirectory || "";
         if (root.taskbar)
-            root.anchorItem = root.taskbar.buttonFor(root.shownAddr);
+            root.anchorItem = root.taskbar.buttonFor(root.shownKey);
         root.shownMode = m;
         root.updateSeat();
         root.open();
     }
 
+    // Session verbs live on the taskbar (TaskbarHyprland / TaskbarNiri);
+    // this file stays compositor-agnostic. `capFloat`/`capPin` mirror the
+    // backend's capabilities so a row can never call a verb it does not have.
+    readonly property bool capFloat: !!root.taskbar && root.taskbar.canFloat
+    readonly property bool capPin: !!root.taskbar && root.taskbar.canPin
+
     function floatWin() {
-        if (root.shownAddr !== "")
-            Hyprland.dispatch("hl.dsp.window.float({ action = 'toggle', window = 'address:" + root.shownAddr + "' })");
+        if (root.capFloat && root.shownKey !== "")
+            root.taskbar.floatKey(root.shownKey);
     }
 
     function pinWin() {
-        if (root.shownAddr !== "")
-            Hyprland.dispatch("hl.dsp.window.pin({ window = 'address:" + root.shownAddr + "' })");
+        if (root.capPin && root.shownKey !== "")
+            root.taskbar.pinKey(root.shownKey);
     }
 
     function closeWin() {
-        if (root.shownAddr !== "")
-            Hyprland.dispatch("hl.dsp.window.close({ window = 'address:" + root.shownAddr + "' })");
+        if (root.shownKey !== "")
+            root.taskbar.closeKey(root.shownKey);
     }
 
     // Run one .desktop Action. Quickshell exposes the action's Exec string
@@ -241,7 +252,7 @@ PopupBase {
         else if (kind === "action" && index >= 0 && index < root.shownActions.length)
             root.runAction(root.shownActions[index], root.shownRunInTerminal, root.shownWorkDir);
         if (root.taskbar)
-            root.taskbar.menuAddr = "";
+            root.taskbar.menuKey = "";
     }
 
     // Tooltip pill. Fills the shell (shell is exactly this size in tip mode)

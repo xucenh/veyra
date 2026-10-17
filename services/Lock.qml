@@ -3,7 +3,6 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Quickshell.Hyprland
 import Quickshell.Wayland
 import Quickshell.Services.Pam
 
@@ -16,7 +15,6 @@ Singleton {
 
     property bool locked: false
     property string errorLine: ""
-    property string kbLayout: "en"
     property int failCount: 0
 
     property string pendingText: ""
@@ -71,7 +69,6 @@ Singleton {
             return;
         root.errorLine = "";
         root.pendingText = "";
-        root.refreshLayout();
         root.locked = true;
         if (!pam.active && !pam.start())
             root.errorLine = "authentication error — press Enter to retry";
@@ -109,51 +106,16 @@ Singleton {
         }
     }
 
-    // Keyboard layout chip: poll the main keyboard on lock + on every Hyprland
-    // layout switch while locked. Maps the active keymap to a short code.
-    Process {
-        id: kbProc
-        command: ["hyprctl", "devices", "-j"]
-        stdout: StdioCollector {
-            onStreamFinished: root.applyLayout(this.text)
-        }
-    }
-
-    Connections {
-        target: Hyprland
-        function onRawEvent(event) {
-            if (root.locked && event.name === "activelayout" && !kbProc.running)
-                kbProc.running = true;
-        }
-    }
-
-    function refreshLayout(): void {
-        if (!kbProc.running)
-            kbProc.running = true;
-    }
-
-    function applyLayout(json: string): void {
-        try {
-            const devs = JSON.parse(json).keyboards || [];
-            let kb = null;
-            for (const k of devs) {
-                if (k.main) {
-                    kb = k;
-                    break;
-                }
-            }
-            if (!kb && devs.length > 0)
-                kb = devs[0];
-            if (!kb)
-                return;
-            const name = String(kb.active_keymap || kb.layout || "en").toLowerCase();
-            if (name.indexOf("english") >= 0 || name.indexOf("us") === 0)
-                root.kbLayout = "en";
-            else if (name.indexOf("persian") >= 0 || name.indexOf("farsi") >= 0 || name.indexOf("iran") >= 0 || name.indexOf("fa") === 0)
-                root.kbLayout = "fa";
-            else
-                root.kbLayout = name.substring(0, 2);
-        } catch (e) {
-        }
+    // Keyboard layout chip: the compositor-agnostic raw layout name comes from
+    // Session.ops (hyprclt on Hyprland, the Niri plugin's KeyboardLayouts on
+    // niri), mapped here — the lock chip shows Persian as "fa", the bar chip
+    // (services/KeyboardLayout.qml) as "pr".
+    readonly property string kbLayout: {
+        const name = String(Session.keyboardLayoutName || "").toLowerCase();
+        if (name.indexOf("persian") >= 0 || name.indexOf("farsi") >= 0 || name.indexOf("iran") >= 0 || name.indexOf("fa") === 0)
+            return "fa";
+        if (name.indexOf("english") >= 0 || name.indexOf("us") === 0)
+            return "en";
+        return name === "" ? "en" : name.substring(0, 2);
     }
 }

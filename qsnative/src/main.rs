@@ -157,11 +157,22 @@ fn spawn_detached_daemon() -> Result<(), String> {
     Ok(())
 }
 
+fn is_niri() -> bool {
+    env::var("NIRI_SOCKET").map(|v| !v.trim().is_empty()).unwrap_or(false)
+}
+
 fn ensure_daemon(kind: &str) -> Result<(), String> {
     // Ping first: only a live daemon answers `pong`. A stale socket file
     // (previous daemon killed mid-reload before unlinking) fails the ping.
     // Compat shim: one daemon now owns every socket, so any dead subsystem
     // spawns the whole merged daemon.
+    //
+    // nightlight (Hyprland CTM protocol) and kblayout (hyprctl) simply do not
+    // exist outside Hyprland: their sockets can never appear on niri, so a
+    // request for them is a no-op instead of a spawn loop.
+    if is_niri() && (kind == "nightlight" || kind == "kblayout") {
+        return Ok(());
+    }
     let alive = match kind {
         "nightlight" => nightlight::ping(),
         "clipboard" => clipboard::ping(),
@@ -175,39 +186,51 @@ fn ensure_daemon(kind: &str) -> Result<(), String> {
 }
 
 fn ensure_all() -> Result<(), String> {
-    // The normal boot path: the single daemon owns all sockets, so spawn it
-    // (detached) when any of them is dead.
-    if nightlight::ping().is_ok() && clipboard::ping().is_ok() && kblayout::ping().is_ok() {
+    // The normal boot path: the single daemon owns this session's sockets, so
+    // spawn it (detached) when any of them is dead. A niri session only needs
+    // the clipboard socket: nightlight and kblayout are Hyprland-only, and
+    // requiring them would respawn a daemon on every shell start for a socket
+    // that can never come up.
+    let alive = clipboard::ping().is_ok()
+        && (is_niri() || (nightlight::ping().is_ok() && kblayout::ping().is_ok()));
+    if alive {
         return Ok(());
     }
     spawn_detached_daemon()
 }
 
-/// Merged daemon: watch + nightlight + clipboard as three threads in ONE
-/// process. Each subsystem keeps its own socket, protocol, Wayland
-/// connection, poll loop, and single-instance guard — only the process is
-/// shared, so a crash/debug story per subsystem is unchanged.
+/// Merged daemon: watch + nightlight + clipboard as threads in ONE process.
+/// Each subsystem keeps its own socket, protocol, Wayland connection, poll
+/// loop, and single-instance guard — only the process is shared, so a
+/// crash/debug story per subsystem is unchanged.
+///
+/// The Hyprland-only subsystems (nightlight = CTM protocol, kblayout =
+/// hyprctl) are not started on a niri session: they cannot bind what they
+/// need and would only log failures. A subsystem that fails ANY other way
+/// parks its own thread instead of killing the process, so a broken
+/// compositor-specific subsystem can never take clipboard history down with it.
 fn cmd_daemon() -> Result<(), String> {
-    let workers: Vec<(&str, fn() -> Result<(), String>)> =
-        vec![("watch", cmd_watch), ("settings-watch", settings::watch), ("nightlight", nightlight::daemon), ("clipboard", clipboard::daemon), ("kblayout", kblayout::daemon)];
+    let mut workers: Vec<(&str, fn() -> Result<(), String>)> =
+        vec![("watch", cmd_watch), ("settings-watch", settings::watch), ("clipboard", clipboard::daemon)];
+    if !is_niri() {
+        workers.push(("nightlight", nightlight::daemon));
+        workers.push(("kblayout", kblayout::daemon));
+    }
     let mut handles = Vec::new();
     for (name, run) in workers {
         handles.push(thread::spawn(move || {
             match run() {
-                Ok(()) => {
-                    // Either this socket is already owned by a live daemon
-                    // (the guard returned early) or the loop broke. Park the
-                    // thread instead of exiting: the surviving subsystems
-                    // keep running in this process.
-                    eprintln!("qsnative daemon/{name}: not owner or loop ended; parking thread");
-                    loop {
-                        thread::sleep(Duration::from_secs(3600));
-                    }
-                }
-                Err(e) => {
-                    eprintln!("qsnative daemon/{name}: fatal: {e}");
-                    std::process::exit(1);
-                }
+                Ok(()) => eprintln!(
+                    "qsnative daemon/{name}: not owner or loop ended; parking thread"
+                ),
+                Err(e) => eprintln!(
+                    "qsnative daemon/{name}: fatal: {e}; parking thread (other subsystems keep running)"
+                ),
+            }
+            // Park instead of returning/exiting: the surviving subsystems keep
+            // running in this process.
+            loop {
+                thread::sleep(Duration::from_secs(3600));
             }
         }));
     }

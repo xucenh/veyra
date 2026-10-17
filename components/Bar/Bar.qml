@@ -1,6 +1,5 @@
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import qs.services
 import qs.components.Popups
 
@@ -49,7 +48,11 @@ PanelWindow {
         item: barPopup.contentBase
     }
 
-    readonly property var hyprMonitor: screen ? Hyprland.monitorFor(screen) : null
+    // Output name of this bar's screen (Hyprland monitor name / niri output),
+    // resolved through the session backend so no compositor module is imported
+    // here. Used to keep the OSD (and other focus-following UI) on the focused
+    // output's bar only.
+    readonly property string monitorName: Session.ops ? Session.ops.outputNameFor(screen) : ""
 
     // The bar pill, drawn directly in this panel surface (NOT a PopupWindow:
     // the overview skips xdg-popups, so a popup pill vanished there). Hosts
@@ -94,7 +97,7 @@ PanelWindow {
                 id: taskbar
                 anchors.verticalCenter: parent.verticalCenter
                 barHeight: Settings.barHeight
-                monitor: bar.hyprMonitor
+                screen: bar.screen
             }
         }
 
@@ -213,17 +216,17 @@ PanelWindow {
         menuWin: taskbar.menuWin
         hoverWin: taskbar.hoverWin
         onVisibleChanged: {
-            if (!visible && taskbar.menuAddr !== "")
-                taskbar.menuAddr = "";
+            if (!visible && taskbar.menuKey !== "")
+                taskbar.menuKey = "";
         }
     }
 
     Connections {
         target: taskbar
-        function onMenuAddrChanged() {
+        function onMenuKeyChanged() {
             taskbarTip.sync();
         }
-        function onHoverAddrChanged() {
+        function onHoverKeyChanged() {
             taskbarTip.sync();
         }
     }
@@ -242,7 +245,7 @@ PanelWindow {
     // volume/brightness change does not light up every bar at once.
     Connections {
         target: Osd
-        enabled: bar.hyprMonitor !== null && Hyprland.focusedMonitor !== null && Hyprland.focusedMonitor.name === bar.hyprMonitor.name
+        enabled: bar.monitorName !== "" && Session.focusedOutputName === bar.monitorName
 
         function onShown() {
             osdPopup.open();

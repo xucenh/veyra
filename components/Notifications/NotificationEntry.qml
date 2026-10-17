@@ -1,6 +1,5 @@
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import Quickshell.Services.Notifications
 import qs.services
 
@@ -239,18 +238,11 @@ QtObject {
         if (app !== "")
             candidates.push(app.toLowerCase());
 
-        const tops = Hyprland.toplevels.values;
-        for (const t of tops) {
-            const info = t.lastIpcObject || {};
-            const cls = String(info.class || info.initialClass || "").toLowerCase();
-            if (cls !== "" && candidates.indexOf(cls) !== -1) {
-                let addr = String(info.address || "");
-                if (addr !== "" && !addr.startsWith("0x"))
-                    addr = "0x" + addr;
-                Hyprland.dispatch('hl.dsp.focus({ window = "address:' + addr + '" })');
-                return;
-            }
-        }
+        // Raise an existing window of this app through the session backend
+        // (Hyprland WM class match / niri appId match); apps with no window
+        // open fall through to launching their command.
+        if (Session.ops && Session.ops.focusByNames(candidates))
+            return;
 
         if (entry && entry.command)
             Quickshell.execDetached(entry.command);

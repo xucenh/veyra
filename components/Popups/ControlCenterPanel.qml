@@ -171,6 +171,8 @@ Item {
                 width: root.tileWidth
                 height: root.tileHeight
                 barHeight: root.barHeight
+                // Hyprland-only feature (CTM protocol); hidden on niri.
+                visible: NightLight.supported
                 glyph: "\u{f0594}"
                 active: NightLight.enabled
                 onActivated: NightLight.toggle()

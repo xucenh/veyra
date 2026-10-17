@@ -3,7 +3,6 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Quickshell.Hyprland
 
 // Screenshot tool, backed by `grim` + `magick`, clipboard via `wl-copy`.
 // Saves timestamped PNGs under ~/Pictures/Screenshots.
@@ -57,18 +56,14 @@ Singleton {
         return null;
     }
 
+    // Output name / buffer scale for a screen, via the session backend
+    // (Hyprland monitor wrapper / niri output name).
     function monitorName(screen: var): string {
-        const mon = screen ? Hyprland.monitorFor(screen) : null;
-        if (mon && mon.name)
-            return mon.name;
-        return screen ? screen.name : "";
+        return Session.ops ? Session.ops.outputNameFor(screen) : (screen ? String(screen.name) : "");
     }
 
     function monitorScale(screen: var): real {
-        const mon = screen ? Hyprland.monitorFor(screen) : null;
-        if (mon && mon.scale)
-            return mon.scale;
-        return screen && screen.devicePixelRatio ? screen.devicePixelRatio : 1;
+        return Session.ops ? Session.ops.outputScaleFor(screen) : 1;
     }
 
     readonly property string saveDir: (Quickshell.env("HOME") || "") + "/Pictures/Screenshots"
@@ -109,7 +104,7 @@ Singleton {
     }
 
     function monitor(): void {
-        const mon = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : "";
+        const mon = Session.focusedOutputName;
         root.extraArgs = mon ? ["-o", mon] : [];
         root.capture();
     }

@@ -2,7 +2,6 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import Quickshell.Io
 
 // Display manager state. Source of truth for connected monitors is
@@ -260,6 +259,11 @@ Singleton {
         root.applyEntries(entries);
     }
 
+    // Hyprland-only backend (`hyprctl monitors` + `hyprctl eval hl.monitor`).
+    // Other sessions report unsupported: no hyprctl polling, and the panel
+    // closes itself instead of showing a dead canvas.
+    readonly property bool supported: !Session.isNiri
+
     function saveAll(): void {
         if (root.draft.length === 0)
             return;
@@ -316,8 +320,8 @@ Singleton {
             const edp = out.find(e => e.name === "eDP-1");
             if (edp)
                 dk = edp.key;
-            else if (Hyprland.focusedMonitor) {
-                const f = out.find(e => e.name === Hyprland.focusedMonitor.name);
+            else if (Session.focusedOutputName !== "") {
+                const f = out.find(e => e.name === Session.focusedOutputName);
                 dk = f ? f.key : (out.length > 0 ? out[0].key : "");
             } else
                 dk = out.length > 0 ? out[0].key : "";
@@ -342,6 +346,8 @@ Singleton {
     }
 
     function refresh(autoApply: bool): void {
+        if (!root.supported)
+            return;
         if (liveProc.running) {
             root._autoApply = root._autoApply || autoApply;
             root._pendingRefresh = true;
@@ -354,12 +360,11 @@ Singleton {
     Component.onCompleted: schemaProc.running = true
 
     Connections {
-        target: Hyprland
-        function onRawEvent(event: var): void {
-            if (event.name === "monitoradded")
-                root.refresh(true);
-            else if (event.name === "monitorremoved")
-                root.refresh(false);
+        target: Session.ops
+        // `added` mirrors Hyprland's monitoradded/monitorremoved: a known row
+        // is auto-applyable on plug-in, never on unplug.
+        function onMonitorsChanged(added: bool): void {
+            root.refresh(added);
         }
     }
 

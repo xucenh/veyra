@@ -2,74 +2,28 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
-import Quickshell.Hyprland
 
-// Live keyboard layout: polls `hyprctl devices -j`, refreshes on every
-// Hyprland `activelayout` event. English -> "en", Persian -> "pr".
+// Live keyboard layout chip source, compositor-agnostic: the per-session
+// backend (Session.ops) owns the polling / event wiring (hyprctl on Hyprland,
+// the `Niri` plugin's KeyboardLayouts on niri) and pushes a raw layout NAME;
+// this singleton maps it to a short code. English -> "en", Persian -> "pr".
 Singleton {
     id: root
 
-    property string layout: "en"
-    property string keyboardDevice: ""
+    readonly property string layout: root.map(Session.keyboardLayoutName)
 
-    Process {
-        id: kbProc
-        command: ["hyprctl", "devices", "-j"]
-        stdout: StdioCollector {
-            onStreamFinished: root.applyLayout(this.text)
-        }
+    function map(raw: string): string {
+        const name = String(raw || "").toLowerCase();
+        if (name.indexOf("persian") >= 0 || name.indexOf("farsi") >= 0 || name.indexOf("iran") >= 0 || name.indexOf("ir") === 0)
+            return "pr";
+        if (name.indexOf("english") >= 0 || name.indexOf("us") === 0)
+            return "en";
+        return name === "" ? "en" : name.substring(0, 2);
     }
 
-    Process {
-        id: switchProc
-        command: ["hyprctl", "switchxkblayout", root.keyboardDevice, "next"]
-    }
-
-    Connections {
-        target: Hyprland
-        function onRawEvent(event) {
-            if (event.name === "activelayout" && !kbProc.running)
-                kbProc.running = true;
-        }
-    }
-
-    Component.onCompleted: root.refresh()
-
-    function refresh(): void {
-        if (!kbProc.running)
-            kbProc.running = true;
-    }
-
+    // Cycle to the next configured layout (no-op when the backend has none).
     function cycle(): void {
-        if (root.keyboardDevice !== "" && !switchProc.running)
-            switchProc.running = true;
-    }
-
-    function applyLayout(json: string): void {
-        try {
-            const devs = JSON.parse(json).keyboards || [];
-            let kb = null;
-            for (const k of devs) {
-                if (k.main) {
-                    kb = k;
-                    break;
-                }
-            }
-            if (!kb && devs.length > 0)
-                kb = devs[0];
-            if (!kb)
-                return;
-            if (kb.name)
-                root.keyboardDevice = kb.name;
-            const name = String(kb.active_keymap || kb.layout || "en").toLowerCase();
-            if (name.indexOf("persian") >= 0 || name.indexOf("farsi") >= 0 || name.indexOf("iran") >= 0 || name.indexOf("ir") === 0)
-                root.layout = "pr";
-            else if (name.indexOf("english") >= 0 || name.indexOf("us") === 0)
-                root.layout = "en";
-            else
-                root.layout = name.substring(0, 2);
-        } catch (e) {
-        }
+        if (Session.ops)
+            Session.ops.cycleLayout();
     }
 }

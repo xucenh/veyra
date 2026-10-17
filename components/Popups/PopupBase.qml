@@ -1,6 +1,5 @@
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import Quickshell.Wayland
 import QtQuick.Effects
 import qs.services
@@ -98,6 +97,17 @@ PanelWindow {
     // The OSD must never steal typing focus (focusGrab: false there); every
     // other popup takes focus so its fields and keys work.
     focusable: root.focusGrab
+
+    // A popup "held" in the compositor sense: open, grabbing, not suspended
+    // (a tray menu owns focus while open). Drives both the grab and the niri
+    // keyboard-focus/click-catcher pair below.
+    readonly property bool grabbing: root.isOpen && root.focusGrab && !root.grabSuspended
+
+    // Hyprland gets keyboard focus from HyprlandFocusGrab (loaded below).
+    // niri has no grab protocol, so the surface itself asks for exclusive
+    // keyboard focus while open — on-demand would leave keys dead until the
+    // first click, which breaks every panel's type-to-filter.
+    WlrLayershell.keyboardFocus: (Session.isNiri && root.grabbing) ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "quickshell-popups"
@@ -301,16 +311,48 @@ PanelWindow {
         root.grabSuspended = suspended;
     }
 
-    HyprlandFocusGrab {
-        active: root.isOpen && root.focusGrab && !root.grabSuspended
-        windows: [root]
-        onCleared: root.close()
+    // The only grab helper is Hyprland's, loaded by STRING URL so a niri
+    // session never compiles `Quickshell.Hyprland` (a static import would pull
+    // the plugin into both sessions). Empty source on niri: no helper object
+    // at all — niri dismissal is the exclusive keyboard focus + `mask` drop +
+    // `outsideCatcher` below.
+    Loader {
+        id: grabLoader
+
+        source: Session.isNiri ? "" : "PopupGrabHyprland.qml"
+        onLoaded: {
+            // Bracket access: Loader.item is typed QObject, so the grab
+            // helper's own property names are invisible to the type checker.
+            item["window"] = Qt.binding(() => root);
+            item["active"] = Qt.binding(() => root.grabbing);
+            item["cleared"].connect(root.close);
+        }
     }
 
     // Limit input to the panel itself so the transparent elevation margin is
-    // click-through instead of an invisible dead zone around the popup.
-    mask: Region {
+    // click-through instead of an invisible dead zone around the popup. niri
+    // has no grab-cleared signal, so while its popup is open the mask is
+    // dropped and `outsideCatcher` below takes every click the panel itself
+    // did not consume (see its comment).
+    mask: (Session.isNiri && root.grabbing) ? null : shellMask
+
+    Region {
+        id: shellMask
         item: shell
+    }
+
+    // niri click-outside catcher: `z: -1` puts it under `shell`, so a click on
+    // the panel or its content is consumed by the panel first and only clicks
+    // outside (transparent frame, area below the panel, blank panel
+    // background) reach here — the same net effect as a Hyprland grab clear.
+    // Complements the surface's exclusive keyboard focus, so Esc and typing
+    // still work while it is up.
+    MouseArea {
+        z: -1
+        anchors.fill: parent
+        visible: Session.isNiri && root.grabbing
+        enabled: visible
+        onClicked: root.close()
     }
 
     // Drop shadow, shared by every popup. `RectangularShadow` is the documented

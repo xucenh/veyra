@@ -3,7 +3,6 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Quickshell.Hyprland
 import Quickshell.Wayland
 
 import qs.services
@@ -133,13 +132,16 @@ ShellRoot {
         Bar {}
     }
 
-    // Hyprland swap/move dispatches emit no IPC event, so hyprland.lua calls
-    // this right after them. Refreshing toplevels re-reads every `at`, and
-    // Taskbar's per-toplevel listeners re-sort from there.
+    // Swap/move dispatches on some compositors (Hyprland) emit no event, so
+    // `hyprland.lua` calls this right after them. Refreshing windows re-reads
+    // every layout position, and Taskbar's listeners re-sort from there.
+    // Routed through the session backend: a niri session never exposes this
+    // IPC and never needs it (niri emits layout events itself).
     IpcHandler {
         target: "taskbar"
         function layoutsync(): void {
-            Hyprland.refreshToplevels();
+            if (Session.ops)
+                Session.ops.refreshWindows();
         }
     }
 
@@ -167,7 +169,7 @@ ShellRoot {
     }
 
     function focusedBar() {
-        const name = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : "";
+        const name = Session.focusedOutputName;
         for (const b of bars.instances) {
             if (b.screen && b.screen.name === name)
                 return b;

@@ -11,8 +11,15 @@ import Quickshell.Io
 // Only colour temperature is exposed: a blue-light filter shifts the white
 // point away from blue (Kelvin), which is the health-relevant knob. Gamma and
 // screen brightness are NOT part of this feature.
+//
+// The filter is Hyprland's CTM protocol (`hyprland_ctm_control_manager_v1`),
+// which niri does not implement: `supported` is false there, so the socket is
+// never dialled (no retry/`ConnectionRefused` churn) and the qsnative daemon
+// does not even start the nightlight subsystem in that session.
 Singleton {
     id: root
+
+    readonly property bool supported: !Session.isNiri
 
     readonly property string qsnative: Quickshell.shellDir + "/qsnative/target/release/qsnative"
 
@@ -71,6 +78,8 @@ Singleton {
 
     // Push the current state to the daemon. kelvin 0 means "off".
     function apply() {
+        if (!root.supported)
+            return;
         if (!sock.connected) {
             sock.connected = true;
             return;
@@ -105,7 +114,7 @@ Singleton {
         id: retryTimer
         interval: 1500
         repeat: true
-        running: !sock.connected
+        running: root.supported && !sock.connected
         onTriggered: {
             if (!sock.connected)
                 sock.connected = true;
