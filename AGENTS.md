@@ -74,6 +74,7 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   └── Settings.qml       Singleton `Settings`: barHeight/fontScale/iconScale/families + window visible, IpcHandler target "settings"
 │   └── Displays.qml       Singleton `Displays`: monitor live+DB merge + hyprctl keyword apply
 │   └── MimeApps.qml       Singleton `MimeApps`: full MIME index + xdg-mime default-app routing
+│   └── Session.qml        Singleton `Session`: compositor detection (niri vs Hyprland), restart-gated
 ├── components/
 │   ├── ControlCenter/
 │   │   ├── ControlTile.qml    square toggle tile (left/right click)
@@ -82,7 +83,10 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
 │   │   ├── Bar.qml        transparent PanelWindow: exclusiveZone reserve + parent of every popup
 │   │   ├── BarPopup.qml   the bar pill itself: plain Item in panel surface, pill + zones
 │   │   ├── MediaTray.qml  track pill right of workspaces (left: panel, right: toggle; art thumb is a ClippingRectangle circle)
-│   │   ├── Workspaces.qml workspace pills + sliding indicator
+│   │   ├── Workspaces.qml thin Loader: picks the session backend by string URL
+│   │   ├── WorkspaceStrip.qml  compositor-agnostic pill strip (indicator + pills + intros)
+│   │   ├── WorkspacesHyprland.qml  Hyprland workspace data -> strip entries
+│   │   ├── WorkspacesNiri.qml  niri workspace data -> strip entries (IPC + retry)
 │   │   ├── Taskbar.qml    window icons on active ws, sorted by layout pos (at.x, at.y)
 │   │   ├── Clock.qml      centered time (SystemClock, Minutes)
 │   │   ├── Battery.qml    right side: AC/charge icon + %
@@ -215,8 +219,68 @@ Quickshell config for Hyprland. Everything lives in one quickshell configuration
   coordinates); null falls back to `win.contentItem`. Read in
   `PopupBase.seatShiftFor` and `PopupHost.seatFor`.
 
-## Workspaces component notes
-- Source: `Hyprland.workspaces` (ObjectModel, sorted by id), `Hyprland.toplevels`,
+## Workspaces
+- **Session split**: `Workspaces.qml` is only a `Loader` whose `source` is a
+  string URL picked by `Session.isNiri` (`WorkspacesNiri.qml` /
+  `WorkspacesHyprland.qml`). String-URL loading is mandatory: a static
+  `import Quickshell.Hyprland` / `import Niri` — or an inline
+  `Component {}`/`sourceComponent` — compiles that compositor's QML module (and
+  loads its plugin `.so`) in BOTH sessions. `onLoaded` binds `screen`/`barHeight`
+  onto the backend so bar rebuilds re-target it. `Bar.qml` passes
+  `screen: bar.screen`; `Taskbar` still takes the Hyprland monitor.
+- **Loader + required properties = silent dead component.** A component loaded
+  through `Loader.source` CANNOT have its `required` properties initialized:
+  creation fails (`status: Loader.Error`, `item: null`, no visible error) and the
+  Loader just renders nothing. This is what made niri workspaces invisible.
+  Rule: anything reached via `Loader.source` must use plain properties with
+  defaults, and the Loader binds them in `onLoaded` (`barHeight: Settings.barHeight`
+  here). `Loader.setSource(url, props)` is the only way to seed required props.
+- **`/usr/bin/qmllint` on this system is Qt5** (`ldd` → `libQt5Core`); it lints
+  nothing useful for this config. Always use `/usr/lib/qt6/bin/qmllint -I <dir
+  containing qs/ symlink> -I /usr/lib/qt6/qml <file>`.
+- Lint baseline: the strip/Loader files report only benign warnings
+  (`unqualified` accesses on outer ids, `MissingProperty` on the dynamic
+  `Loader.item` members — unavoidable without a typed cast); zero errors.
+- **Committed migration order** (each stage validated before the next):
+  ① workspaces (done) ② session-agnostic focus/monitor routing (`shell.qml`,
+  `Bar.qml`, popup focus grabs) ③ taskbar ④ leaf services (keyboard layout,
+  screenshot, displays, lock, launcher, notification focus-by-class). Until ②
+  lands, `Quickshell.Hyprland` is still imported by `shell.qml`/`Bar.qml`/
+  `PopupBase`/`Taskbar`/`TaskbarTip`/`NotificationEntry` and the `Launcher`/
+  `Screenshot`/`Lock`/`KeyboardLayout`/`Displays` services — those modules ARE
+  loaded under niri, so the global "no Hyprland load on niri" requirement is NOT
+  met yet; workspaces are the only niri-ready integration.
+- `services/Session.qml`: `isNiri` = `NIRI_SOCKET` non-empty, else Hyprland
+  (detected once at startup, restart required to switch; imports neither
+  compositor module). Logs `session: niri|hyprland` once at startup — first thing
+  to check when a compositor backend seems wrong. Verified live: the running
+  `quickshell` under niri carries `NIRI_SOCKET` in `/proc/<pid>/environ`, so the
+  probe is reliable in this setup.
+- `components/Bar/WorkspaceStrip.qml`: compositor-agnostic visuals — sizes
+  (`normalSize 0.56·barHeight`, `activeWidth 0.98`, `wideWidth 1.3`, `gap`),
+  absolute pill layout (no Row), sliding indicator, `Behavior on
+  implicitWidth`/x/width, intro `Translate`. Data contract:
+  `entries: [{key, label, active, urgent, wide, fitLabel, intro}]` (PLAIN data,
+  `key` opaque) + `signal activated(key)`. `labelWidths` (key → measured Text
+  width, written by the pill Text) feeds `fitLabel` entries so a long label can
+  never clip; fixed-width entries ignore it. No Hyprland/niri knowledge here.
+- Niri backend (`WorkspacesNiri.qml`, loads only on niri): one `Niri {}` per bar
+  (`import Niri`, plugin from AUR `qml-niri` → `/usr/lib/qt6/qml/Niri`; roles
+  `id/index/name/output/isActive/isFocused/isUrgent`), `connect()` on completion,
+  single-shot 1500ms `retryTimer` restarted from `errorOccurred`/`disconnected`,
+  stopped on `connected` + `Component.onDestruction` (a session swap destroys
+  the backend). `entries` rebuilt as plain data on
+  `rawEventReceived`/`countChanged`/`connected` (`stateRevision`): filters
+  `ws.output === screen.name`, keeps niri's order, includes EMPTY workspaces,
+  excludes unassigned (`output` null) ones; label = `name` else `index` verbatim
+  (never assumed 0/1-based); no `maxCount` cap needed — `WorkspaceModel.rowCount`
+  is `qMin(count, maxCount)` and `maxCount` defaults to `INT_MAX`, so leave it
+  alone (setting it would HIDE workspaces past the cap); `urgent` tints the label
+  `Colors.error`. Click re-validates with `indexOfId(key)` then
+  `focusWorkspaceById(key)` (stale id = no-op). Disconnected ⇒ empty strip, log
+  only, no UI state.
+- Hyprland backend (`WorkspacesHyprland.qml`, loads only on Hyprland):
+  Source: `Hyprland.workspaces` (ObjectModel, sorted by id), `Hyprland.toplevels`,
   `Hyprland.focusedWorkspace`, `Hyprland.monitorFor(screen)`, `Hyprland.dispatch`.
 - `HyprlandWorkspace`: props `.id .name .focused .active .urgent .monitor .toplevels`,
   fn `.activate()`.

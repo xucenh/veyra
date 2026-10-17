@@ -19,3 +19,4 @@ singleton Fonts 1.0 Fonts.qml
 singleton Settings 1.0 Settings.qml
 singleton Displays 1.0 Displays.qml
 singleton MimeApps 1.0 MimeApps.qml
+singleton Session 1.0 Session.qml

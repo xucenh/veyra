@@ -72,7 +72,7 @@ PanelWindow {
                 id: workspaces
                 anchors.verticalCenter: parent.verticalCenter
                 barHeight: Settings.barHeight
-                monitor: bar.hyprMonitor
+                screen: bar.screen
             }
 
             MediaTray {
