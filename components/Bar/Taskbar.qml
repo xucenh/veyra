@@ -7,7 +7,7 @@ import qs.services
 // strip and the shared TaskbarTip talk to this item only: plain data in,
 // opaque window keys out, no compositor objects.
 //
-// Bar.qml reads menuKey/hoverKey/menuWin/hoverWin/buttonFor off here; the
+// Bar.qml reads menuKey/hoverKey/winForKey/buttonFor off here; the
 // Loader-loaded backend supplies the snapshot and the action verbs.
 Item {
     id: root
@@ -71,8 +71,12 @@ Item {
     // stay writable aliases: Bar clears menuKey when the tip hides.
     property alias hoverKey: strip.hoverKey
     property alias menuKey: strip.menuKey
-    readonly property alias hoverWin: strip.hoverWin
-    readonly property alias menuWin: strip.menuWin
+
+    // Row lookup for the shared TaskbarTip: by key, at sync time. The tip must
+    // NOT read a bound hoverWin/menuWin (stale during the change handler).
+    function winForKey(key: string): var {
+        return key === "" ? null : strip.winForKey(key);
+    }
     readonly property alias count: strip.count
     readonly property alias contentWidth: strip.contentWidth
 

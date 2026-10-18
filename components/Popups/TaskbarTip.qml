@@ -9,9 +9,14 @@ import qs.services
 // corner radius cross-fade — the PopupHost panel-swap pattern, miniaturized.
 // Closing the menu while still hovering morphs back into the tooltip.
 //
-// Driven by Bar.qml off Taskbar.menuWin/hoverWin (menu wins): sync() snapshots
+// Driven by Bar.qml off Taskbar.menuKey/hoverKey (menu wins): sync() snapshots
 // PLAIN data (key/title/class/state/actions) into the props below and opens,
-// or closes when both are null. Content and sizes bind ONLY to the snapshot —
+// or closes when both keys are empty. The row itself is fetched with
+// `taskbar.winForKey(key)` inside sync() — NEVER through a bound
+// `menuWin`/`hoverWin` property, whose JS binding is still dirty when the
+// key-change handler runs (that ordering bug opened the tip only after the
+// pointer left, and then never closed it).
+// Content and sizes bind ONLY to the snapshot —
 // never to a live toplevel or DesktopEntry: those QObjects are destroyed on
 // the C++ side while the fade still evaluates (close, workspace switch,
 // DesktopEntries rescan), and touching the stale wrapper segfaults the shell.
@@ -24,8 +29,6 @@ PopupBase {
     id: root
 
     property var taskbar: null
-    property var menuWin: null
-    property var hoverWin: null
 
     // Plain snapshot of the shown window. Copied in sync(), read by every
     // binding below. Never holds a live window/DesktopEntry (see above). The
@@ -52,6 +55,10 @@ PopupBase {
 
     property real tipOpacity: shownMode === "tip" ? 1 : 0
     property real menuOpacity: shownMode === "menu" ? 1 : 0
+
+    // TEMP DIAG
+    onShownModeChanged: console.log("TEMP tip mode=" + root.shownMode + " key=" + root.shownKey + " anchorItem=" + (root.anchorItem ? "set" : "null"))
+    onIsOpenChanged: console.log("TEMP tip isOpen=" + root.isOpen + " shiftX=" + Math.round(root.shellShiftX) + " settledW=" + Math.round(root.settledWidth) + " settledH=" + Math.round(root.settledHeight))
 
     Behavior on radius {
         enabled: root.isOpen && Settings.animationsEnabled
@@ -86,6 +93,7 @@ PopupBase {
     // the model rebuild (workspace switch), and seating off a destroyed item
     // crashes.
     onCloseSettled: {
+        console.log("TEMP tip closeSettled");
         root.anchorItem = null;
         root.shownKey = "";
         root.shownTitle = "";
@@ -139,13 +147,24 @@ PopupBase {
     }
 
     function sync() {
-        const m = root.menuWin ? "menu" : (root.hoverWin ? "tip" : "");
+        // Resolve the keys ONCE, live: the keys are the taskbar's state of
+        // record, the row behind them is plain data (TaskbarStrip.windows).
+        const tb = root.taskbar;
+        const menuKey = tb ? String(tb.menuKey || "") : "";
+        const hoverKey = tb ? String(tb.hoverKey || "") : "";
+        const key = menuKey !== "" ? menuKey : hoverKey;
+        // Row lookup by key at sync time — a function call on plain data, so it
+        // can never read a stale bound property (see the note about
+        // menuWin/hoverWin at the top of this file). `menuKey` wins, but a
+        // menu row that no longer exists (window closed) yields null and the
+        // tip shuts instead of ghosting.
+        const w = key !== "" && tb && tb.winForKey ? tb.winForKey(key) : null;
+        const m = w ? (menuKey !== "" ? "menu" : "tip") : "";
         if (m === "") {
             root.anchorItem = null;
             root.close();
             return;
         }
-        const w = root.menuWin || root.hoverWin;
         // Snapshot scalars NOW: `w` is a plain row today, but even so never
         // keep the reference — the next model rebuild replaces the object.
         root.shownKey = w.key || "";

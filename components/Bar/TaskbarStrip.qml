@@ -1,4 +1,6 @@
 import QtQuick
+import Quickshell
+import Quickshell.Io
 import Quickshell.Widgets
 import qs.services
 
@@ -55,12 +57,42 @@ Item {
     // the hovered window whose tooltip delay already elapsed. Matched by key,
     // not index: the sorted list re-sorts under an open menu, and a closed
     // window simply matches nothing, keeping the menu shut. Bar.qml syncs the
-    // shared TaskbarTip (tooltip + menu morph) off menuKey/hoverKey.
+    // shared TaskbarTip (tooltip + menu morph) off menuKey/hoverKey, and the
+    // tip resolves its row with `winForKey()` AT SYNC TIME. It must never read
+    // a derived `hoverWin`/`menuWin` property: those bindings are still dirty
+    // while the change handler runs, so sync saw the PREVIOUS window (or null)
+    // — the tip opened only AFTER the pointer left and then never closed.
     property string hoverKey: ""
     property string menuKey: ""
 
-    readonly property var hoverWin: winForKey(hoverKey)
-    readonly property var menuWin: winForKey(menuKey)
+    // TEMP DIAG
+    // TEMP DIAG
+    onHoverKeyChanged: console.log("TEMP strip " + (root.screen ? root.screen.name : "?") + " hoverKey=" + root.hoverKey)
+    onMenuKeyChanged: console.log("TEMP strip " + (root.screen ? root.screen.name : "?") + " menuKey=" + root.menuKey)
+
+    IpcHandler {
+        target: "taskbardbg"
+
+        function dump(): void {
+            const o = root.mapToItem(null, 0, 0);
+            console.log("TEMP strip screen=" + (root.screen ? root.screen.name : "?") + " geo x=" + Math.round(o.x) + " y=" + Math.round(o.y) + " w=" + Math.round(root.width) + " h=" + Math.round(root.height) + " count=" + root.count + " hover=" + root.hoverKey + " menu=" + root.menuKey);
+            for (let i = 0; i < winRepeater.count; i++) {
+                const it = winRepeater.itemAt(i);
+                if (!it)
+                    continue;
+                const p = it.mapToItem(null, 0, 0);
+                console.log("TEMP btn " + i + " key=" + it.winKey + " sx=" + Math.round(p.x) + " sy=" + Math.round(p.y) + " w=" + Math.round(it.width) + " h=" + Math.round(it.height) + " hovered=" + it.hover.containsMouse);
+            }
+        }
+
+        function setHover(k: string): void {
+            root.hoverKey = k;
+        }
+
+        function setMenu(k: string): void {
+            root.menuKey = k;
+        }
+    }
 
     function winForKey(key): var {
         if (key === "")
@@ -241,26 +273,47 @@ Item {
                         }
                     }
                     onContainsMouseChanged: {
-                        if (hover.containsMouse)
+                        if (hover.containsMouse) {
+                            // Came back before the grace period ran out: cancel
+                            // the pending hide and (re-)arm the show timer.
+                            hideDelay.stop();
                             tipDelay.restart();
-                        else {
+                        } else {
+                            // Hover lost: do NOT hide instantly — the pointer
+                            // is usually still travelling (toward the tooltip's
+                            // own row, or off along the bar). 0.5s grace, then
+                            // clear the key, and only if this button still owns
+                            // it.
                             tipDelay.stop();
-                            if (root.hoverKey === btn.winKey)
-                                root.hoverKey = "";
+                            hideDelay.restart();
                         }
                     }
                 }
 
-                // Tooltip delay: the shared TaskbarTip (PopupBase) opens off
-                // hoverKey, so hovering only arms the key here. Reads the
-                // cached plain key (never a live window): the delegate can
-                // outlive a model rebuild by one frame.
+                // Tooltip delay: 1s of continuous hover before the shared
+                // TaskbarTip (PopupBase) opens off hoverKey, so hovering here
+                // only arms the key. Reads the cached plain key (never a live
+                // window): the delegate can outlive a model rebuild by one
+                // frame.
                 Timer {
                     id: tipDelay
-                    interval: 800
+                    interval: 1000
                     onTriggered: {
                         if (hover.containsMouse && btn.winKey !== "")
                             root.hoverKey = btn.winKey;
+                    }
+                }
+
+                // Hover-lost grace period (see onContainsMouseChanged above).
+                // Not an animation, so it is deliberately NOT gated on
+                // Settings.animationsEnabled: it is how the tip stays
+                // reachable while the pointer is in transit.
+                Timer {
+                    id: hideDelay
+                    interval: 500
+                    onTriggered: {
+                        if (root.hoverKey === btn.winKey)
+                            root.hoverKey = "";
                     }
                 }
             }

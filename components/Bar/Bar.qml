@@ -201,7 +201,7 @@ PanelWindow {
     }
 
     // Taskbar tooltip + menu on one PopupBase surface. Bar syncs it off
-    // Taskbar.menuWin/hoverWin (menu wins): an address morphs the open
+    // Taskbar.menuKey/hoverKey (menu wins): a key morphs the open
     // surface in place (PopupHost-style swap), nulls close it. Closing from
     // inside (grab-clear, Esc, row click) clears menuAddr only once fully
     // hidden — the tip's snapshot outlives the fade, so close always
@@ -213,8 +213,6 @@ PanelWindow {
         anchorContentItem: barPopup.contentBase
         barHeight: Settings.barHeight
         taskbar: taskbar
-        menuWin: taskbar.menuWin
-        hoverWin: taskbar.hoverWin
         onCloseSettled: {
             if (taskbar.menuKey !== "")
                 taskbar.menuKey = "";
