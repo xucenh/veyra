@@ -4,13 +4,23 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Display manager state. Source of truth for connected monitors is
-// `hyprctl monitors all -j`; persisted overrides live in quickshell.db
-// (`displays` table, keyed by make|model|serial). The panel edits `draft`;
-// Save writes DB + live-applies via `hyprctl keyword monitor`. Boot and
-// hotplug auto-apply known rows. Coordinates are Hyprland layout px
-// (negative allowed); panel center = 0,0 and the default monitor's center
-// pixel sits at 0,0, i.e. its top-left is (-w/2,-h/2) of logical size.
+// Display manager state. Compositor-agnostic facade: DB layer, the shared
+// panel API (`draft`/`merge`/`saveAll`/…), and the compositor-free helpers.
+// Reading connected monitors and applying a draft is delegated to a session
+// backend reached through a STRING-url Loader:
+//   services/session/DisplaysHyprland.qml (`hyprctl monitors all -j`,
+//     `hyprctl eval hl.monitor({...})`)
+//   services/session/DisplaysNiri.qml (`niri msg -j outputs`,
+//     `niri msg output <name> mode/position/scale`)
+// so only the running session's backend is ever compiled (same rule as
+// Workspaces/Taskbar/Session).
+//
+// Persisted overrides live in quickshell.db (`displays` table, keyed by
+// make|model|serial). The panel edits `draft`; Save writes DB + live-applies.
+// Boot and hotplug auto-apply known rows — for niri this DB layer IS the
+// persistence (its `niri msg output` overrides are temporary). Coordinates are
+// layout px (negative allowed); panel center = 0,0 and the default monitor's
+// center pixel sits at 0,0, i.e. its top-left is (-w/2,-h/2) of logical size.
 Singleton {
     id: root
 
@@ -30,6 +40,11 @@ Singleton {
     property bool _firstBoot: true
     property bool _autoApply: false
     property bool _pendingRefresh: false
+    property bool _bootStarted: false
+
+    // Session backend (null for a frame at startup, so every caller guards).
+    readonly property var backend: backendLoader.item
+    readonly property bool supported: root.backend ? !!root.backend.supported : false
 
     readonly property var scaleSteps: ["0.50", "0.75", "0.80", "1.00", "1.20", "1.25", "1.50", "1.75", "2.00"]
 
@@ -39,10 +54,6 @@ Singleton {
 
     function fmtHz(hz: real): string {
         return parseFloat(Number(hz).toFixed(2)).toString();
-    }
-
-    function trimNum(v: real): string {
-        return parseFloat(Number(v).toFixed(3)).toString();
     }
 
     function esc(s: string): string {
@@ -58,9 +69,15 @@ Singleton {
         return { x: Math.round(-l.w / 2), y: Math.round(-l.h / 2) };
     }
 
+    // Accepts both shapes the backends produce: Hyprland's mode strings
+    // ("1920x1080@144.00Hz") and niri's already-normalized mode objects.
     function parseModes(modes: var): var {
         const out = [];
         for (const m of modes || []) {
+            if (m && typeof m === "object") {
+                out.push({ w: Number(m.width), h: Number(m.height), hz: Number(m.refresh_rate) });
+                continue;
+            }
             const mt = /(\d+)x(\d+)@([\d.]+)Hz/.exec(String(m));
             if (mt)
                 out.push({ w: parseInt(mt[1]), h: parseInt(mt[2]), hz: parseFloat(mt[3]) });
@@ -224,30 +241,79 @@ Singleton {
         root.revision++;
     }
 
-    function modeStr(e: var): string {
-        return e.width + "x" + e.height + "@" + root.fmtHz(e.refresh);
+    // Live (normalized) entry for an output name, null when unknown.
+    function liveByName(name: string): var {
+        for (const l of root.live)
+            if (String(l.name) === name)
+                return l;
+        return null;
     }
 
-    function validName(name: string): bool {
-        return /^[A-Za-z0-9_.:-]+$/.test(name);
+    // Does this draft entry differ from what the compositor is currently
+    // running? A re-apply with identical values still makes the compositor
+    // reconfigure the output (output events, modeset, popup surfaces moving
+    // between screens), and every one of those is a chance to hit the Qt 6.12
+    // `QPlatformScreen::screen()` null-deref crash. Refresh is compared with a
+    // tolerance because a drafted value may be the rounded combo label
+    // ("144") of the real mode (144.003).
+    function changed(e: var): bool {
+        const l = root.liveByName(String(e.name || ""));
+        if (!l)
+            return true;
+        return Number(e.width) !== Number(l.width)
+            || Number(e.height) !== Number(l.height)
+            || Math.abs(Number(e.refresh) - Number(l.refresh)) > 0.49
+            || Math.abs(Number(e.scale) - Number(l.scale)) > 0.001
+            || Math.round(e.x) !== Math.round(l.x)
+            || Math.round(e.y) !== Math.round(l.y);
     }
 
-    // Lua-migrated Hyprland: monitors apply via `hyprctl eval hl.monitor({...})`
-    // (matches the hl.monitor blocks in hyprland.lua). `keyword monitor` is dead.
-    function monitorChunk(e: var): string {
-        return "hl.monitor({ output = \"" + e.name + "\", mode = \"" + root.modeStr(e) + "\", position = \"" + e.x + "x" + e.y + "\", scale = \"" + root.trimNum(e.scale) + "\" })";
-    }
-
+    // Plain draft entries -> backend commands. Entries already matching the
+    // live state are dropped, so save/boot with no real change is a no-op (no
+    // process fork, no output event).
     function applyEntries(entries: var): void {
-        const cmds = [];
-        for (const e of entries) {
-            if (root.validName(e.name))
-                cmds.push("hyprctl eval '" + root.monitorChunk(e) + "'");
-        }
-        if (cmds.length === 0)
+        if (!root.backend)
             return;
-        applyProc.script = cmds.join(";");
-        applyProc.running = true;
+        const todo = [];
+        for (const e of entries)
+            if (root.changed(e))
+                todo.push(e);
+        if (todo.length === 0)
+            return;
+        console.log("displays: applying " + todo.length + " change(s)");
+        root.backend.apply(todo);
+        root.noteApplied(todo);
+    }
+
+    // Record what we just asked the compositor for. Our own change makes the
+    // compositor emit output events, which come back as `monitorsChanged` ->
+    // refresh -> merge -> applyDbRows; without this the stored row would be
+    // compared against the not-yet-re-read live state and re-applied every time
+    // (measured: 5 applies per boot), churning outputs and reopening the Qt
+    // screen-change crash window. A panel open re-reads the real state anyway.
+    function noteApplied(entries: var): void {
+        for (const e of entries) {
+            const l = root.liveByName(String(e.name || ""));
+            if (!l)
+                continue;
+            l.width = e.width;
+            l.height = e.height;
+            l.refresh = e.refresh;
+            l.scale = e.scale;
+            l.x = e.x;
+            l.y = e.y;
+        }
+    }
+
+    // Called by the backend when its monitor read finished.
+    function setLive(arr: var): void {
+        root.live = arr;
+        root.merge(root._autoApply);
+        root._autoApply = false;
+        if (root._pendingRefresh) {
+            root._pendingRefresh = false;
+            root.refresh(false);
+        }
     }
 
     // Boot/hotplug path: apply stored rows for connected monitors only.
@@ -258,11 +324,6 @@ Singleton {
                 entries.push(e);
         root.applyEntries(entries);
     }
-
-    // Hyprland-only backend (`hyprctl monitors` + `hyprctl eval hl.monitor`).
-    // Other sessions report unsupported: no hyprctl polling, and the panel
-    // closes itself instead of showing a dead canvas.
-    readonly property bool supported: !Session.isNiri
 
     function saveAll(): void {
         if (root.draft.length === 0)
@@ -302,7 +363,7 @@ Singleton {
                 make: m.make || "", model: m.model || "", serial: m.serial || "",
                 width: row ? row.width : m.width,
                 height: row ? row.height : m.height,
-                refresh: row ? row.refresh : m.refreshRate,
+                refresh: row ? row.refresh : m.refresh,
                 scale: row ? row.scale : m.scale,
                 x: row ? row.x : m.x, y: row ? row.y : m.y,
                 modes: modes, resList: root.resListOf(modes), hzList: root.hzListOf(modes), scaleList: root.scaleSteps,
@@ -346,23 +407,54 @@ Singleton {
     }
 
     function refresh(autoApply: bool): void {
-        if (!root.supported)
+        if (!root.backend)
             return;
-        if (liveProc.running) {
+        if (root.backend.busy) {
             root._autoApply = root._autoApply || autoApply;
             root._pendingRefresh = true;
             return;
         }
         root._autoApply = autoApply;
-        liveProc.running = true;
+        root.backend.read();
     }
 
-    Component.onCompleted: schemaProc.running = true
+    // Boot chain: schema -> load -> read (auto-applying stored rows on first
+    // boot). Runs once the backend exists: the Loader is a sibling, so it must
+    // not be touched from its own onLoaded (later ids do not exist yet).
+    function boot(): void {
+        if (root._bootStarted)
+            return;
+        if (!root.backend) {
+            bootTimer.restart();
+            return;
+        }
+        root._bootStarted = true;
+        schemaProc.running = true;
+    }
+
+    Component.onCompleted: Qt.callLater(root.boot)
+
+    Timer {
+        id: bootTimer
+        interval: 200
+        repeat: true
+        running: false
+        onTriggered: root.boot()
+    }
+
+    Loader {
+        id: backendLoader
+        // Relative to this file, so the two backends live in services/session/
+        // and are never registered as module types.
+        source: Session.isNiri ? "session/DisplaysNiri.qml" : "session/DisplaysHyprland.qml"
+        onLoaded: item.displays = root
+    }
 
     Connections {
         target: Session.ops
-        // `added` mirrors Hyprland's monitoradded/monitorremoved: a known row
-        // is auto-applyable on plug-in, never on unplug.
+        // `added` = output added (true) vs removed (false): a known row is
+        // auto-applyable on plug-in, never on unplug. Both session backends
+        // emit this (Hyprland monitoradded/removed, niri output events).
         function onMonitorsChanged(added: bool): void {
             root.refresh(added);
         }
@@ -389,29 +481,7 @@ Singleton {
                 root.db = map;
                 root._autoApply = root._firstBoot;
                 root._firstBoot = false;
-                liveProc.running = true;
-            }
-        }
-    }
-
-    Process {
-        id: liveProc
-        command: ["hyprctl", "monitors", "all", "-j"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                let arr = [];
-                try {
-                    arr = JSON.parse(this.text);
-                } catch (e) {
-                    arr = [];
-                }
-                root.live = arr;
-                root.merge(root._autoApply);
-                root._autoApply = false;
-                if (root._pendingRefresh) {
-                    root._pendingRefresh = false;
-                    root.refresh(false);
-                }
+                root.refresh(root._autoApply);
             }
         }
     }
@@ -420,11 +490,5 @@ Singleton {
         id: writeProc
         property string sql: ""
         command: ["sqlite3", root.dbPath, sql]
-    }
-
-    Process {
-        id: applyProc
-        property string script: ""
-        command: ["sh", "-c", script]
     }
 }

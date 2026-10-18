@@ -4,8 +4,9 @@ import qs.components.Networking
 
 // Display manager panel: drag monitor rects into place (canvas center = 0,0,
 // default monitor locked to center), edit the selected one below, Save writes
-// quickshell.db + live-applies via `hyprctl keyword`. Host content inside
-// PopupHost (not a window); see PopupHost for the interface.
+// quickshell.db + live-applies through the session backend. Compositor-agnostic
+// (Hyprland and niri both have one; see `services/Displays.qml`). Host content
+// inside PopupHost (not a window); see PopupHost for the interface.
 Item {
     id: root
 
@@ -150,6 +151,10 @@ Item {
             height: 0
             focus: root.active
             Keys.onEscapePressed: root.host.close()
+            // Enter / keypad Enter save the current draft (same as the button;
+            // a no-op save writes nothing since unchanged entries are skipped).
+            Keys.onReturnPressed: Displays.saveAll()
+            Keys.onEnterPressed: Displays.saveAll()
         }
 
         // ── Header ───────────────────────────────────────────────────────

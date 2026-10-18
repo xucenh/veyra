@@ -78,12 +78,14 @@ and only its own QML module/plugin is ever loaded.
 │   └── KeyboardLayout.qml Singleton `KeyboardLayout`: live kb layout (en/pr)
 │   └── Fonts.qml          Singleton `Fonts`: regular/fixed/icons family names (aliases to `Settings`)
 │   └── Settings.qml       Singleton `Settings`: barHeight/fontScale/iconScale/families + window visible, IpcHandler target "settings"
-│   └── Displays.qml       Singleton `Displays`: monitor live+DB merge + hyprctl keyword apply
+│   └── Displays.qml       Singleton `Displays`: compositor-agnostic display facade (DB + panel API + backend Loader)
 │   └── MimeApps.qml       Singleton `MimeApps`: full MIME index + xdg-mime default-app routing
 │   ├── Session.qml        Singleton `Session`: compositor detection (niri vs Hyprland), restart-gated
 │   ├── session/
 │   │   ├── SessionHyprland.qml  Session.ops on Hyprland (`import Quickshell.Hyprland`)
-│   │   └── SessionNiri.qml      Session.ops on niri (`import Niri`)
+│   │   ├── SessionNiri.qml      Session.ops on niri (`import Niri`)
+│   │   ├── DisplaysHyprland.qml Displays backend: hyprctl monitors read + `hl.monitor` apply
+│   │   └── DisplaysNiri.qml     Displays backend: `niri msg` outputs read + mode/position/scale apply
 ├── components/
 │   ├── ControlCenter/
 │   │   ├── ControlTile.qml    square toggle tile (left/right click)
@@ -274,6 +276,14 @@ and only its own QML module/plugin is ever loaded.
   ① workspaces (done) ② session-agnostic focus/monitor routing + popup grabs
   (done) ③ taskbar (done) ④ leaf services (keyboard layout, screenshot,
   displays, lock, launcher, notification focus-by-class — done).
+  Displays went one step further: the singleton is now a compositor-free FACADE
+  (DB + panel API) with per-session read/apply backends
+  (`services/session/DisplaysHyprland.qml` / `DisplaysNiri.qml`, string-URL
+  Loader in `services/Displays.qml`). Both backends are pure CLI adapters
+  (`hyprctl` / `niri msg`), so neither imports a compositor module or plugin —
+  the file split is for *content* isolation (a session never compiles the other
+  session's display code) and for room to grow per-session options; the gating
+  requirement was already satisfied by the CLI design.
   **Isolation audit (current state):** the ONLY files importing
   `Quickshell.Hyprland` are
   `services/session/SessionHyprland.qml`, `components/Bar/WorkspacesHyprland.qml`,
@@ -281,7 +291,8 @@ and only its own QML module/plugin is ever loaded.
   the only `import Niri` files are the 3 niri siblings. Every other file is
   compositor-free: it reaches a backend solely through a `Loader` whose `source`
   is a relative STRING picked by `Session.isNiri` (`services/Session.qml`,
-  `Workspaces.qml`, `Taskbar.qml`, `PopupBase.qml`). Never `import` a backend
+  `Displays.qml`, `Workspaces.qml`, `Taskbar.qml`, `PopupBase.qml`). Never
+  `import` a backend
   type, never name it in an inline `Component {}`/`sourceComponent`, and never
   add a static compositor import to a shared file — that alone breaks the
   "the inactive compositor's plugin is never loaded" requirement.
@@ -1569,33 +1580,95 @@ and only its own QML module/plugin is ever loaded.
   `qs ipc call panel toggle clipboard` (IPC keybind only — no bar/tile entry).
 
 ## Display
-- **Hyprland-only for now**: `Displays.supported = !Session.isNiri` and
-  `refresh()` early-returns on niri, so nothing Hyprland-specific runs there
-  (`Displays` imports no compositor module; it reads `Session.focusedOutputName`).
-  A niri display manager (`niri msg outputs`) is not implemented yet.
+- **Split facade + per-session backends** (same pattern as Workspaces/Taskbar):
+  `services/Displays.qml` is a compositor-free singleton holding the DB layer,
+  the shared panel API (`draft`/`merge`/`saveAll`/`setRes`/…, all helpers) and
+  the panel-visible state; reading connected monitors and applying a draft goes
+  through `Displays.backend`, a `Loader` with a STRING url picked by
+  `Session.isNiri`:
+  - `services/session/DisplaysHyprland.qml` — `hyprctl monitors all -j` for
+    state, `hyprctl eval hl.monitor({...})` for apply (Lua-migrated Hyprland;
+    `keyword monitor` is dead).
+  - `services/session/DisplaysNiri.qml` — `niri msg -j outputs` for state,
+    `niri msg output <name> mode/position/scale` for apply.
+  Neither backend imports a compositor module (both shell out), but the file
+  split still means a session never compiles the other session's display code.
+  Backend contract: `property var displays` (facade back-pointer, bound in the
+  Loader's `onLoaded` — plain property, never `required`, see the Loader rule),
+  `readonly bool supported`, `readonly bool busy` (facade uses it to coalesce
+  reads), `read(): void`, `apply(entries): void` (plain draft entries -> argv),
+  and it pushes state back with `displays.setLive(arr)` (plain array, the one
+  shape `merge()` knows: `{name, description, make, model, serial,
+  availableModes, width, height, refresh, scale, x, y}`).
+- Boot chain is started from the facade (`Component.onCompleted` ->
+  `Qt.callLater(boot)` + a 200ms `bootTimer` retry): `schema -> load -> read`,
+  where the first read is `refresh(true)` so stored rows are auto-applied at
+  shell start. Do NOT start it from the backend Loader's own `onLoaded`: the
+  `Process` ids are declared later in the file and do not exist yet.
+- Hotplug stays in the FACADE: one `Connections { target: Session.ops }` on
+  `monitorsChanged(added)`, which both session backends emit (Hyprland
+  `monitoradded`/`monitorremoved`; niri's `Output*` raw-event check exists in
+  `SessionNiri` but was NEVER observed firing — niri 26.04's event stream has no
+  output event at all, see below). `added` = auto-applyable (plug-in),
+  `removed` = refresh only. A read in flight is coalesced (`_pendingRefresh`),
+  so rapid events never fork two reads.
+- **Apply is diffed, never blind** (`changed()` + `noteApplied()`): a draft
+  entry is sent only when it differs from the live state (refresh compared with
+  a ±0.49 Hz tolerance because a drafted value may be the rounded combo label
+  "144" of the real 144.003 Hz mode). `noteApplied()` then writes the requested
+  values into `live` so our own change cannot re-trigger the auto-apply path
+  before the next real read (measured: 5 applies per boot without it, 1 with).
+  Consequence: save with nothing changed forks no process and emits no output
+  event — which matters, because every output reconfiguration is a chance to
+  hit the Qt 6.12 crash below. One info line per real apply:
+  `displays: applying N change(s)`.
 - Monitor manager. No `monitors.lua`, no compositor reload: `quickshell.db`
-  (`displays` table) + live `hyprctl eval hl.monitor({...})` only.
-- `services/Displays.qml` singleton (in `services/qmldir`): live source =
-  `hyprctl monitors all -j` (`availableModes` parsed to res/hz lists; QML
-  `HyprlandMonitor` lacks modes, so hyprctl is required). `draft[]` = live
-  merged with DB rows; panel edits draft, Save persists + applies via
-  `monitorChunk()` (same table shape as the `hl.monitor` blocks in
-  `hyprland.lua`; `keyword monitor` is dead after the Lua migration).
-- Resolution options = native `availableModes` + synthetic same-aspect variants
+  (`displays` table) + the session backend's live apply only.
+- Resolution options = native modes + synthetic same-aspect variants
   (`resListOf()`: detects each aspect present on the panel — 16:9/16:10/21:9/
   32:9/3:2/4:3/5:4 with an 8% tolerance, so 1366x768 counts as 16:9 — and adds
   that bucket's common sizes, e.g. a 1920x1080 panel gains 1600x900/1366x768/
   1280x720). Variants never exceed the panel's max mode (`w <= maxW && h <= maxH`).
-  Current refresh rate carries to the picked mode; Hyprland rejects combos it
-  cannot drive.
-- Identity key = `make|model|serial` (`keyFor()`). Unplugged rows stay in DB
-  hidden; `monitoradded` rawEvent auto-applies the known row, `monitorremoved`
-  just refreshes. Boot: schema -> load -> live -> `applyDbRows()` (shell.qml
-  hard-refs `Displays` so this runs before first open).
-- Coords = Hyprland layout px (negatives allowed). Canvas center = 0,0; default
-  monitor locked to center, top-left derived as `(-lw/2, -lh/2)` of logical
-  size (`centerPos()`, recomputed on res/scale change) and saved that way.
-  Default resolve: DB `is_default` > `eDP-1` > focused > first.
+  Current refresh rate carries to the picked mode. `parseModes()` accepts BOTH
+  shapes the backends produce: Hyprland's `"1920x1080@144.00Hz"` strings and
+  niri's already-normalized `{width,height,refresh_rate}` objects (mHz /1000).
+- Identity key = `make|model|serial` (`keyFor()`); niri serials are often null
+  (`""`, fine). Unplugged rows stay in DB hidden; the known row is re-applied on
+  hotplug. Boot: schema -> load -> live -> `applyDbRows()` (shell.qml hard-refs
+  `Displays` so this runs before first open).
+- **Hyprland specifics (backend file)**: `availableModes` come from
+  `hyprctl monitors all -j` (QML `HyprlandMonitor` has no mode list), the apply
+  string is `hl.monitor({output,mode,position,scale})` built by the backend's
+  `monitorChunk()`, and monitor apply failures are silent (Hyprland rejects
+  combos it cannot drive).
+- **niri specifics (backend file)**: `niri msg output …` overrides are
+  TEMPORARY — niri writes nothing to `config.kdl`, so `quickshell.db` + the
+  boot-time re-apply ARE the persistence layer (a `niri msg action
+  reload-config` or a logout reverts to config.kdl until the shell re-applies).
+  Verified command forms:
+  - `mode <WxH@exact>` — niri matches its OWN mode list and a ROUNDED refresh
+    matches NOTHING: `mode 1920x1080@60` leaves the 60.004 Hz mode in place,
+    silently, while `@60.004` applies (this was why a picked resolution/refresh
+    "did nothing"). `modeArg()` therefore resolves the exact refresh from the
+    entry's parsed `modes` list (never sends the rounded label).
+  - `custom-mode <WxH@hz>` when the resolution is NOT in the list — the runtime
+    form of `mode custom=true "1600x900@60"`. This is what the panel's synthetic
+    same-aspect variants (1600x900 on a 1920x1080 panel) use; verified: applies,
+    `is_custom_mode: true` (refresh becomes niri's CVT value, e.g. 59.946).
+  - `position set -- <x> <y>` (`--` REQUIRED for the negative coords the
+    centered default monitor uses), `scale 1.5`.
+  Outputs that are off / have no mode carry no `logical` block and
+  are skipped (`niri msg outputs` still lists them). Deferred (not in the panel
+  yet): `vrr`, `transform`, `modeline` — all available over the same IPC.
+- **The panel has no text fields**: keys live on the zero-height `focusHolder`
+  (`focus: root.active`): `Esc` = close (cancel if dirty), `Return`/keypad
+  `Enter` = `Displays.saveAll()` (same as the save button; a clean draft is a
+  no-op thanks to the diffing above).
+- Coords = layout px (negatives allowed). Canvas center = 0,0; default monitor
+  locked to center, top-left derived as `(-lw/2, -lh/2)` of logical size
+  (`centerPos()`, recomputed on res/scale change) and saved that way (niri has
+  no "default output" concept — the flag is only our reference monitor and a
+  position). Default resolve: DB `is_default` > `eDP-1` > focused > first.
 - `components/Popups/DisplayPanel.qml` (`contentWidth: 1092`, anchor `null` =
   bar-centered): canvas 1050x442 with 0,0 crosshair, rects aspect from logical
   size (`w/scale`) drawn through `ek` = `fitK`/`rectShrink` (/1.8 uniform plane
@@ -1622,6 +1695,31 @@ and only its own QML module/plugin is ever loaded.
 - `revision` counter re-evaluates plain-object draft fields in delegates
   (same pattern as Workspaces `stateRevision`). `SUPER+P` ->
   `qs ipc call panel toggle display` (replaced `pseudo()` bind in hyprland.lua).
+- **Qt 6.12 crash on output reconfiguration (upstream, NOT this config)**: 23
+  crash dirs under `~/.cache/quickshell/crashes/` since 2026-09-26 carry one
+  identical stack — `QPlatformScreen::screen()` (null `QScreen`) <-
+  `QWaylandWindow::calculateScreenFromSurfaceEvents()` <-
+  `handleScreensChanged()` <- wayland dispatch inside
+  `QWaylandDisplay::flushRequests()`; there is no quickshell/QML frame above
+  `QCoreApplication::exec`. That is the KDE 489072 / 473020 class ("Null screen
+  in QWaylandWindow", fixed in qtwayland 6.7.3 for their path; quickshell
+  0.3.0/0.3.1 added monitor-unplug workarounds): Qt dereferences a
+  `QPlatformScreen` whose `QScreen` is not ready while a surface's output set
+  changes. `qs` dies, the crash handler restarts it
+  (`ERROR: Quickshell has been restarted.`) and only gives up when the crash is
+  within 10 s of launch (`crashed within 10 seconds of launching`).
+  Measured: 60+ deliberate output reconfigurations (`niri msg output …
+  mode/position/scale/vrr`, DPMS off/on, output off/on), with and without the
+  panel open, 6 boot-apply restarts, one 12x modeset+panel-toggle loop -> exactly
+  ONE crash; a minimal one-window quickshell config survived 10 consecutive
+  modesets. So it is a race, not a deterministic bug, and our window set is at
+  most an amplifier. The display panel's real contribution was that it
+  reconfigured outputs *deliberately* (and, before the diffing above, even for
+  no-op saves) — see `changed()`/`noteApplied()`. Fix belongs upstream (Qt
+  6.12.x); when reporting, attach a
+  `~/.cache/quickshell/crashes/<run-id>/report.txt` (stack + log tail). The log
+  tail usually ends in `qt.qpa.wayland.textinput … disableSurface` warnings and
+  a stale media-art warning — symptoms of a popup closing, not the cause.
 
 ## Control Center
 - Opens by **right-clicking empty bar space** (no bar button). The bar's
@@ -1802,26 +1900,55 @@ and only its own QML module/plugin is ever loaded.
 
 ## Greeter (greetd + cage)
 - Separate config `/etc/greetd/quickshell/` (runs as user `greeter`):
-  `shell.qml` mirrors the lockscreen card (76 bold clock + date, pill
-  password, error line, hint) over the wallpaper + 0.35 black dim (no blur,
-  no screencopy in cage). `Matugen.qml` is matugen-generated — never hand-edit.
+  `shell.qml` mirrors the lockscreen card (76 bold clock + date, session
+  dropdown, pill password, error line, hint) over the wallpaper + 0.35 black
+  dim (no blur, no screencopy in cage). `Matugen.qml` is matugen-generated —
+  never hand-edit.
 - Repo holds a deploy-ready clone: `./greetd/quickshell/` (`shell.qml`,
   `Matugen.qml`, extensionless `wallpaper`). User copies the dir ->
   `/etc/greetd/quickshell/` by hand; the shell needs ZERO edits after copy
   because the wallpaper source is relative (`source: "wallpaper"`, resolved
   next to the file in both places). Qt sniffs the format, so png/jpg/webp all
   work. Missing file -> solid `Matugen.background`.
+- Session dropdown = inline `QsComboBox` clone (separate config root, so
+  `qs.services`/`qs.components` — Colors/Fonts/Settings — are NOT importable;
+  sizes/fonts stay literal). One `Process`/`sh` pass over
+  `/usr/local/share/wayland-sessions` then `/usr/share/wayland-sessions`
+  prints `id<TAB>Name<TAB>Exec`; skips `Hidden`/`NoDisplay`, `uwsm` entries
+  (binary not installed) and malformed files, strips field codes (`%f`…),
+  dedupes by id + name (first dir wins), sorts by `Name` case-insensitively.
+  Popup rows live in a `B.Popup` (Qt Basic imported qualified, so the KDE
+  platform style can't touch it); the empty `contentItem` means the pill face
+  is drawn by sibling `Text`s. Selection is not cleared on auth failure.
+- Pick persistence: `/etc/greetd/quickshell/selection`, desktop id (no
+  `.desktop`), one line. Root-side prerequisite — the `greeter` user cannot
+  create files in the root-owned dir:
+  `sudo install -o greeter -g greeter -m 600 /dev/null /etc/greetd/quickshell/selection`.
+  Keep it OUT of the repo clone (a hand `cp` would reset ownership) and use
+  `atomicWrites: false` in `FileView` (an atomic write needs a temp file in
+  that same dir). Content is validated against the scanned ids and never
+  executed; unreadable/invalid/unwritable -> first session.
 - Logic = old working config: single `Greetd.createSession("xycenh")` +
   `respond` on `responseRequired` + reset `sessionCreated=false` on failure.
-  Launches `start-hyprland` via `Greetd.launch(["start-hyprland"], env)`.
+  Launch = `Greetd.launch([session.exec + " >/dev/null 2>&1"])`, no env array:
+  greetd adds what we pass to the PAM env and runs the command via
+  `/bin/sh -c "exec <cmd>"`, and `source_profile` (default true) sources
+  `/etc/profile` + `~/.profile`, so PATH/HOME/SHELL still arrive. The old env
+  array stays commented in `onReadyToLaunch` (it was the only source of
+  `~/.local/share` in XDG_DATA_DIRS / `~/.config` in XDG_CONFIG_DIRS).
+  Empty list / scan still running -> hardcoded `start-hyprland` fallback.
 - Wallpaper sync: `Wallpapers.apply()` (+ restore, since /tmp wipes on reboot)
   publishes `install -m644 <current> <shellDir>/greetd/quickshell/wallpaper`
   (alongside the /tmp copy). No privileged write from the session.
 - Theme sync: matugen also outputs the greeter `Matugen.qml` on every theme
   change (check `~/.config/matugen/config.toml` template targets for the exact
   path; keep perms world-readable so user `greeter` can read it).
-- Verify: `qmllint ./greetd/quickshell/shell.qml`; live test only at
-  logout/reboot (cage + greetd).
+- Verify: `qmllint ./greetd/quickshell/shell.qml`, then a nested render check
+  inside a running Hyprland session: `qs -c ./greetd/quickshell` (card +
+  dropdown listing Hyprland/Niri; `Greetd not available. Test mode?`; a
+  "Read of /etc/greetd/quickshell/selection failed: Permission denied" warning
+  is EXPECTED there — that file is greeter-owned 600). The real launch path is
+  only reachable at logout/reboot (cage + greetd).
 
 ## Popup anchor audit (DONE via PopupHost)
 - Launcher, clipboard, wallpaper: bar-centered (`null`, screen center). Calendar, nightlight anchor to the clock;
@@ -2087,9 +2214,11 @@ qsnative ensure <nightlight|clipboard>  # compat shim: ping one, spawn merged da
   support needs the AUR `qml-niri` plugin at `/usr/lib/qt6/qml/Niri` PLUS the
   locally patched `libNiri.so` (`WindowModel.get` — see the patch note in
   "Workspaces"); without the patched `.so` the niri taskbar has no window data.
-  Hyprland-only features today: `DisplayPanel` (`Displays.supported`), the
-  `taskbar.layoutsync` IPC shim, and pinning/floating menu verbs it does not
-  share with niri (`Pin` is hidden on niri; `Float` works on both).
+  Hyprland-only features today: the `taskbar.layoutsync` IPC shim, and
+  pinning/floating menu verbs it does not share with niri (`Pin` is hidden on
+  niri; `Float` works on both). `DisplayPanel` works on BOTH sessions now
+  (per-session backends, see "Display"); on niri its overrides are temporary
+  and re-applied by the shell (DB), not stored in `config.kdl`.
 - Env: quickshell 0.3.1 (Qt6, Arch), matugen, cargo/rustc present.
 - `matugen.colors` format: `name: #hex` per line (51 color roles).
 - matugen template: `~/.config/matugen/templates/quickshell.colors`

@@ -83,8 +83,8 @@ ShellRoot {
     // push (`settings update`) always lands.
     readonly property var settingsService: Settings
 
-    // Display manager: instantiate at boot so stored rows auto-apply
-    // via hyprctl keyword before the first panel open.
+    // Display manager: instantiate at boot so stored rows auto-apply through
+    // the session backend before the first panel open.
     readonly property var displaysService: Displays
 
     // MIME defaults: instantiate at boot so the full type index (python3,
