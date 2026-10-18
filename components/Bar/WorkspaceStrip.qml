@@ -11,7 +11,10 @@ import qs.services
 //   key      opaque slot identity (Hyprland: absolute workspace id, -98 =
 //            magic; niri: workspace id). Passed back through `activated`.
 //   label    pill text
-//   active   entry the indicator sits on (exactly one)
+//   active   visible workspace of this bar's monitor (exactly one) -> the pill
+//   focused  that workspace also holds keyboard focus -> `primary` pill,
+//            otherwise the pill is `secondary` (a monitor that is not focused
+//            still shows which of its workspaces is the visible one)
 //   urgent   attention flag -> error tint while inactive
 //   wide     uses `wideWidth` as its base width (Hyprland magic slot)
 //   fitLabel grow past the base width to fit the label (magic, niri names)
@@ -96,6 +99,11 @@ Item {
         return -1;
     }
 
+    // Pill COLOUR follows the focus state of the visible workspace: `primary`
+    // while this monitor/workspace holds keyboard focus, `secondary` otherwise.
+    // One pill per monitor, never two.
+    readonly property bool activeFocused: root.activeIndex >= 0 && !!root.entries[root.activeIndex].focused
+
     readonly property real contentWidth: {
         let w = 0;
         for (let i = 0; i < root.entries.length; i++)
@@ -112,8 +120,15 @@ Item {
         width: root.activeIndex >= 0 ? root.slotWidthOf(root.entries[root.activeIndex]) : 0
         x: root.activeIndex >= 0 ? root.slotXAt(root.activeIndex) : 0
         radius: height / 2
-        color: Colors.primary
+        color: root.activeFocused ? Colors.primary : Colors.secondary
 
+        Behavior on color {
+            enabled: Settings.animationsEnabled
+            ColorAnimation {
+                duration: 220
+                easing.type: Easing.InOutQuad
+            }
+        }
         Behavior on x {
             enabled: Settings.animationsEnabled
             NumberAnimation {
@@ -143,6 +158,7 @@ Item {
             readonly property var entry: root.entries[index] || null
             readonly property var entryKey: pill.entry ? pill.entry.key : null
             readonly property bool active: pill.entry ? !!pill.entry.active : false
+            readonly property bool focused: pill.entry ? !!pill.entry.focused : false
             readonly property bool fitLabel: pill.entry ? !!pill.entry.fitLabel : false
             readonly property bool intro: pill.entry ? !!pill.entry.intro : false
 
@@ -212,7 +228,7 @@ Item {
             Text {
                 anchors.centerIn: parent
                 text: pill.entry ? String(pill.entry.label) : ""
-                color: pill.active ? Colors.on_primary : (pill.entry && pill.entry.urgent ? Colors.error : Colors.on_surface_variant)
+                color: pill.active ? (pill.focused ? Colors.on_primary : Colors.on_secondary) : (pill.entry && pill.entry.urgent ? Colors.error : Colors.on_surface_variant)
                 font.family: Fonts.regular
                 font.pixelSize: Math.round(root.normalSize * 0.72 * Settings.fontScale)
                 font.bold: pill.active

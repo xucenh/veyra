@@ -98,6 +98,17 @@ PanelWindow {
                 anchors.verticalCenter: parent.verticalCenter
                 barHeight: Settings.barHeight
                 screen: bar.screen
+                // niri: niri reports no focused window while a popup owns the
+                // keyboard, so the focus circle would vanish under an open
+                // panel. Hold it on the last focused window while any of the
+                // shell's popups is up (shared host, polkit prompt, this
+                // taskbar's own menu). All of them take exclusive keyboard
+                // focus on niri. Only THIS bar holds when its monitor is the
+                // focused one — otherwise every bar would resurrect its own
+                // stale focus window while a panel was open somewhere else.
+                // Hyprland keeps its active window through the grab, so the
+                // hold stays off there.
+                holdActive: Session.isNiri && bar.monitorName !== "" && Session.focusedOutputName === bar.monitorName && (Panels.anyOpen || Polkit.active || taskbar.menuKey !== "")
             }
         }
 

@@ -1,0 +1,75 @@
+import QtQuick
+import Quickshell
+import Quickshell.Wayland
+import qs.services
+
+// niri-only dismissal surface for a panel that is open on ANOTHER output.
+//
+// niri implements no focus-grab protocol, and a layer surface only receives
+// input inside its own output: the open panel's own surface catches clicks on
+// its monitor (PopupBase's niri click-catcher), but a click on any other
+// monitor goes to that monitor's windows and bars and the panel stayed up.
+// Hyprland needs none of this — HyprlandFocusGrab clears on a click anywhere —
+// so the surface is only mapped on niri (the window is never visible there, so
+// it is never created at all).
+//
+// One per screen, mapped ONCE and never unmapped or resized (same rule as
+// PopupBase: a surface map/unmap cycle is what triggers the Qt 6.12 wayland
+// crash, and resizing a layer surface reconfigures it). While idle the mask is
+// empty, so the surface is fully click-through and costs only its transparent
+// buffer. It sits on Overlay, i.e. ABOVE the bar (Top), so while a foreign
+// panel is open the whole output is a dismiss target — including the bar,
+// which must not open a second panel behind the open one.
+PanelWindow {
+    id: root
+
+    // Set by the Variants in shell.qml (one instance per screen).
+    required property var modelData
+
+    screen: modelData
+    // niri only. A Hyprland session drops the window before it is created
+    // (never mapped, never allocated), so the grab stays the only mechanism.
+    visible: Session.isNiri
+
+    color: "transparent"
+
+    anchors {
+        top: true
+        left: true
+        right: true
+        bottom: true
+    }
+
+    exclusionMode: ExclusionMode.Ignore
+    exclusiveZone: 0
+    aboveWindows: true
+    focusable: false
+
+    WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.namespace: "quickshell-dismiss"
+    // Never take keyboard focus: this window only dismisses, and the open panel
+    // must keep the keyboard (its text fields are still being typed into).
+    WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+
+    // Capture only while a panel is open on a DIFFERENT output. The owner's own
+    // screen is already handled by the panel surface, and the bar there must
+    // stay interactive (clicking another tray item swaps the panel in place).
+    readonly property bool capturing: Panels.anyOpen && Panels.openScreen !== (root.screen ? String(root.screen.name) : "")
+
+    mask: root.capturing ? null : emptyMask
+
+    Region {
+        id: emptyMask
+        width: 0
+        height: 0
+    }
+
+    MouseArea {
+        anchors.fill: parent
+        enabled: root.capturing
+        acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+        // Dismisses whichever host is open (not necessarily this screen's), so
+        // it goes through the service instead of a local close().
+        onClicked: Panels.requestClose()
+    }
+}

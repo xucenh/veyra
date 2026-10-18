@@ -14,6 +14,23 @@ Singleton {
     property string current: ""
     property real openX: -1
 
+    // Output name hosting the OPEN shared-host panel ("" = none). Set/cleared
+    // by PopupHost itself. `current` cannot be used for this: it stays "" for
+    // panels opened by clicking a bar item (only IPC toggles set it), while
+    // every open path must tell the other outputs to start dismissing.
+    property string openScreen: ""
+    readonly property bool anyOpen: root.openScreen !== ""
+
+    // Dismissal requested from OUTSIDE the host: a click on another output's
+    // DismissCatcher (niri has no focus grab, so nothing else would close the
+    // panel). shell.qml answers it by closing every open host. A signal (not a
+    // flag) so repeated clicks always arrive.
+    signal closeRequested()
+
+    function requestClose(): void {
+        root.closeRequested();
+    }
+
     function toggle(name: string): void {
         root.openX = -1;
         root.current = root.current === name ? "" : name;

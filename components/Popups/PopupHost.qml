@@ -214,6 +214,11 @@ PopupBase {
 
     onIsOpenChanged: {
         if (root.isOpen) {
+            // Tell the other outputs to start dismissing us (niri's
+            // DismissCatcher). Set here rather than in openPanel so every open
+            // path — IPC toggle, bar item click, control-center tile — is
+            // covered.
+            Panels.openScreen = root.screen ? String(root.screen.name) : "";
             // Fresh open: the base measured and flipped isOpen; activate the
             // content (resets, scans) and hand it keyboard focus one tick
             // later, once the compositor granted focus to the mapped surface.
@@ -236,6 +241,10 @@ PopupBase {
             // panel restores its content instantly.
             if (Panels.current !== "")
                 Panels.current = "";
+            // Release the other outputs' dismiss surfaces. Guarded by name so a
+            // second host opening mid-close cannot be cut off by us.
+            if (Panels.openScreen === (root.screen ? String(root.screen.name) : ""))
+                Panels.openScreen = "";
             root.finalizeFade();
             if (root.currentItem)
                 root.currentItem.active = false;

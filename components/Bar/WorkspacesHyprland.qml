@@ -149,6 +149,9 @@ Item {
         return true;
     }
 
+    // Visible workspace of THIS bar's monitor (the pill): `active` in
+    // Hyprland's model is "active on its own monitor", so a monitor that does
+    // not hold focus still has exactly one.
     function isActive(id: int): bool {
         const s = root.entry(id);
         if (!s)
@@ -163,8 +166,21 @@ Item {
         return s.focused || s.active;
     }
 
+    // Does that visible workspace also hold keyboard focus? Only then is the
+    // pill `primary`; a non-focused monitor keeps the same pill in `secondary`.
+    function isFocusedWs(id: int): bool {
+        const s = root.entry(id);
+        if (!s)
+            return false;
+        if (id === root.magicId)
+            return root.focusedId === root.magicId && belongs(s);
+        return s.focused;
+    }
+
     // Only visible slots reach the strip; it applies `wide`/`fitLabel`/`intro`
-    // so the magic pill keeps its own width and slide-in animation.
+    // so the magic pill keeps its own width and slide-in animation. `active` =
+    // this monitor's visible workspace (the one pill), `focused` = it also has
+    // keyboard focus (-> `primary`, else `secondary`).
     readonly property var entries: {
         stateRevision;
         const out = [];
@@ -176,6 +192,7 @@ Item {
                 key: id,
                 label: magic ? "magic" : root.roman(id),
                 active: root.isActive(id),
+                focused: root.isFocusedWs(id),
                 urgent: false,
                 wide: magic,
                 fitLabel: magic,

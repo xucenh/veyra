@@ -13,6 +13,17 @@ import Niri
 Item {
     id: root
 
+    // Bumped on every niri model/event change so bindings that read model ROWS
+    // re-evaluate: `WorkspaceModel.get(i)` results are NOT observable, and a
+    // binding with no dependency on a changed property is NEVER re-evaluated
+    // again — `focusedOutputName` used to freeze at its startup value. Same
+    // contract as the bar backends' `stateRevision`.
+    property int revision: 0
+
+    function bump(): void {
+        root.revision++;
+    }
+
     Niri {
         id: niri
 
@@ -30,6 +41,28 @@ Item {
             const keys = Object.keys(event || {});
             if (keys.length > 0 && keys[0].indexOf("Output") === 0)
                 root.monitorsChanged(true);
+            // The plugin emits events BEFORE it updates its models, so the
+            // rebuild is deferred (and coalesced) instead of reading stale rows.
+            Qt.callLater(root.bump);
+        }
+    }
+
+    // Model-driven changes (workspace added/removed, connection) land directly;
+    // focus/activation changes arrive as raw events above. `dataChanged` is
+    // deliberately NOT hooked: its QModelIndex args do not marshal in QML.
+    Connections {
+        target: niri.workspaces
+
+        function onCountChanged() {
+            root.bump();
+        }
+    }
+
+    Connections {
+        target: niri
+
+        function onConnected() {
+            root.bump();
         }
     }
 
@@ -47,7 +80,11 @@ Item {
     // ---- focus / monitors --------------------------------------------------
 
     // niri has no "focused output" property: the focused workspace carries it.
+    // `root.revision` is a real dependency so this re-evaluates on every niri
+    // event (see above) — otherwise it kept reporting the output that happened
+    // to be focused when the shell started.
     readonly property string focusedOutputName: {
+        root.revision;
         const model = niri.workspaces;
         if (!model)
             return "";

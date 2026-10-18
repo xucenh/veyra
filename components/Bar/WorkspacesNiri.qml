@@ -81,7 +81,9 @@ Item {
     // output then index). Every existing workspace of THIS output renders,
     // including empty ones; workspaces assigned to no output are excluded.
     // Labels: the workspace name when set, else the index exactly as niri
-    // reports it (never assumed 0- or 1-based).
+    // reports it (never assumed 0- or 1-based). `isActive` = this output's
+    // visible workspace (one pill), `isFocused` = it also has keyboard focus
+    // (pill colour: primary vs secondary).
     readonly property var entries: {
         stateRevision;
         const out = [];
@@ -97,7 +99,12 @@ Item {
             out.push({
                 key: ws.id,
                 label: named ? String(ws.name) : String(ws.index),
-                active: !!ws.isFocused,
+                // Exactly one pill per monitor: `isActive` = this output's
+                // visible workspace. Colour follows focus: `isFocused` = it also
+                // holds keyboard focus (primary), else secondary (a monitor that
+                // is not focused still shows which workspace it displays).
+                active: !!ws.isActive,
+                focused: !!ws.isFocused,
                 urgent: !!ws.isUrgent,
                 wide: false,
                 fitLabel: true,

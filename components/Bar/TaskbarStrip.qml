@@ -1,6 +1,4 @@
 import QtQuick
-import Quickshell
-import Quickshell.Io
 import Quickshell.Widgets
 import qs.services
 
@@ -40,6 +38,34 @@ Item {
     property bool canFloat: false
     property bool canPin: false
 
+    // niri only: while one of the shell's popups owns the keyboard (a panel,
+    // the polkit prompt, this taskbar's own menu) niri reports NO focused
+    // window, and the focus circle would vanish under the open panel. The Bar
+    // sets this for as long as a popup is up — and only on the bar of the
+    // monitor that actually holds focus, so no other monitor grows a circle of
+    // its own. The circle then stays on the last window that was really focused
+    // (`pinnedKey`). Hyprland keeps its active window through a focus grab, so
+    // the Bar never sets it there.
+    property bool holdActive: false
+    property string pinnedKey: ""
+
+    // niri restores window focus a beat AFTER the popup is gone (the panel just
+    // releases the keyboard, the compositor then re-reports the window), so
+    // dropping the hold the instant `holdActive` went false made the circle wink
+    // out for one tick and come back. This grace covers that gap; live focus
+    // wins again the moment it lands.
+    Timer {
+        id: holdGrace
+
+        interval: 600
+        repeat: false
+    }
+
+    onHoldActiveChanged: {
+        if (!root.holdActive)
+            holdGrace.restart();
+    }
+
     signal focusRequested(key: string)
     signal closeRequested(key: string)
     signal floatRequested(key: string)
@@ -64,35 +90,6 @@ Item {
     // — the tip opened only AFTER the pointer left and then never closed.
     property string hoverKey: ""
     property string menuKey: ""
-
-    // TEMP DIAG
-    // TEMP DIAG
-    onHoverKeyChanged: console.log("TEMP strip " + (root.screen ? root.screen.name : "?") + " hoverKey=" + root.hoverKey)
-    onMenuKeyChanged: console.log("TEMP strip " + (root.screen ? root.screen.name : "?") + " menuKey=" + root.menuKey)
-
-    IpcHandler {
-        target: "taskbardbg"
-
-        function dump(): void {
-            const o = root.mapToItem(null, 0, 0);
-            console.log("TEMP strip screen=" + (root.screen ? root.screen.name : "?") + " geo x=" + Math.round(o.x) + " y=" + Math.round(o.y) + " w=" + Math.round(root.width) + " h=" + Math.round(root.height) + " count=" + root.count + " hover=" + root.hoverKey + " menu=" + root.menuKey);
-            for (let i = 0; i < winRepeater.count; i++) {
-                const it = winRepeater.itemAt(i);
-                if (!it)
-                    continue;
-                const p = it.mapToItem(null, 0, 0);
-                console.log("TEMP btn " + i + " key=" + it.winKey + " sx=" + Math.round(p.x) + " sy=" + Math.round(p.y) + " w=" + Math.round(it.width) + " h=" + Math.round(it.height) + " hovered=" + it.hover.containsMouse);
-            }
-        }
-
-        function setHover(k: string): void {
-            root.hoverKey = k;
-        }
-
-        function setMenu(k: string): void {
-            root.menuKey = k;
-        }
-    }
 
     function winForKey(key): var {
         if (key === "")
@@ -136,11 +133,48 @@ Item {
         return -1;
     }
 
+    // Index the circle and the icon highlight actually use: the focused window,
+    // or — while `holdActive` (or its release grace) and nothing is focused —
+    // the window remembered by `pinnedKey`. Still resolved against the LIVE
+    // list, so a closed (or moved to another workspace) window releases the hold
+    // by itself.
+    readonly property int focusIndex: {
+        const live = root.activeIndex;
+        if (live >= 0)
+            return live;
+        if ((!root.holdActive && !holdGrace.running) || root.pinnedKey === "")
+            return -1;
+        return root.windows.findIndex(w => String(w.key) === root.pinnedKey);
+    }
+
+    // Remember the focused key from the plain snapshot on every rebuild — not
+    // from a change handler of a DERIVED property (stale while it evaluates).
+    onWindowsChanged: root.pinFocused()
+
+    // Slot the focus circle rests on: updated while a window is focused and HELD
+    // while none is, so hiding the circle fades it out in place instead of
+    // dragging it toward the bar centre. Lives HERE (not inside the circle): a
+    // signal handler only exists for the object it is written on, so
+    // `onFocusIndexChanged` inside the Rectangle looked for a Rectangle signal.
+    onFocusIndexChanged: {
+        if (root.focusIndex >= 0)
+            indicator.restingIndex = root.focusIndex;
+    }
+
+    function pinFocused() {
+        for (const w of root.windows) {
+            if (w && w.active) {
+                root.pinnedKey = String(w.key);
+                return;
+            }
+        }
+    }
+
     function cycle(backward: bool) {
         const n = root.windows.length;
         if (n < 2)
             return;
-        let i = root.windows.findIndex(w => w.active);
+        let i = root.focusIndex;
         if (i === -1)
             i = backward ? n - 1 : 0;
         else
@@ -158,23 +192,53 @@ Item {
         width: 0
         height: root.height
 
-        // Sliding circle behind the focused button, same motion as the Workspaces
-        // pill. Declared before the icons so they paint above it.
+        // Focus circle behind the focused button. It FADES IN where it belongs
+        // and SLIDES only while it is already up (window-to-window focus moves):
+        // `slideX` is false for the first frame of an appearance, so the new x
+        // lands instantly instead of sliding in from the slot it rested on while
+        // hidden. Declared before the icons so they paint above it.
         Rectangle {
             id: indicator
 
-            visible: root.activeIndex >= 0
+            readonly property bool shown: root.focusIndex >= 0
+
+            // Armed one loop iteration after the circle appears; false while it
+            // is hidden, so the appearance assignment can never animate.
+            property bool slideX: false
+
+            // Slot the circle rests on (written by the root's
+            // `onFocusIndexChanged`; see there). Never reset while hidden.
+            property int restingIndex: root.focusIndex
+
+            visible: true
+            opacity: shown ? 1 : 0
             width: root.btnSize
             height: root.btnSize
             radius: height / 2
             color: Colors.primary
             y: (slots.height - height) / 2
-            x: root.activeIndex >= 0 ? root.slotX(root.activeIndex) : 0
+            x: root.slotX(indicator.restingIndex)
+
+            onShownChanged: {
+                if (!shown) {
+                    slideX = false;
+                    return;
+                }
+                slideX = false;
+                Qt.callLater(function () { indicator.slideX = true; });
+            }
 
             Behavior on x {
-                enabled: Settings.animationsEnabled
+                enabled: Settings.animationsEnabled && indicator.slideX
                 NumberAnimation {
                     duration: 240
+                    easing.type: Easing.OutCubic
+                }
+            }
+            Behavior on opacity {
+                enabled: Settings.animationsEnabled
+                NumberAnimation {
+                    duration: 180
                     easing.type: Easing.OutCubic
                 }
             }
@@ -194,7 +258,7 @@ Item {
                 // outlive the array — guard everything and render empty.
                 readonly property var win: root.windows[index]
                 readonly property bool hasWin: !!win
-                readonly property bool isActive: hasWin && !!win.active
+                readonly property bool isActive: hasWin && index === root.focusIndex
                 readonly property string winKey: hasWin ? (win.key || "") : ""
                 readonly property string winIcon: hasWin ? (win.icon || "") : ""
                 readonly property string winInitial: hasWin ? (win.initial || "?") : "?"

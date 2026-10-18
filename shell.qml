@@ -132,6 +132,15 @@ ShellRoot {
         Bar {}
     }
 
+    // niri-only: one click-catcher per screen, so a click on any OTHER monitor
+    // dismisses the open panel. Mapped once at boot (never unmapped/resized —
+    // see the file), fully click-through unless a foreign panel is open.
+    Variants {
+        id: dismissCatchers
+        model: Quickshell.screens
+        DismissCatcher {}
+    }
+
     // Swap/move dispatches on some compositors (Hyprland) emit no event, so
     // `hyprland.lua` calls this right after them. Refreshing windows re-reads
     // every layout position, and Taskbar's listeners re-sort from there.
@@ -162,9 +171,24 @@ ShellRoot {
             if (!target)
                 return;
             if (Panels.current === "")
-                target.closeHost();
+                root.closeHosts();
             else if (!(target.hostOpen && target.hostPanel === Panels.current))
                 target.openHostPanel(Panels.current, Panels.openX);
+        }
+
+        // Dismissal from another output's DismissCatcher (niri). Goes through
+        // every bar because the open host is not necessarily the focused
+        // bar's anymore — clicking the other monitor moves output focus, and
+        // routing the close to only the focused bar would close nothing.
+        function onCloseRequested() {
+            root.closeHosts();
+        }
+    }
+
+    function closeHosts() {
+        for (const b of bars.instances) {
+            if (b.hostOpen)
+                b.closeHost();
         }
     }
 

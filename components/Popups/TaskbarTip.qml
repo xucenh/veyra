@@ -56,10 +56,6 @@ PopupBase {
     property real tipOpacity: shownMode === "tip" ? 1 : 0
     property real menuOpacity: shownMode === "menu" ? 1 : 0
 
-    // TEMP DIAG
-    onShownModeChanged: console.log("TEMP tip mode=" + root.shownMode + " key=" + root.shownKey + " anchorItem=" + (root.anchorItem ? "set" : "null"))
-    onIsOpenChanged: console.log("TEMP tip isOpen=" + root.isOpen + " shiftX=" + Math.round(root.shellShiftX) + " settledW=" + Math.round(root.settledWidth) + " settledH=" + Math.round(root.settledHeight))
-
     Behavior on radius {
         enabled: root.isOpen && Settings.animationsEnabled
         NumberAnimation {
@@ -93,7 +89,6 @@ PopupBase {
     // the model rebuild (workspace switch), and seating off a destroyed item
     // crashes.
     onCloseSettled: {
-        console.log("TEMP tip closeSettled");
         root.anchorItem = null;
         root.shownKey = "";
         root.shownTitle = "";

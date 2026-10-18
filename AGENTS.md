@@ -65,7 +65,7 @@ and only its own QML module/plugin is ever loaded.
 │   ├── NetworkStatus.qml  Singleton `NetStatus`: wifi/wired derived status
 │   ├── BluetoothStatus.qml Singleton `BluetoothStatus`: adapter/device derived
 │   ├── Wallpapers.qml     Singleton: wallpaper list + thumb scan + apply (matugen)
-│   ├── Panels.qml         Singleton `current`+`openX`: which panel the host shows, IpcHandler target "panel"
+│   ├── Panels.qml         Singleton: `current`+`openX` (which panel the host shows), `openScreen`/`anyOpen`, `closeRequested`/`requestClose()`, IpcHandler target "panel"
 │   ├── Notifications.qml  Singleton: NotificationServer + queue + sqlite3
 │   ├── Launcher.qml       Singleton: app index (DesktopEntries) + fzf ranking
 │   ├── Screenshot.qml     Singleton: grim capture + save + clipboard, IpcHandler target "screenshot"
@@ -153,6 +153,7 @@ and only its own QML module/plugin is ever loaded.
 │       ├── PopupGrabHyprland.qml  HyprlandFocusGrab wrapper (Hyprland sessions only)
 │       ├── PopupBase.qml  shared PanelWindow base (Overlay layer/seat/slide/close)
 │       ├── PopupHost.qml  single shared surface: 13 panels swap inside it
+│       ├── DismissCatcher.qml  niri-only fullscreen click-catcher per screen (dismisses a panel open on ANOTHER output)
 │       ├── SearchField.qml    shared pill search field (launcher/wallpaper/clipboard)
 │       ├── NetworkPanel.qml wifi panel (scan/list/edit)
 │       ├── BluetoothPanel.qml bt panel (discover/list/edit/forget)
@@ -173,6 +174,14 @@ and only its own QML module/plugin is ever loaded.
 ```
 
 ## QML wiring notes
+- **A derived `property var` is STALE inside a change handler.** When
+  `hoverKey` changes, a `property var hoverWin: winForKey(hoverKey)` binding is
+  still dirty while the `onHoverKeyChanged`/`Connections` callback runs, so the
+  handler reads the PREVIOUS value (null on first change, the old row later).
+  Resolve data by *function call* at handler time (`winForKey(key)`) instead of
+  reading a bound intermediate (this exact bug made the taskbar tooltip open
+  only after the pointer left, then never close). Same rule for any
+  `onXChanged`/`Connections` handler.
 - QML modules imported as `qs.services`, `qs.components.Bar` (dir must be listed
   in `qmldir` module file).
 - `singleton` goes in `services/qmldir`, NOT `pragma Singleton` alone. `pragma
@@ -438,7 +447,8 @@ and only its own QML module/plugin is ever loaded.
   compositor-agnostic too: `shownKey/menuKey`, and the Float/Pin menu rows are
   gated by `capFloat`/`capPin` (`pin: false` on niri — niri has no pinning).
   `hoverKey`/`menuKey` are `property alias` on the host, so `Bar.qml` and
-  `TaskbarTip` keep talking to `Taskbar` and never to a backend.
+  `TaskbarTip` keep talking to `Taskbar` and never to a backend. The host also
+  exposes `winForKey(key)`, which `TaskbarTip.sync()` calls to fetch the row.
 - Hyprland backend (`TaskbarHyprland.qml`, loads only on Hyprland):
   Source: `Hyprland.toplevels` (membership, `activated`, `urgent`, `workspace`) +
   `tl.lastIpcObject` (`at`, `focusHistoryID`, `pinned`). Sorted left-to-right by
@@ -454,36 +464,51 @@ and only its own QML module/plugin is ever loaded.
   240ms OutCubic gated on `Settings.animationsEnabled`. Icons carry the same
   `Behavior on x`, so they slide in step. Buttons carry no active fill; active
   icon fallback text is `on_primary`.
-- Left-click focuses the window (closes its menu when open); right-click toggles the window menu (the tooltip expands
-  into it in place); middle-click closes; wheel cycles focus.
+- Left-click focuses the window (closes its menu when open); right-click opens
+  the window menu — straight away when no tooltip is up, or by morphing the
+  open tooltip into it; middle-click closes; wheel cycles focus.
 - Tooltip + menu = ONE surface: `components/Popups/TaskbarTip.qml`
   (PopupBase, one per bar in `Bar.qml`, Overlay layer — above fullscreen).
-  Hover (after the 800ms `tipDelay` arms `Taskbar.hoverAddr`) shows the dark
-  `surface_container_highest` pill; clicking morphs it into the menu without
-  remapping — the PopupHost swap pattern miniaturized: shell width/height
-  ease (PopupBase Behaviors), old content fades out / new fades in
-  (`tipOpacity`/`menuOpacity`, 180ms), bg color + corner radius cross-fade
-  (pill `settledHeight/2` ↔ menu 20). Menu close while still hovering morphs
-  back into the tooltip; `focusGrab` is on only in menu mode so a hover tip
-  never steals focus.
-- Sources of truth: `Taskbar.menuAddr` + `Taskbar.hoverAddr` (addresses,
+  Hover shows the dark `surface_container_highest` pill after `tipDelay` (1s of
+  CONTINUOUS hover, restarted on every re-entry); the menu morphs out of the
+  same surface without remapping — the PopupHost swap pattern miniaturized:
+  shell width/height ease (PopupBase Behaviors), old content fades out / new
+  fades in (`tipOpacity`/`menuOpacity`, 180ms), bg color + corner radius
+  cross-fade (pill `settledHeight/2` ↔ menu 20). Menu close while still
+  hovering morphs back into the tooltip; `focusGrab` is on only in menu mode so
+  a hover tip never steals focus. Leaving a button starts `hideDelay` (0.5s
+  grace), which only then clears `hoverKey` — the pointer is usually still in
+  transit (toward the tip row or along the bar), and a 1s+ grace period is how
+  the tip stays reachable; both timers are plain behavior, NOT animations, so
+  they are deliberately not gated on `Settings.animationsEnabled`.
+- Sources of truth: `Taskbar.menuKey` + `Taskbar.hoverKey` (opaque keys,
   `""` = none; menu wins). Bar calls `TaskbarTip.sync()` on either change:
-  snapshot PLAIN data (`shownAddr/Title/Class/Floating/Pinned/Actions/...`) +
-  `shownMode`, seat under `Taskbar.buttonFor(addr)`, `updateSeat()` + `open()`
-  — or clear `anchorItem` + `close()` when both null. Content/sizes bind ONLY
-  to the snapshot; Bar clears `menuAddr`
-  on `visible=false` (never at fade-start) and `hoverAddr` on mouse-leave
-  alone, so open and close always animate whole content. Content opacity
-  Behaviors are gated on `isOpen` (snap while closed) and the snapshot
-  resets on hide, so a reopened tip never ghosts the previous menu rows.
-  `anchorItem` is also nulled on close/hide: its button delegate dies with the
+  `sync()` reads the two KEYS and resolves the row with
+  `taskbar.winForKey(key)` — then snapshots PLAIN data
+  (`shownKey/Title/Class/Floating/Pinned/Actions/...`) + `shownMode`, seats
+  under `Taskbar.buttonFor(key)`, `updateSeat()` + `open()` — or clears
+  `anchorItem` + `close()` when both keys are empty. Content/sizes bind ONLY to
+  the snapshot; Bar clears `menuKey` on the tip's `closeSettled` (never at
+  fade-start; the surface no longer unmaps, see "Popups") and `hoverKey` only
+  through the 0.5s grace above, so open and close always animate whole content.
+  Content opacity Behaviors are gated on `isOpen` (snap while closed) and the
+  snapshot resets on close, so a reopened tip never ghosts the previous menu
+  rows. `anchorItem` is also nulled on close: its button delegate dies with the
   model rebuild (workspace switch), and seating off a destroyed item crashes.
+- **NEVER resolve the row through a bound `hoverWin`/`menuWin` property**
+  (the `hoverKey`-derived `property var`): inside the key-change handler that
+  binding is still DIRTY, so it returns the PREVIOUS value — the tooltip stayed
+  shut on first hover (read `null`) and, worse, opened only once the pointer
+  left (read the stale previous row) and then never closed (no further key
+  change, stale row still non-null). Function-call lookup by key at sync time
+  is always live. Same trap applies to any derived `property var` read from an
+  `onXChanged` handler or `Connections` callback.
 - Crash rule (uvekiwmt segfault in `Qt::endPropertyUpdateGroup` via socket):
   `windows[]` stores PLAIN scalars only (`addr/x/y/f/icon/active/urgent/
   title/initial/winClass/floating/pinned/actions/runInTerminal/
   workingDirectory`) — NEVER the live `tl` or `DesktopEntry`. Delegates read
   the guarded `winAddr/winIcon/winInitial/winUrgent/isActive` props (index can
-  briefly outlive a rebuild), `tipDelay` arms the cached addr, and the tip
+  briefly outlive a rebuild), `tipDelay` arms the cached key, and the tip
   never dereferences `tl`/`entry` (menu actions are snapshotted
   `{name,execString,icon}` at build; `runAction` takes plain data). Freshness
   comes from `stateRevision` (activewindow/workspace/windowtitle events +
@@ -654,6 +679,28 @@ and only its own QML module/plugin is ever loaded.
   transparent elevation margin stays click-through exactly as before; a CLOSED
   popup uses the 0×0 `emptyMask` in both sessions (see the surface-lifecycle
   note above).
+- **niri: dismissal from ANOTHER output** (`components/Popups/DismissCatcher.qml`,
+  one per screen via a `Variants` in shell.qml): a layer surface only receives
+  input inside its own output, so the popup surface's own catcher above covers
+  clicks on the panel's monitor only — a click on any other monitor went to that
+  monitor's windows/bars and the panel stayed open. The catcher is a fullscreen
+  `PanelWindow` on `WlrLayer.Overlay` (so it also covers that monitor's bar,
+  which must not open a second panel behind the open one), `focusable: false`,
+  `WlrKeyboardFocus.None` (it must never take typing away from the open panel),
+  mapped ONCE and never unmapped/resized; `mask` flips between a 0×0 Region
+  (fully click-through) and `null` (whole output). It captures only while
+  `Panels.anyOpen && Panels.openScreen !== <this output>` and a click calls
+  `Panels.requestClose()`. Hyprland needs none of this (HyprlandFocusGrab clears
+  on a click anywhere), so `visible: Session.isNiri` leaves the window
+  uncreated there.
+- **Cross-output close routing**: `Panels.openScreen` (host output name, set and
+  cleared by `PopupHost.onIsOpenChanged`) + `readonly anyOpen`. `Panels.current`
+  cannot drive this: it stays `""` for panels opened by clicking a bar item.
+  Dismissal is by SIGNAL (`Panels.closeRequested()` / `requestClose()`) because
+  assigning `current = ""` is a no-op when it is already empty; shell.qml
+  answers it with `closeHosts()`, which closes EVERY bar's open host — the host
+  is not necessarily the focused bar's anymore, since clicking the other monitor
+  can move output focus.
 - **Colour model (rule 6)**: the panel/bar background is `Colors.surface`;
   content inside a panel is built from `surface_container*` variants (e.g. tiles
   `surface_container_high`, media container `surface_container_low`).
@@ -741,10 +788,12 @@ and only its own QML module/plugin is ever loaded.
   re-seat `anchorItem` via the bar's `anchorMap` (no surface resize, just a
   position change).
 - `services/Panels.qml` is `current: string` (`""` = none) + `openX: real`
-  (`toggle(name)` / `toggleAt(name, x)`; plain toggles reset `openX` to -1).
-  shell.qml has ONE `onCurrentChanged` → focused bar `openHostPanel(name, x)` /
-  `closeHost()`. IPC `qs ipc call panel toggle <name>` is unchanged. Bar
-  right-click uses `Panels.toggleAt("controlcenter", mouse.x)`.
+  (`toggle(name)` / `toggleAt(name, x)`; plain toggles reset `openX` to -1),
+  plus the cross-output state (`openScreen`/`anyOpen`/`closeRequested`, see
+  "niri: dismissal from ANOTHER output"). shell.qml has ONE
+  `onCurrentChanged` → focused bar `openHostPanel(name, x)` / `closeHosts()`.
+  IPC `qs ipc call panel toggle <name>` is unchanged. Bar right-click uses
+  `Panels.toggleAt("controlcenter", mouse.x)`.
 - Focus model: every content owns a zero-height focus holder (`focus:
   root.active`): input panels use their `keys` item (full key handling +
   `focusFirst()` forces field focus), no-input panels a bare holder with
