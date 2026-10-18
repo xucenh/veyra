@@ -69,6 +69,10 @@ PanelWindow {
     property bool grabSuspended: false
     property bool isOpen: false
 
+    // Emitted when the close animation finished (the surface stays mapped, so
+    // there is no `visibleChanged` for consumers to hang cleanup off).
+    signal closeSettled()
+
     property color contentColor: Colors.surface
     property color contentBorderColor: Qt.rgba(Colors.outline_variant.r, Colors.outline_variant.g, Colors.outline_variant.b, 0.4)
     property real contentBorderWidth: 0
@@ -76,7 +80,7 @@ PanelWindow {
     property real contentWidth: 0
     property real contentHeight: 0
 
-    visible: false
+    visible: true
 
     screen: root.anchorWindow ? root.anchorWindow.screen : null
 
@@ -260,7 +264,6 @@ PanelWindow {
         root.settledHeight = 0;
         root.settledWidth = 0;
         root.updateSeat();
-        visible = true;
         Qt.callLater(() => {
             root.settledHeight = root.contentHeight;
             root.settledWidth = root.contentWidth;
@@ -304,7 +307,11 @@ PanelWindow {
     Timer {
         id: closeTimer
         interval: Settings.animationsEnabled ? 320 : 0
-        onTriggered: root.visible = false
+        // The surface is NEVER unmapped (see `visible: true` above): closing
+        // only fades the shell out and shrinks the input region. Consumers that
+        // used to watch `visible` for their "fully closed" reset hook this
+        // signal instead.
+        onTriggered: root.closeSettled()
     }
 
     function suspendGrab(suspended: bool) {
@@ -334,11 +341,20 @@ PanelWindow {
     // has no grab-cleared signal, so while its popup is open the mask is
     // dropped and `outsideCatcher` below takes every click the panel itself
     // did not consume (see its comment).
-    mask: (Session.isNiri && root.grabbing) ? null : shellMask
+    //
+    // While CLOSED the mask is empty: the surface stays mapped but must not
+    // swallow clicks anywhere (bar, desktop, fullscreen windows).
+    mask: !root.isOpen ? emptyMask : ((Session.isNiri && root.grabbing) ? null : shellMask)
 
     Region {
         id: shellMask
         item: shell
+    }
+
+    Region {
+        id: emptyMask
+        width: 0
+        height: 0
     }
 
     // niri click-outside catcher: `z: -1` puts it under `shell`, so a click on

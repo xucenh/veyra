@@ -590,6 +590,29 @@ and only its own QML module/plugin is ever loaded.
   leaves a stale 1px column until the window hides, quickshell issue #589).
   `close()` first focuses the zero-size `inputSink` (see "Wayland text-input
   focus" below) while the grab still holds keyboard focus.
+- **Surface lifecycle: map ONCE, NEVER unmap** (`visible: true`, bound at the
+  root and never assigned false; `closeTimer` emits `closeSettled()` instead of
+  hiding). Reason = the Qt 6.12 crash below, MEASURED on this box: toggling any
+  panel open/closed (i.e. mapping/unmapping its overlay surface) crashed `qs`
+  once per ~10–40 toggles (`QPlatformScreen::screen()` null deref inside
+  `QWaylandWindow::handleScreensChanged`, reached from the surface's
+  enter/leave); alternating panels (100 content swaps, no unmap) never crashed.
+  After this change: 200+ toggles incl. 40 right after a real modeset, zero
+  crashes. Closing therefore only fades the shell out and shrinks the input
+  region:
+  - `mask: !isOpen ? emptyMask : ((Session.isNiri && grabbing) ? null : shellMask)`
+    — a closed popup keeps its surface mapped but must swallow NO clicks, so
+    its input region is a 0×0 `Region` (a hidden-but-mapped host otherwise eats
+    every bar/desktop click inside the surface rect).
+  - `WlrLayershell.keyboardFocus` still follows `grabbing`, so a closed surface
+    never keeps keyboard focus.
+  - Consumers that used to hang "fully closed" cleanup off `visibleChanged` must
+    use the `closeSettled()` signal now (`TaskbarTip`'s snapshot reset,
+    `Bar.qml`'s `menuKey` clear).
+  - Cost: a popup that has been opened once keeps its mapped buffer for the rest
+    of the session (~11 MB RSS for the full-screen-width, `panelMaxHeight`-tall
+    surface). Deliberate trade for not crashing; popups that are never opened
+    keep `windowHeight: 0` and cost nothing.
 - **Height changes** are animated separately via `Behavior on height` on the
   shell (see "Animated + debounced height" below); the shell sets `clip: true`
   for that. This is safe because the shell is inset `elevationMargin` from the
@@ -628,7 +651,9 @@ and only its own QML module/plugin is ever loaded.
   not consume (transparent frame, area below the panel, blank panel background)
   closes the popup — the nearest equivalent of a Hyprland "grab cleared".
   Non-niri sessions keep `mask: shellMask` (a Region on `shell`), so the
-  transparent elevation margin stays click-through exactly as before.
+  transparent elevation margin stays click-through exactly as before; a CLOSED
+  popup uses the 0×0 `emptyMask` in both sessions (see the surface-lifecycle
+  note above).
 - **Colour model (rule 6)**: the panel/bar background is `Colors.surface`;
   content inside a panel is built from `surface_container*` variants (e.g. tiles
   `surface_container_high`, media container `surface_container_low`).
@@ -668,12 +693,13 @@ and only its own QML module/plugin is ever loaded.
   `contentHeight`. The shell sets `clip: true` to hide content during the ease;
   safe because it is inset `elevationMargin` from the surface edge (never the
   #589 case).
-- **`open()`** maps the window first (`visible = true`), then sets the height in
-  a `Qt.callLater` and flips `isOpen`. A hidden window is not polished, so
-  `contentHeight` is stale until the window is mapped; measuring before mapping
-  made the panel take its real height only after being opened once. Setting the
-  height while `isOpen` is still false (Behavior disabled) makes it land
-  instantly; the fade-in follows. The surface is sized once per open.
+- **`open()`** sizes the surface (`windowHeight = panelMaxHeight`) and sets the
+  shell height in a `Qt.callLater` before flipping `isOpen`. The window is
+  already mapped (`visible: true` for its whole lifetime), so `contentHeight`
+  is live; the one-tick delay only keeps the set outside the mapping/first
+  layout pass. Setting the height while `isOpen` is still false (Behavior
+  disabled) makes it land instantly; the fade-in follows. The surface is sized
+  once per open.
 - **Never re-run the open sequence while open**: `openInternal()` early-returns
   when `isOpen && visible`. Rapid callers (OSD volume ticks while holding the
   key hit `open()` per tick) would otherwise reset `settledWidth/Height` to 0
@@ -1695,28 +1721,31 @@ and only its own QML module/plugin is ever loaded.
 - `revision` counter re-evaluates plain-object draft fields in delegates
   (same pattern as Workspaces `stateRevision`). `SUPER+P` ->
   `qs ipc call panel toggle display` (replaced `pseudo()` bind in hyprland.lua).
-- **Qt 6.12 crash on output reconfiguration (upstream, NOT this config)**: 23
+- **Qt 6.12 crash on surface screen changes (upstream, NOT this config)**: 25+
   crash dirs under `~/.cache/quickshell/crashes/` since 2026-09-26 carry one
   identical stack — `QPlatformScreen::screen()` (null `QScreen`) <-
   `QWaylandWindow::calculateScreenFromSurfaceEvents()` <-
   `handleScreensChanged()` <- wayland dispatch inside
   `QWaylandDisplay::flushRequests()`; there is no quickshell/QML frame above
   `QCoreApplication::exec`. That is the KDE 489072 / 473020 class ("Null screen
-  in QWaylandWindow", fixed in qtwayland 6.7.3 for their path; quickshell
-  0.3.0/0.3.1 added monitor-unplug workarounds): Qt dereferences a
-  `QPlatformScreen` whose `QScreen` is not ready while a surface's output set
-  changes. `qs` dies, the crash handler restarts it
-  (`ERROR: Quickshell has been restarted.`) and only gives up when the crash is
-  within 10 s of launch (`crashed within 10 seconds of launching`).
-  Measured: 60+ deliberate output reconfigurations (`niri msg output …
-  mode/position/scale/vrr`, DPMS off/on, output off/on), with and without the
-  panel open, 6 boot-apply restarts, one 12x modeset+panel-toggle loop -> exactly
-  ONE crash; a minimal one-window quickshell config survived 10 consecutive
-  modesets. So it is a race, not a deterministic bug, and our window set is at
-  most an amplifier. The display panel's real contribution was that it
-  reconfigured outputs *deliberately* (and, before the diffing above, even for
-  no-op saves) — see `changed()`/`noteApplied()`. Fix belongs upstream (Qt
-  6.12.x); when reporting, attach a
+  in QWaylandWindow"): Qt dereferences a `QPlatformScreen` whose `QScreen` is
+  not ready while a surface's output set changes. `qs` dies, the crash handler
+  restarts it (`ERROR: Quickshell has been restarted.`) and only gives up when
+  the crash is within 10 s of launch (`crashed within 10 seconds of launching`).
+  It is triggered by ANY surface map/unmap — not only by display settings:
+  measured, toggling one panel open/close (PopupBase's old `visible` cycle)
+  crashed ~1 in 10–40 toggles, while 100 panel-content swaps (no unmap) never
+  did, and a minimal one-window quickshell config survived 10 consecutive
+  modesets. Both halves are fixed/mitigated here:
+  `PopupBase` now maps its surface ONCE and never unmaps (see "Surface
+  lifecycle" in "Popups") and the display apply is diffed (`changed()`), so no
+  save/boot reconfigures an unchanged output. `Displays.saveAll()`'s log line
+  `displays: applying N change(s)` is the record of real reconfigurations.
+  REMAINING exposure: every window that still maps on demand — `RegionSelect`
+  (screenshot area), `LockSurface` (lock/unlock), `SettingsWindow`, plus any new
+  `PanelWindow`/`PopupBase` added later. Apply the same "map once, mask to 0×0,
+  fade for hidden" pattern there.
+  Fix belongs upstream (Qt 6.12.x); when reporting, attach a
   `~/.cache/quickshell/crashes/<run-id>/report.txt` (stack + log tail). The log
   tail usually ends in `qt.qpa.wayland.textinput … disableSurface` warnings and
   a stale media-art warning — symptoms of a popup closing, not the cause.

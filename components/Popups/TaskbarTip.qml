@@ -79,23 +79,23 @@ PopupBase {
         }
     }
 
-    // Full reset once hidden: the next sync snapshots fresh before opening,
-    // so a reopened tip can never flash the previous menu rows mid-fade.
-    // Also drops the anchor item: its button delegate dies with the model
-    // rebuild (workspace switch), and seating off a destroyed item crashes.
-    onVisibleChanged: {
-        if (!visible) {
-            root.anchorItem = null;
-            root.shownKey = "";
-            root.shownTitle = "";
-            root.shownClass = "";
-            root.shownFloating = false;
-            root.shownPinned = false;
-            root.shownActions = [];
-            root.shownRunInTerminal = false;
-            root.shownWorkDir = "";
-            root.shownMode = "";
-        }
+    // Full reset once the close finished (the surface stays mapped, so the
+    // hook is `closeSettled`, not `visibleChanged`): the next sync snapshots
+    // fresh before opening, so a reopened tip can never flash the previous menu
+    // rows mid-fade. Also drops the anchor item: its button delegate dies with
+    // the model rebuild (workspace switch), and seating off a destroyed item
+    // crashes.
+    onCloseSettled: {
+        root.anchorItem = null;
+        root.shownKey = "";
+        root.shownTitle = "";
+        root.shownClass = "";
+        root.shownFloating = false;
+        root.shownPinned = false;
+        root.shownActions = [];
+        root.shownRunInTerminal = false;
+        root.shownWorkDir = "";
+        root.shownMode = "";
     }
 
     readonly property var menuRows: {

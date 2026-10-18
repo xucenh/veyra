@@ -215,8 +215,8 @@ PanelWindow {
         taskbar: taskbar
         menuWin: taskbar.menuWin
         hoverWin: taskbar.hoverWin
-        onVisibleChanged: {
-            if (!visible && taskbar.menuKey !== "")
+        onCloseSettled: {
+            if (taskbar.menuKey !== "")
                 taskbar.menuKey = "";
         }
     }
