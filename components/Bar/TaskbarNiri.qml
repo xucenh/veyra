@@ -1,12 +1,13 @@
 import QtQuick
 import Quickshell
 
-import Niri
 import qs.services
 
 // Taskbar backend for a niri session: plain-data window snapshot + action
-// verbs for one bar. Loaded by Taskbar.qml only under a niri session, so the
-// `Niri` module (and its plugin) is never compiled or loaded on Hyprland.
+// verbs for one bar. Loaded by Taskbar.qml only under a niri session. It does
+// NOT import `Niri`: the single connection lives in SessionNiri and is reached
+// through `Session.ops.connection`, so one socket serves every bar (each
+// `Niri {}` instance used to duplicate the socket and the whole window model).
 //
 // Ordering mirrors the screen: tiled windows by (columnIndex, tileIndex) —
 // niri's `pos_in_scrolling_layout` — so the scrolling layout reads
@@ -41,47 +42,27 @@ Item {
     // niri reports Wayland output names, matching Quickshell.screens[].name.
     readonly property string monitorName: root.screen ? String(root.screen.name) : ""
 
-    Niri {
-        id: niri
-
-        Component.onCompleted: connect()
-
-        onConnected: retryTimer.stop()
-        onDisconnected: retryTimer.restart()
-        onErrorOccurred: (error) => {
-            console.log("niri: " + error);
-            retryTimer.restart();
-        }
-    }
-
-    // Single-shot retry: niri may not be up yet (or may restart) while the
-    // shell runs. Cancelled on success and on destruction — the Loader in
-    // Taskbar.qml destroys this whole backend on a session swap.
-    Timer {
-        id: retryTimer
-        interval: 1500
-        repeat: false
-        onTriggered: niri.connect()
-    }
-
-    Component.onDestruction: retryTimer.stop()
+    // Shared connection owned by SessionNiri (see services/Session.qml): one
+    // niri socket for the whole shell, never one per bar. Null until the
+    // session backend is loaded, so every use below guards it.
+    readonly property var niri: Session.ops ? Session.ops.connection : null
 
     property Connections eventConn: Connections {
-        target: niri
+        target: root.niri
         function onRawEventReceived(event) {
             Qt.callLater(root.bump);
         }
     }
 
     property Connections connectedConn: Connections {
-        target: niri
+        target: root.niri
         function onConnected() {
             Qt.callLater(root.bump);
         }
     }
 
     property Connections windowCountConn: Connections {
-        target: niri.windows
+        target: root.niri ? root.niri.windows : null
         function onCountChanged() {
             Qt.callLater(root.bump);
         }
@@ -115,8 +96,10 @@ Item {
     readonly property var windows: {
         stateRevision;
         const out = [];
-        const model = niri.windows;
-        const wsModel = niri.workspaces;
+        if (!root.niri)
+            return out;
+        const model = root.niri.windows;
+        const wsModel = root.niri.workspaces;
         if (!model || !wsModel || root.monitorName === "")
             return out;
         // Only the workspace niri currently has ACTIVE on this output shows
@@ -169,17 +152,17 @@ Item {
     }
 
     function focusKey(key: string): void {
-        if (key === "")
+        if (key === "" || !root.niri)
             return;
-        const r = niri.focusWindow(Number(key));
+        const r = root.niri.focusWindow(Number(key));
         if (r && !r.ok)
             console.log("niri: focus window failed: " + r.error);
     }
 
     function closeKey(key: string): void {
-        if (key === "")
+        if (key === "" || !root.niri)
             return;
-        const r = niri.closeWindow(Number(key));
+        const r = root.niri.closeWindow(Number(key));
         if (r && !r.ok)
             console.log("niri: close window failed: " + r.error);
     }
@@ -188,14 +171,14 @@ Item {
     // plugin exposes no floating action, so float = focus, then the raw
     // action (same JSON shape as the plugin's own toggleOverview()).
     function floatKey(key: string): void {
-        if (key === "")
+        if (key === "" || !root.niri)
             return;
-        const f = niri.focusWindow(Number(key));
+        const f = root.niri.focusWindow(Number(key));
         if (f && !f.ok) {
             console.log("niri: focus window failed: " + f.error);
             return;
         }
-        const r = niri.sendRawAction({
+        const r = root.niri.sendRawAction({
             "ToggleWindowFloating": {}
         });
         if (r && !r.ok)
@@ -207,8 +190,12 @@ Item {
     function pinKey(key: string): void {
     }
 
-    Component.onCompleted: {
-        if (typeof niri.windows.get !== "function")
+    function checkModel(): void {
+        if (root.niri && typeof root.niri.windows.get !== "function")
             console.log("niri: WindowModel.get() missing — apply patches/qml-niri-windowmodel-get.patch to qml-niri and reinstall libNiri.so");
     }
+
+    // The shared connection can arrive after this backend is created.
+    onNiriChanged: root.checkModel()
+    Component.onCompleted: root.checkModel()
 }

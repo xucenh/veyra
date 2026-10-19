@@ -103,15 +103,25 @@ PanelWindow {
     focusable: root.focusGrab
 
     // A popup "held" in the compositor sense: open, grabbing, not suspended
-    // (a tray menu owns focus while open). Drives both the grab and the niri
-    // keyboard-focus/click-catcher pair below.
+    // (a tray menu owns focus while open). Drives the Hyprland grab and the
+    // niri click-catcher below. Deliberately NOT the niri keyboard focus —
+    // see niriKeyboardHeld.
     readonly property bool grabbing: root.isOpen && root.focusGrab && !root.grabSuspended
 
+    // niri keyboard focus ignores grabSuspended. niri ungrabs ALL popups of a
+    // surface whenever the keyboard-focus surface changes (update_keyboard_focus
+    // -> PopupUngrabStrategy::All in niri.rs), and a menu's popup grab counts as
+    // focus staying on the grab ROOT surface. Dropping to None the moment a
+    // tray menu maps therefore dismissed it a few ms after it opened. Keeping
+    // Exclusive only ever re-affirms the current focus surface, so the menu
+    // survives. Hyprland still needs the suspend (its grab clears on the menu's
+    // focus steal), so only niri gets this variant.
+    readonly property bool niriKeyboardHeld: root.isOpen && root.focusGrab
     // Hyprland gets keyboard focus from HyprlandFocusGrab (loaded below).
     // niri has no grab protocol, so the surface itself asks for exclusive
     // keyboard focus while open — on-demand would leave keys dead until the
     // first click, which breaks every panel's type-to-filter.
-    WlrLayershell.keyboardFocus: (Session.isNiri && root.grabbing) ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: (Session.isNiri && root.niriKeyboardHeld) ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "quickshell-popups"
@@ -340,7 +350,8 @@ PanelWindow {
     // click-through instead of an invisible dead zone around the popup. niri
     // has no grab-cleared signal, so while its popup is open the mask is
     // dropped and `outsideCatcher` below takes every click the panel itself
-    // did not consume (see its comment).
+    // did not consume (see its comment). A suspended grab (tray menu open)
+    // restores the shell mask: the menu's own popup grab takes those clicks.
     //
     // While CLOSED the mask is empty: the surface stays mapped but must not
     // swallow clicks anywhere (bar, desktop, fullscreen windows).

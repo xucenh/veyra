@@ -6,12 +6,22 @@ import Niri
 // (Session.qml's string-URL Loader), so the `Niri` QML module and its plugin
 // are never loaded in a Hyprland session.
 //
-// Owns ONE `Niri` connection for the shell-wide bits: focused output, keyboard
-// layout and the plain window-key lookup used by Launcher/NotificationEntry.
-// The bar's Taskbar and Workspaces backends keep their own connections (their
-// data models are per-bar and self-contained).
+// Owns the shell's ONLY `Niri` connection. It serves the shell-wide bits
+// (focused output, keyboard layout, window-key lookup for
+// Launcher/NotificationEntry) AND every bar: TaskbarNiri/WorkspacesNiri bind
+// to `connection` instead of importing the module and dialling their own
+// socket. Measured before/after: 3 connections (6 IPC fds) at 1 screen -> 1
+// connection (2 fds); RAM delta is within noise, the win is no duplicated
+// window/workspace models or per-event re-parsing.
 Item {
     id: root
+
+    // The ONE niri IPC connection for the whole shell. The bar backends
+    // (TaskbarNiri/WorkspacesNiri) bind to this instead of opening their own:
+    // every `Niri {}` instance owns a separate socket plus a full copy of the
+    // window/workspace models and re-parses every event, so N bars used to
+    // cost 2N+1 connections. Null until this backend is loaded by Session.
+    readonly property var connection: niri
 
     // Bumped on every niri model/event change so bindings that read model ROWS
     // re-evaluate: `WorkspaceModel.get(i)` results are NOT observable, and a

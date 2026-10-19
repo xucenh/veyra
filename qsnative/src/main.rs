@@ -70,8 +70,7 @@ fn to_json(pairs: &[(String, String)]) -> String {
 
 fn read_json() -> Result<String, String> {
     let path = colors_path();
-    let text = fs::read_to_string(&path)
-        .map_err(|e| format!("read {}: {e}", path.display()))?;
+    let text = fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
     let pairs = parse(&text);
     if pairs.is_empty() {
         return Err(format!("no colors parsed from {}", path.display()));
@@ -146,7 +145,7 @@ fn spawn_detached_daemon() -> Result<(), String> {
                 return Err(std::io::Error::last_os_error());
             }
             match libc_fork() {
-                0 => Ok(()), // grandchild: the real daemon, reparented to init
+                0 => Ok(()),                         // grandchild: the real daemon, reparented to init
                 n if n > 0 => std::process::exit(0), // middle child exits at once
                 _ => Err(std::io::Error::last_os_error()),
             }
@@ -158,7 +157,9 @@ fn spawn_detached_daemon() -> Result<(), String> {
 }
 
 fn is_niri() -> bool {
-    env::var("NIRI_SOCKET").map(|v| !v.trim().is_empty()).unwrap_or(false)
+    env::var("NIRI_SOCKET")
+        .map(|v| !v.trim().is_empty())
+        .unwrap_or(false)
 }
 
 fn ensure_daemon(kind: &str) -> Result<(), String> {
@@ -167,17 +168,22 @@ fn ensure_daemon(kind: &str) -> Result<(), String> {
     // Compat shim: one daemon now owns every socket, so any dead subsystem
     // spawns the whole merged daemon.
     //
-    // nightlight (Hyprland CTM protocol) and kblayout (hyprctl) simply do not
-    // exist outside Hyprland: their sockets can never appear on niri, so a
-    // request for them is a no-op instead of a spawn loop.
-    if is_niri() && (kind == "nightlight" || kind == "kblayout") {
+    // kblayout drives `hyprctl`, which does not exist outside Hyprland: its
+    // socket can never appear on niri, so a request is a no-op instead of a
+    // spawn loop. nightlight works on both (CTM on Hyprland, wlr-gamma on
+    // niri), so it is always spawned.
+    if is_niri() && kind == "kblayout" {
         return Ok(());
     }
     let alive = match kind {
         "nightlight" => nightlight::ping(),
         "clipboard" => clipboard::ping(),
         "kblayout" => kblayout::ping(),
-        other => return Err(format!("unknown daemon {other:?} (nightlight|clipboard|kblayout)")),
+        other => {
+            return Err(format!(
+                "unknown daemon {other:?} (nightlight|clipboard|kblayout)"
+            ))
+        }
     };
     if alive.is_ok() {
         return Ok(());
@@ -187,12 +193,13 @@ fn ensure_daemon(kind: &str) -> Result<(), String> {
 
 fn ensure_all() -> Result<(), String> {
     // The normal boot path: the single daemon owns this session's sockets, so
-    // spawn it (detached) when any of them is dead. A niri session only needs
-    // the clipboard socket: nightlight and kblayout are Hyprland-only, and
-    // requiring them would respawn a daemon on every shell start for a socket
-    // that can never come up.
+    // spawn it (detached) when any of them is dead. A niri session has no
+    // kblayout socket (hyprctl does not exist there); requiring it would
+    // respawn a daemon on every shell start for a socket that can never come
+    // up. nightlight exists on both compositors.
     let alive = clipboard::ping().is_ok()
-        && (is_niri() || (nightlight::ping().is_ok() && kblayout::ping().is_ok()));
+        && nightlight::ping().is_ok()
+        && (is_niri() || kblayout::ping().is_ok());
     if alive {
         return Ok(());
     }
@@ -204,16 +211,20 @@ fn ensure_all() -> Result<(), String> {
 /// loop, and single-instance guard — only the process is shared, so a
 /// crash/debug story per subsystem is unchanged.
 ///
-/// The Hyprland-only subsystems (nightlight = CTM protocol, kblayout =
-/// hyprctl) are not started on a niri session: they cannot bind what they
-/// need and would only log failures. A subsystem that fails ANY other way
+/// The Hyprland-only subsystem (kblayout = hyprctl) is not started on a niri
+/// session: it cannot bind what it needs and would only log failures.
+/// nightlight runs on both (CTM on Hyprland, wlr-gamma-control on niri). A
+/// subsystem that fails ANY other way
 /// parks its own thread instead of killing the process, so a broken
 /// compositor-specific subsystem can never take clipboard history down with it.
 fn cmd_daemon() -> Result<(), String> {
-    let mut workers: Vec<(&str, fn() -> Result<(), String>)> =
-        vec![("watch", cmd_watch), ("settings-watch", settings::watch), ("clipboard", clipboard::daemon)];
+    let mut workers: Vec<(&str, fn() -> Result<(), String>)> = vec![
+        ("watch", cmd_watch),
+        ("settings-watch", settings::watch),
+        ("clipboard", clipboard::daemon),
+    ];
+    workers.push(("nightlight", nightlight::daemon));
     if !is_niri() {
-        workers.push(("nightlight", nightlight::daemon));
         workers.push(("kblayout", kblayout::daemon));
     }
     let mut handles = Vec::new();

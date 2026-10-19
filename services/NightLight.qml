@@ -5,21 +5,19 @@ import Quickshell
 import Quickshell.Io
 
 // Native blue-light filter. The actual colour transform is applied by the
-// `qsnative nightlight` daemon over Hyprland's CTM protocol; this singleton is
-// the UI-facing state (on/off + colour temperature) and the socket client.
+// `qsnative nightlight` daemon; this singleton is the UI-facing state
+// (on/off + colour temperature) and the socket client.
 //
 // Only colour temperature is exposed: a blue-light filter shifts the white
 // point away from blue (Kelvin), which is the health-relevant knob. Gamma and
 // screen brightness are NOT part of this feature.
 //
-// The filter is Hyprland's CTM protocol (`hyprland_ctm_control_manager_v1`),
-// which niri does not implement: `supported` is false there, so the socket is
-// never dialled (no retry/`ConnectionRefused` churn) and the qsnative daemon
-// does not even start the nightlight subsystem in that session.
+// Works on both compositors: Hyprland via `hyprland_ctm_control_manager_v1`
+// (3x3 CTM), niri via `zwlr_gamma_control_manager_v1` (per-output gamma LUT).
+// The daemon picks whichever the compositor advertises; the QML side is
+// identical, so the control center tile and panel are always available.
 Singleton {
     id: root
-
-    readonly property bool supported: !Session.isNiri
 
     readonly property string qsnative: Quickshell.shellDir + "/qsnative/target/release/qsnative"
 
@@ -59,27 +57,29 @@ Singleton {
 
     function toggle() {
         root.enabled = !root.enabled;
-        root.apply();
-        root.persist();
+        root.applyNow();
+        root.writeState();
     }
 
     function setEnabled(v) {
         root.enabled = v;
-        root.apply();
-        root.persist();
+        root.applyNow();
+        root.writeState();
     }
 
     function setTemperature(k) {
         root.temperature = Math.round(Math.max(root.minTemp, Math.min(root.maxTemp, k)));
-        if (root.enabled)
-            root.apply();
+        if (root.enabled) {
+            // Coalesce: a drag fires per pixel, but the daemon only needs the
+            // latest value ~30x/s. One socket write per pixel stuttered the UI.
+            pendingTemp = root.temperature;
+            applyTimer.restart();
+        }
         root.persist();
     }
 
     // Push the current state to the daemon. kelvin 0 means "off".
     function apply() {
-        if (!root.supported)
-            return;
         if (!sock.connected) {
             sock.connected = true;
             return;
@@ -88,12 +88,47 @@ Singleton {
         sock.flush();
     }
 
+    // Immediate push (toggle / preset / switch), cancelling any pending drag
+    // value so the fade target cannot be reverted by a stale write.
+    function applyNow() {
+        applyTimer.stop();
+        pendingTemp = -1;
+        root.apply();
+    }
+
+    // Writing the state file forks `sh`; doing that on every slider step was
+    // the drag stutter. Save once the user stops (or on a toggle, immediately).
     function persist() {
+        persistTimer.restart();
+    }
+
+    function writeState() {
         writer.command = ["sh", "-c",
             'printf "%s %s\\n" "$1" "$2" > "$3"',
             "sh", root.enabled ? "1" : "0", String(root.temperature),
             root.stateFile];
         writer.running = true;
+    }
+
+    property int pendingTemp: -1
+
+    Timer {
+        id: applyTimer
+        interval: 33
+        repeat: false
+        onTriggered: {
+            if (root.pendingTemp < 0)
+                return;
+            root.pendingTemp = -1;
+            root.apply();
+        }
+    }
+
+    Timer {
+        id: persistTimer
+        interval: 350
+        repeat: false
+        onTriggered: root.writeState()
     }
 
     Socket {
@@ -114,7 +149,7 @@ Singleton {
         id: retryTimer
         interval: 1500
         repeat: true
-        running: root.supported && !sock.connected
+        running: !sock.connected
         onTriggered: {
             if (!sock.connected)
                 sock.connected = true;

@@ -26,8 +26,10 @@ Item {
     property real contentWidth: columns * cellSize + (columns - 1) * cellGap + padding * 2
     property real contentHeight: Math.max(rows, 1) * cellSize + (Math.max(rows, 1) - 1) * cellGap + padding * 2
 
-    // Kept open while a tray menu is showing so focusing the menu doesn't
-    // dismiss the popup.
+    // Kept open while a tray menu is showing so the menu's focus steal doesn't
+    // clear the Hyprland grab. On niri this is a no-op by design: its keyboard
+    // focus stays on this surface (see PopupBase.niriKeyboardHeld) because any
+    // focus change there ungrabs every popup of the surface.
     property var currentMenuAnchor: null
     property bool menuOpen: false
 

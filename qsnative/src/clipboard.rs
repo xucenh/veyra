@@ -83,7 +83,13 @@ fn now_ms() -> i64 {
 fn snippet_of(text: &str) -> String {
     text.chars()
         .take(SNIPPET_CHARS)
-        .map(|c| if c == '\n' || c == '\r' || c == '\t' { ' ' } else { c })
+        .map(|c| {
+            if c == '\n' || c == '\r' || c == '\t' {
+                ' '
+            } else {
+                c
+            }
+        })
         .collect()
 }
 
@@ -196,7 +202,12 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Clip {
         _conn: &Connection,
         qh: &QueueHandle<Self>,
     ) {
-        if let wl_registry::Event::Global { name, interface, version } = event {
+        if let wl_registry::Event::Global {
+            name,
+            interface,
+            version,
+        } = event
+        {
             if interface == "wl_seat" {
                 let seat: wl_seat::WlSeat = registry.bind(name, version.min(7), qh, ());
                 let dev = state.manager.get_data_device(&seat, qh, ());
@@ -256,7 +267,7 @@ impl Dispatch<ExtDataControlDeviceV1, ()> for Clip {
             }
             ext_data_control_device_v1::Event::Selection { id } => {
                 state.pending_offer = None; // the event owns the handle now
-                // Drop the previous selection offer.
+                                            // Drop the previous selection offer.
                 if let Some(old) = state.cur_offer.take() {
                     old.destroy();
                 }
@@ -420,7 +431,9 @@ fn capture_offer(state: &mut Clip, conn: &Connection, offer: ExtDataControlOffer
     };
 
     // Re-copying the same content bumps it to the top instead of duplicating.
-    let res = state.db.execute("DELETE FROM clipboard WHERE sha1 = ?1", params![sha]);
+    let res = state
+        .db
+        .execute("DELETE FROM clipboard WHERE sha1 = ?1", params![sha]);
     if let Err(e) = res {
         eprintln!("qsnative clipboard: dedupe: {e}");
     }
@@ -485,7 +498,9 @@ fn send_list(state: &Clip, client: &mut UnixStream) {
     if let Ok(rows) = rows {
         for row in rows.flatten() {
             let (id, ctype, sha, file, ts, snippet) = row;
-            out.push_str(&format!("item\t{id}\t{ctype}\t{sha}\t{file}\t{ts}\t{snippet}\n"));
+            out.push_str(&format!(
+                "item\t{id}\t{ctype}\t{sha}\t{file}\t{ts}\t{snippet}\n"
+            ));
         }
     }
     out.push_str("done\n");
@@ -509,7 +524,11 @@ fn do_copy(state: &mut Clip, conn: &Connection, id: i64, qh: &QueueHandle<Clip>)
             return;
         }
     };
-    let mime = if ctype == "image" { MIME_IMAGE } else { MIME_TEXT };
+    let mime = if ctype == "image" {
+        MIME_IMAGE
+    } else {
+        MIME_TEXT
+    };
 
     let source = state.manager.create_data_source(qh, ());
     source.offer(mime.to_string());
@@ -549,11 +568,15 @@ fn handle_command(
             if let Some(id) = parts.next().and_then(|s| s.parse::<i64>().ok()) {
                 let file: Option<String> = state
                     .db
-                    .query_row("SELECT file FROM clipboard WHERE id = ?1", params![id], |r| {
-                        r.get(0)
-                    })
+                    .query_row(
+                        "SELECT file FROM clipboard WHERE id = ?1",
+                        params![id],
+                        |r| r.get(0),
+                    )
                     .ok();
-                let _ = state.db.execute("DELETE FROM clipboard WHERE id = ?1", params![id]);
+                let _ = state
+                    .db
+                    .execute("DELETE FROM clipboard WHERE id = ?1", params![id]);
                 if let Some(f) = file {
                     let _ = std::fs::remove_file(state.cache.join(f));
                 }
@@ -643,8 +666,7 @@ pub fn daemon() -> Result<(), String> {
     // them from the returned list (same as nightlight) and bind each seat.
     for g in globals.contents().clone_list() {
         if g.interface == "wl_seat" {
-            let seat: wl_seat::WlSeat =
-                globals.registry().bind(g.name, g.version.min(7), &qh, ());
+            let seat: wl_seat::WlSeat = globals.registry().bind(g.name, g.version.min(7), &qh, ());
             let dev = state.manager.get_data_device(&seat, &qh, ());
             state.seats.push(seat);
             state.devices.push(dev);
@@ -679,7 +701,9 @@ pub fn daemon() -> Result<(), String> {
         let mut dead: Vec<usize> = Vec::new();
         let n_clients = state.clients.len();
         for i in 0..n_clients {
-            let Some(mut client) = state.clients[i].take() else { continue };
+            let Some(mut client) = state.clients[i].take() else {
+                continue;
+            };
             let mut buf = [0u8; 1024];
             match client.read(&mut buf) {
                 Ok(0) => dead.push(i),
@@ -715,8 +739,16 @@ pub fn daemon() -> Result<(), String> {
         };
 
         let wayland_fd = guard.connection_fd().as_raw_fd();
-        let mut fds = vec![PollFd { fd: wayland_fd, events: POLLIN, revents: 0 }];
-        fds.push(PollFd { fd: listener_fd, events: POLLIN, revents: 0 });
+        let mut fds = vec![PollFd {
+            fd: wayland_fd,
+            events: POLLIN,
+            revents: 0,
+        }];
+        fds.push(PollFd {
+            fd: listener_fd,
+            events: POLLIN,
+            revents: 0,
+        });
         poll_fds(&mut fds, 100);
 
         if fds[0].revents & POLLIN != 0 {
@@ -748,8 +780,8 @@ pub fn daemon() -> Result<(), String> {
 /// fails here (see nightlight `ping` for why `connect()` alone is not enough).
 pub fn ping() -> Result<(), String> {
     let path = socket_path();
-    let mut stream = UnixStream::connect(&path)
-        .map_err(|e| format!("connect {}: {e}", path.display()))?;
+    let mut stream =
+        UnixStream::connect(&path).map_err(|e| format!("connect {}: {e}", path.display()))?;
     stream
         .set_read_timeout(Some(std::time::Duration::from_millis(500)))
         .map_err(|e| format!("set timeout: {e}"))?;
@@ -759,7 +791,13 @@ pub fn ping() -> Result<(), String> {
     stream.flush().map_err(|e| format!("flush: {e}"))?;
     let mut buf = [0u8; 16];
     match stream.read(&mut buf) {
-        Ok(n) if std::str::from_utf8(&buf[..n]).unwrap_or("").contains("pong") => Ok(()),
+        Ok(n)
+            if std::str::from_utf8(&buf[..n])
+                .unwrap_or("")
+                .contains("pong") =>
+        {
+            Ok(())
+        }
         Ok(_) => Err("unexpected ping reply".into()),
         Err(e) => Err(format!("read: {e}")),
     }

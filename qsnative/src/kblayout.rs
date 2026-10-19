@@ -301,7 +301,11 @@ extern "C" {
 const POLLIN: c_short = 0x0001;
 
 fn poll_readable(fd: c_int, timeout_ms: i32) -> bool {
-    let mut pfd = PollFd { fd, events: POLLIN, revents: 0 };
+    let mut pfd = PollFd {
+        fd,
+        events: POLLIN,
+        revents: 0,
+    };
     unsafe { poll(&mut pfd, 1, timeout_ms) > 0 && pfd.revents & POLLIN != 0 }
 }
 
@@ -318,7 +322,10 @@ fn serve_clients(listener: &UnixListener, clients: &mut Vec<UnixStream>) {
         match c.read(&mut buf) {
             Ok(0) => dead.push(i),
             Ok(n) => {
-                if std::str::from_utf8(&buf[..n]).unwrap_or("").contains("ping") {
+                if std::str::from_utf8(&buf[..n])
+                    .unwrap_or("")
+                    .contains("ping")
+                {
                     let _ = c.write_all(b"pong\n");
                 }
             }
@@ -384,7 +391,9 @@ pub fn daemon() -> Result<(), String> {
             Err(_) => {
                 attempt += 1;
                 if attempt >= 30 {
-                    eprintln!("qsnative kblayout: hyprctl unreachable after 30s, continuing undiscovered");
+                    eprintln!(
+                        "qsnative kblayout: hyprctl unreachable after 30s, continuing undiscovered"
+                    );
                     break;
                 }
                 std::thread::sleep(Duration::from_secs(1));
@@ -392,7 +401,10 @@ pub fn daemon() -> Result<(), String> {
         }
     }
 
-    eprintln!("qsnative kblayout: ready ({} keyboards)", st.keyboards.len());
+    eprintln!(
+        "qsnative kblayout: ready ({} keyboards)",
+        st.keyboards.len()
+    );
     let mut clients: Vec<UnixStream> = Vec::new();
     let mut hypr: Option<UnixStream> = None;
     let mut pending: Vec<u8> = Vec::new();
@@ -456,8 +468,8 @@ pub fn daemon() -> Result<(), String> {
 /// fails here (same reason as nightlight/clipboard `ping`).
 pub fn ping() -> Result<(), String> {
     let path = socket_path();
-    let mut stream = UnixStream::connect(&path)
-        .map_err(|e| format!("connect {}: {e}", path.display()))?;
+    let mut stream =
+        UnixStream::connect(&path).map_err(|e| format!("connect {}: {e}", path.display()))?;
     stream
         .set_read_timeout(Some(Duration::from_millis(500)))
         .map_err(|e| format!("set timeout: {e}"))?;
@@ -467,7 +479,13 @@ pub fn ping() -> Result<(), String> {
     stream.flush().map_err(|e| format!("flush: {e}"))?;
     let mut buf = [0u8; 16];
     match stream.read(&mut buf) {
-        Ok(n) if std::str::from_utf8(&buf[..n]).unwrap_or("").contains("pong") => Ok(()),
+        Ok(n)
+            if std::str::from_utf8(&buf[..n])
+                .unwrap_or("")
+                .contains("pong") =>
+        {
+            Ok(())
+        }
         Ok(_) => Err("unexpected ping reply".into()),
         Err(e) => Err(format!("read: {e}")),
     }

@@ -1,12 +1,11 @@
 import QtQuick
 
-import Niri
 import qs.services
 
-// Niri workspace data for one bar: one `Niri` IPC connection, projected into
-// plain `entries` for the compositor-agnostic WorkspaceStrip. Loaded only
-// under a niri session (see Workspaces.qml), so the `Niri` QML module is never
-// compiled on Hyprland (and vice versa).
+// Niri workspace data for one bar, projected into plain `entries` for the
+// compositor-agnostic WorkspaceStrip. Loaded only under a niri session (see
+// Workspaces.qml) and it does NOT import `Niri`: the one shared connection
+// lives in SessionNiri (`Session.ops.connection`), so a bar costs no socket.
 //
 // Memory-safety contract (same as the Hyprland backend / Taskbar): the strip
 // never touches plugin objects. `entries` is rebuilt as PLAIN data on every
@@ -30,48 +29,27 @@ Item {
     // Connection-level state only; `entries` below is the UI state.
     property int stateRevision: 0
 
-    Niri {
-        id: niri
-
-        Component.onCompleted: connect()
-
-        onConnected: retryTimer.stop()
-        onDisconnected: retryTimer.restart()
-        onErrorOccurred: (error) => {
-            console.log("niri: " + error);
-            retryTimer.restart();
-        }
-    }
-
-    // Single-shot retry: niri may not be up yet (or may restart) while the
-    // shell runs. Cancelled on success and on destruction/deactivation — the
-    // Loader in Workspaces.qml destroys this whole backend on a session swap,
-    // so no timer survives a backend that is gone.
-    Timer {
-        id: retryTimer
-        interval: 1500
-        repeat: false
-        onTriggered: niri.connect()
-    }
-
-    Component.onDestruction: retryTimer.stop()
+    // Shared connection owned by SessionNiri (see services/Session.qml): the
+    // whole shell keeps ONE niri socket, not one per bar. Null until the
+    // session backend is loaded, so the bindings below guard it.
+    readonly property var niri: Session.ops ? Session.ops.connection : null
 
     Connections {
-        target: niri
+        target: root.niri
         function onRawEventReceived(event) {
             root.stateRevision++;
         }
     }
 
     Connections {
-        target: niri
+        target: root.niri
         function onConnected() {
             root.stateRevision++;
         }
     }
 
     Connections {
-        target: niri.workspaces
+        target: root.niri ? root.niri.workspaces : null
         function onCountChanged() {
             root.stateRevision++;
         }
@@ -87,7 +65,9 @@ Item {
     readonly property var entries: {
         stateRevision;
         const out = [];
-        const model = niri.workspaces;
+        if (!root.niri)
+            return out;
+        const model = root.niri.workspaces;
         if (!model)
             return out;
         const count = model.count;
@@ -115,11 +95,13 @@ Item {
     }
 
     function activate(key: var) {
-        const model = niri.workspaces;
+        if (!root.niri)
+            return;
+        const model = root.niri.workspaces;
         // Gone since the snapshot (workspace closed, output moved): no-op.
         if (!model || model.indexOfId(key) < 0)
             return;
-        const result = niri.focusWorkspaceById(key);
+        const result = root.niri.focusWorkspaceById(key);
         if (result && !result.ok)
             console.log("niri: focus workspace failed: " + result.error);
     }

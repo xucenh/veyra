@@ -1,0 +1,6 @@
+night light for niri
+qsnative optimization per hyprland and niri
+panel monitor fix for niri
+tray icons menu fix for niri
+
+general memory usage optimization

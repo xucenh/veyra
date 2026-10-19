@@ -28,7 +28,7 @@ ShellRoot {
         }
     }
 
-    // Single qsnative daemon process: color watch + nightlight CTM + clipboard
+    // Single qsnative daemon process: color watch + nightlight + clipboard
     // history run as three threads in one detached binary (survives shell
     // reloads). One-shot `ensure-daemon` pings all sockets and spawns only
     // when something is dead — never `running: true` (a child daemon would
@@ -137,7 +137,9 @@ ShellRoot {
     // see the file), fully click-through unless a foreign panel is open.
     Variants {
         id: dismissCatchers
-        model: Quickshell.screens
+        // niri-only surface: an empty model means the object (and its layer
+        // surface) never exists at all on Hyprland.
+        model: Session.isNiri ? Quickshell.screens : []
         DismissCatcher {}
     }
 
@@ -148,6 +150,8 @@ ShellRoot {
     // IPC and never needs it (niri emits layout events itself).
     IpcHandler {
         target: "taskbar"
+        // Hyprland-only endpoint: never registered on niri.
+        enabled: !Session.isNiri
         function layoutsync(): void {
             if (Session.ops)
                 Session.ops.refreshWindows();
