@@ -8,6 +8,11 @@ Rectangle {
     property string label: ""
     property bool accent: false
 
+    // Exposed so a parent row can keep its own hover state layer while the
+    // pointer is over this button (overlapping MouseAreas: the button takes
+    // hover delivery, the row's own containsMouse goes false).
+    readonly property bool hovered: hover.containsMouse
+
     signal activated
 
     implicitWidth: Math.max(text.implicitWidth + 32, Math.round(barHeight * 2.4))

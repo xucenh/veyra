@@ -40,6 +40,9 @@ Item {
             return;
         }
         releaseTimer.stop();
+        // First open does the deferred boot work (index build, sqlite usage)
+        // before the list is reset, so the opening list is already ranked.
+        Launcher.ensureReady();
         Launcher.panelOpen = true;
         // Fresh query + first item selected every time it opens.
         Launcher.reset();

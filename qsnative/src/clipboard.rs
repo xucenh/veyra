@@ -49,8 +49,8 @@ fn socket_path() -> PathBuf {
     if let Ok(p) = std::env::var("QSNATIVE_CLIPBOARD_SOCK") {
         return PathBuf::from(p);
     }
-    let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into());
-    PathBuf::from(runtime).join("qsnative-clipboard.sock")
+    // Per-shell instance dir: another quickshell process gets its own dir.
+    crate::instance_dir().join("qsnative-clipboard.sock")
 }
 
 fn cache_dir() -> PathBuf {

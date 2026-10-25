@@ -141,20 +141,31 @@ Singleton {
         }
     }
 
-    Process {
-        id: restoreProc
-        command: [root.qsnative, "wallpaper", "get"]
-        running: true
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const p = this.text.trim();
-                if (p !== "") {
-                    root.current = p;
-                    // Republish: /tmp is wiped on reboot, so the copy the
-                    // greeter reads may be gone while the state survived.
-                    root.publishGreeter(p);
-                }
+    // Restore the saved path in-process (FileView, no qsnative fork): this is
+    // on the first-frame path, and the wallpaper background binds to it.
+    FileView {
+        id: stateView
+        path: (Quickshell.env("HOME") || "") + "/.config/quickshell/wallpaper.state"
+        onLoaded: {
+            const p = this.text().trim();
+            if (p !== "") {
+                root.current = p;
+                // Republish: /tmp is wiped on reboot, so the copy the
+                // greeter reads may be gone while the state survived.
+                republishTimer.restart();
             }
+        }
+    }
+
+    // The greeter copy is republished AFTER the first frames: it is two
+    // detached `install` forks plus a file copy, and nothing needs it while
+    // this shell is running (the greeter only runs before/after the session).
+    Timer {
+        id: republishTimer
+        interval: 3000
+        onTriggered: {
+            if (root.current !== "")
+                root.publishGreeter(root.current);
         }
     }
 

@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Notifications
+import qs.services
 import qs.components.Notifications
 
 // The notification daemon. Owns the NotificationServer, the tracked record
@@ -327,9 +328,33 @@ Singleton {
              + "UNIQUE(app, nid));";
     }
 
-    function ensureSchema() {
-        schemaProc.command = ["sqlite3", root.dbPath, root.schemaSql()];
-        schemaProc.running = true;
+    // ── Deferred history bootstrap ──
+    // One sqlite3 fork for BOTH the schema and the history read (was two),
+    // started after the first frames (Startup.warm) or immediately when the
+    // notification panel is opened. The NotificationServer itself still
+    // registers at boot — only the history/database work is delayed, so
+    // incoming notifications are received (and queued for persistence) as
+    // before.
+    property bool dbReady: false
+    property bool _dbStarted: false
+
+    function ensureLoaded() {
+        if (root._dbStarted)
+            return;
+        root._dbStarted = true;
+        loadProc.command = ["sqlite3", "-json", root.dbPath,
+            root.schemaSql()
+            + "SELECT nid,app,app_icon,summary,body,urgency,desktop,image,actions,ts "
+            + "FROM notifications ORDER BY id DESC;"];
+        loadProc.running = true;
+    }
+
+    Connections {
+        target: Startup
+        function onWarmChanged() {
+            if (Startup.warm)
+                root.ensureLoaded();
+        }
     }
 
     // Writes are serialized: starting a Process that is already running would
@@ -340,7 +365,9 @@ Singleton {
     }
 
     function pumpWrite() {
-        if (root.writeQueue.length === 0 || writeProc.running)
+        // The table is created by the deferred bootstrap below; every write
+        // that arrived before it stays queued and is flushed right after.
+        if (!root.dbReady || root.writeQueue.length === 0 || writeProc.running)
             return;
         writeProc.command = ["sqlite3", root.dbPath, root.writeQueue[0]];
         writeProc.running = true;
@@ -378,20 +405,6 @@ Singleton {
 
     function dbClear() {
         root.queueWrite("DELETE FROM notifications;");
-    }
-
-    function load() {
-        loadProc.command = ["sqlite3", "-json", root.dbPath,
-            "SELECT nid,app,app_icon,summary,body,urgency,desktop,image,actions,ts "
-            + "FROM notifications ORDER BY id DESC;"];
-        loadProc.running = true;
-    }
-
-    Process {
-        id: schemaProc
-        running: false
-        command: ["true"]
-        onExited: root.load()
     }
 
     Process {
@@ -435,6 +448,9 @@ Singleton {
                     root.entries = [...restored, ...root.entries];
                     root.revision++;
                 }
+                // Schema exists now: let anything queued during startup run.
+                root.dbReady = true;
+                root.pumpWrite();
             }
         }
     }
@@ -450,5 +466,7 @@ Singleton {
         }
     }
 
-    Component.onCompleted: ensureSchema()
+    // The database bootstrap is deferred (see ensureLoaded): history is not
+    // needed for the first frame, and the notification server is live either
+    // way. Startup.warm flips it; opening the panel can also trigger it early.
 }

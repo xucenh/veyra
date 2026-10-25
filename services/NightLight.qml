@@ -21,9 +21,12 @@ Singleton {
 
     readonly property string qsnative: Quickshell.shellDir + "/qsnative/target/release/qsnative"
 
+    // Per-shell instance dir, matching qsnative's instance_dir(): every
+    // quickshell process (this config or another project's) talks to ITS OWN
+    // daemon only.
     readonly property string sockPath: {
         const runtime = Quickshell.env("XDG_RUNTIME_DIR") || "/tmp";
-        return runtime + "/qsnative-nightlight.sock";
+        return runtime + "/qsnative-" + Quickshell.processId + "/qsnative-nightlight.sock";
     }
     readonly property string stateFile: {
         const home = Quickshell.env("HOME") || "";
@@ -163,23 +166,23 @@ Singleton {
     }
 
     // Restore persisted state at startup, then push it once connected.
-    Process {
-        id: restoreProc
-        command: ["sh", "-c", 'cat "$1" 2>/dev/null || true', "sh", root.stateFile]
-        running: true
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const parts = this.text.trim().split(/\s+/);
-                if (parts.length >= 1)
-                    root.enabled = parts[0] === "1";
-                if (parts.length >= 2) {
-                    const k = parseInt(parts[1], 10);
-                    if (!isNaN(k) && k > 0)
-                        root.temperature = k;
-                }
-                // Socket may already be connected by now; push.
-                root.apply();
+    // FileView reads it in-process — the old `sh -c cat` fork was pure boot
+    // cost. A missing file simply leaves the defaults; the socket's own
+    // onConnectedChanged pushes them to the daemon.
+    FileView {
+        id: stateFileView
+        path: root.stateFile
+        onLoaded: {
+            const parts = this.text().trim().split(/\s+/);
+            if (parts.length >= 1)
+                root.enabled = parts[0] === "1";
+            if (parts.length >= 2) {
+                const k = parseInt(parts[1], 10);
+                if (!isNaN(k) && k > 0)
+                    root.temperature = k;
             }
+            // Socket may already be connected by now; push the restored value.
+            root.apply();
         }
     }
 }

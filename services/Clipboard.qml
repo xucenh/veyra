@@ -19,9 +19,12 @@ Singleton {
 
     readonly property string qsnative: Quickshell.shellDir + "/qsnative/target/release/qsnative"
 
+    // Per-shell instance dir, matching qsnative's instance_dir(): every
+    // quickshell process (this config or another project's) talks to ITS OWN
+    // daemon only.
     readonly property string sockPath: {
         const runtime = Quickshell.env("XDG_RUNTIME_DIR") || "/tmp";
-        return runtime + "/qsnative-clipboard.sock";
+        return runtime + "/qsnative-" + Quickshell.processId + "/qsnative-clipboard.sock";
     }
 
     // Must match the daemon's cache_dir(): $XDG_CACHE_HOME/quickshell/clipboard.

@@ -1,7 +1,10 @@
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::fs::File;
+use std::os::unix::io::AsRawFd;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
@@ -15,6 +18,65 @@ const WALLPAPER_REL: &str = ".config/quickshell/wallpaper.state";
 const POLL: Duration = Duration::from_millis(1000);
 const TARGET: &str = "colors";
 const FUNC: &str = "update";
+
+/// PID of the quickshell process this qsnative belongs to (0 = unknown, legacy
+/// global paths). Set from `daemon <pid>` / `ensure-daemon <pid>`; a one-shot
+/// CLI can also pass it via `QSNATIVE_INSTANCE`.
+static SHELL_PID: AtomicU32 = AtomicU32::new(0);
+
+pub fn shell_pid() -> Option<u32> {
+    let pid = SHELL_PID.load(Ordering::Relaxed);
+    if pid != 0 {
+        return Some(pid);
+    }
+    env::var("QSNATIVE_INSTANCE").ok().and_then(|v| v.parse().ok())
+}
+
+fn parse_pid(arg: Option<String>) -> Option<u32> {
+    arg.and_then(|v| v.parse::<u32>().ok()).filter(|p| *p != 0)
+}
+
+fn runtime_dir() -> PathBuf {
+    PathBuf::from(env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into()))
+}
+
+fn instance_dir_for(pid: Option<u32>) -> PathBuf {
+    match pid {
+        Some(pid) => runtime_dir().join(format!("qsnative-{pid}")),
+        None => runtime_dir(),
+    }
+}
+
+/// Runtime directory of THIS shell's qsnative instance. Sockets live here, so
+/// two quickshell processes (this config + another project's) never share or
+/// fight over a socket: each pair owns `$XDG_RUNTIME_DIR/qsnative-<qs-pid>/`.
+/// No pid known (manual CLI) falls back to the old global paths.
+pub fn instance_dir() -> PathBuf {
+    instance_dir_for(shell_pid())
+}
+
+/// Remove instance dirs of shells that are no longer alive. The daemon exits
+/// via `std::process::exit` (its sockets cannot be unlinked there without
+/// signalling every thread), so this is the only cleanup point. Live shells —
+/// including a second quickshell project — are left untouched.
+fn prune_stale_instances() {
+    let Ok(entries) = fs::read_dir(runtime_dir()) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid) = name
+            .to_str()
+            .and_then(|n| n.strip_prefix("qsnative-"))
+            .and_then(|rest| rest.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        if shell_pid() != Some(pid) && !Path::new(&format!("/proc/{pid}")).exists() {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+}
 
 fn home() -> PathBuf {
     PathBuf::from(env::var("HOME").unwrap_or_else(|_| "/root".into()))
@@ -79,10 +141,19 @@ fn read_json() -> Result<String, String> {
 }
 
 fn push(json: &str) -> Result<(), String> {
-    let status = Command::new("qs")
-        .args(["ipc", "call", TARGET, FUNC, json])
-        .status()
-        .map_err(|e| format!("spawn qs: {e}"))?;
+    qs_ipc_call(TARGET, FUNC, json)
+}
+
+/// `qs ipc call`, pinned to OUR quickshell process when its pid is known, so a
+/// second shell instance never receives this instance's color/settings pushes.
+pub fn qs_ipc_call(target: &str, func: &str, json: &str) -> Result<(), String> {
+    let mut cmd = Command::new("qs");
+    cmd.arg("ipc");
+    if let Some(pid) = shell_pid() {
+        cmd.args(["--pid", &pid.to_string()]);
+    }
+    cmd.args(["call", target, func, json]);
+    let status = cmd.status().map_err(|e| format!("spawn qs: {e}"))?;
     if status.success() {
         Ok(())
     } else {
@@ -125,14 +196,27 @@ fn cmd_watch() -> Result<(), String> {
     }
 }
 
-fn spawn_detached_daemon() -> Result<(), String> {
+fn spawn_detached_daemon(pid: Option<u32>) -> Result<(), String> {
     // Detached spawn: double-fork + setsid so the daemon is reparented to
     // init, NOT a child of the shell. A QML `Process { running: true }`
     // daemon dies with every shell reload (both `qs` and `quickshell --reload`
     // tear down child processes), which was the alternating empty-state bug.
+    //
+    // It is still bound to the SHELL, not to the session: the pid is passed to
+    // the daemon, which exits as soon as that process is gone.
+    if let Some(pid) = pid {
+        // This instance's runtime dir can only hold leftovers from a previous
+        // daemon of the same pid (shell crash). Nothing is listening there or
+        // the ping above would have returned Ok, so start clean.
+        let _ = fs::remove_dir_all(instance_dir_for(Some(pid)));
+    }
     let exe = env::current_exe().map_err(|e| format!("current_exe: {e}"))?;
     let mut cmd = Command::new(exe);
-    cmd.args(["daemon"]);
+    cmd.arg("daemon");
+    if let Some(pid) = pid {
+        cmd.arg(pid.to_string());
+        cmd.env("QSNATIVE_INSTANCE", pid.to_string());
+    }
     cmd.stdin(std::process::Stdio::null());
     cmd.stdout(std::process::Stdio::null());
     cmd.stderr(std::process::Stdio::null());
@@ -188,7 +272,7 @@ fn ensure_daemon(kind: &str) -> Result<(), String> {
     if alive.is_ok() {
         return Ok(());
     }
-    spawn_detached_daemon()
+    spawn_detached_daemon(shell_pid())
 }
 
 fn ensure_all() -> Result<(), String> {
@@ -197,13 +281,14 @@ fn ensure_all() -> Result<(), String> {
     // kblayout socket (hyprctl does not exist there); requiring it would
     // respawn a daemon on every shell start for a socket that can never come
     // up. nightlight exists on both compositors.
+    prune_stale_instances();
     let alive = clipboard::ping().is_ok()
         && nightlight::ping().is_ok()
         && (is_niri() || kblayout::ping().is_ok());
     if alive {
         return Ok(());
     }
-    spawn_detached_daemon()
+    spawn_detached_daemon(shell_pid())
 }
 
 /// Merged daemon: watch + nightlight + clipboard as threads in ONE process.
@@ -218,6 +303,29 @@ fn ensure_all() -> Result<(), String> {
 /// parks its own thread instead of killing the process, so a broken
 /// compositor-specific subsystem can never take clipboard history down with it.
 fn cmd_daemon() -> Result<(), String> {
+    let dir = instance_dir();
+    fs::create_dir_all(&dir).map_err(|e| format!("mkdir {}: {e}", dir.display()))?;
+
+    // One daemon per shell instance. Two concurrent `ensure-daemon` calls could
+    // otherwise each win a different subsystem socket and both survive; the
+    // flock makes the loser exit before starting any thread.
+    match acquire_instance_lock(&dir) {
+        Some(lock) => std::mem::forget(lock), // keep the fd (and the lock) open for life
+        None => {
+            eprintln!(
+                "qsnative daemon: {} already owned by a live daemon; exiting",
+                dir.display()
+            );
+            return Ok(());
+        }
+    }
+
+    // qsnative cannot outlive its shell: the daemon is a child of nothing, so
+    // poll the pid it was spawned for and take every thread down with us.
+    if let Some(pid) = shell_pid() {
+        thread::spawn(move || shell_watchdog(pid));
+    }
+
     let mut workers: Vec<(&str, fn() -> Result<(), String>)> = vec![
         ("watch", cmd_watch),
         ("settings-watch", settings::watch),
@@ -254,6 +362,38 @@ fn cmd_daemon() -> Result<(), String> {
 extern "C" {
     fn setsid() -> i32;
     fn fork() -> i32;
+    fn flock(fd: i32, op: i32) -> i32;
+}
+
+const LOCK_EX: i32 = 2;
+const LOCK_NB: i32 = 4;
+
+fn acquire_instance_lock(dir: &Path) -> Option<File> {
+    let path = dir.join("daemon.lock");
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .open(&path)
+        .ok()?;
+    // SAFETY: valid fd, flock takes no pointers.
+    let locked = unsafe { flock(file.as_raw_fd(), LOCK_EX | LOCK_NB) } == 0;
+    if locked {
+        Some(file)
+    } else {
+        None
+    }
+}
+
+/// Exits the whole daemon (all subsystem threads) once the shell is gone.
+fn shell_watchdog(pid: u32) {
+    let proc = format!("/proc/{pid}");
+    loop {
+        thread::sleep(Duration::from_secs(1));
+        if !Path::new(&proc).exists() {
+            eprintln!("qsnative daemon: shell pid {pid} is gone; exiting");
+            std::process::exit(0);
+        }
+    }
 }
 
 fn libc_setsid() -> i32 {
@@ -289,8 +429,19 @@ fn main() {
         "read" => cmd_read(),
         "send" => cmd_send(),
         "watch" => cmd_watch(),
-        "daemon" => cmd_daemon(),
-        "ensure-daemon" => ensure_all(),
+        "daemon" => {
+            if let Some(pid) = parse_pid(env::args().nth(2)) {
+                SHELL_PID.store(pid, Ordering::Relaxed);
+            }
+            cmd_daemon()
+        }
+        "ensure-daemon" => {
+            let pid = parse_pid(env::args().nth(2));
+            if let Some(pid) = pid {
+                SHELL_PID.store(pid, Ordering::Relaxed);
+            }
+            ensure_all()
+        }
         "wallpaper" => match env::args().nth(2).as_deref() {
             Some("get") => wallpaper_get(),
             Some("set") => match env::args().nth(3) {
@@ -328,10 +479,16 @@ fn main() {
             },
             other => Err(format!("unknown settings mode {other:?} (get|set)")),
         },
-        "ensure" => match env::args().nth(2).as_deref() {
-            Some(kind @ ("nightlight" | "clipboard" | "kblayout")) => ensure_daemon(kind),
-            other => Err(format!("unknown ensure target {other:?} (nightlight|clipboard|kblayout)")),
-        },
+        "ensure" => {
+            let pid = parse_pid(env::args().nth(3));
+            if let Some(pid) = pid {
+                SHELL_PID.store(pid, Ordering::Relaxed);
+            }
+            match env::args().nth(2).as_deref() {
+                Some(kind @ ("nightlight" | "clipboard" | "kblayout")) => ensure_daemon(kind),
+                other => Err(format!("unknown ensure target {other:?} (nightlight|clipboard|kblayout)")),
+            }
+        }
         other => Err(format!(
             "unknown mode '{other}' (read|send|watch|daemon|wallpaper|nightlight|clipboard|kblayout|settings|ensure|ensure-daemon)"
         )),
@@ -341,3 +498,4 @@ fn main() {
         std::process::exit(1);
     }
 }
+

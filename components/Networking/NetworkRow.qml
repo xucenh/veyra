@@ -7,26 +7,42 @@ Rectangle {
 
     required property var network
     required property int barHeight
-    // True for remembered (last-seen) entries: plain snapshot data, no live
-    // object, so no edit/forget/reconnect actions — tap re-scans instead.
+    // True for cached (last-scan) entries: plain snapshot data with no live
+    // object, so edit/forget/reconnect are unavailable. Tapping one rescans
+    // and connects once the network reappears (handled by NetworkPanel).
     property bool stale: false
 
     signal connectRequested
-    signal reconnectRequested
     signal editRequested
     signal forgetRequested
 
-    readonly property bool connected: !!network && network.connected
-    readonly property bool known: !!network && network.known
-    readonly property bool busy: !!network && network.stateChanging
+    // Double negation on the WHOLE expression: cached rows are plain snapshot
+    // objects without these keys, and `!!network && network.connected` returns
+    // `undefined` for them (QML warns "Unable to assign [undefined] to bool").
+    readonly property bool connected: !!(network && network.connected)
+    readonly property bool known: !!(network && network.known)
+    readonly property bool busy: !!(network && network.stateChanging)
     readonly property bool secure: !!network && network.security !== WifiSecurityType.Open
-    readonly property real strength: network ? network.signalStrength : 0
+    readonly property real strength: {
+        if (!network)
+            return 0;
+        // Live WifiNetwork exposes signalStrength; cached snapshot entries
+        // (plain data) carry the last-seen value as `strength`.
+        if (network.signalStrength !== undefined)
+            return network.signalStrength;
+        return network.strength || 0;
+    }
 
     implicitHeight: Math.round(barHeight * 1.05)
     radius: height / 2
-    color: connected ? Colors.primary
-        : rowHover.containsMouse ? Colors.surface_container_high
-        : "transparent"
+    // Hover state layer stays on while the pointer is over one of the action
+    // buttons too (overlapping MouseAreas: the button takes hover delivery, so
+    // rowHover.containsMouse drops to false). Connected rows are permanently
+    // primary and ignore it.
+    color: root.connected ? Colors.primary
+        : (rowHover.containsMouse || editButton.hovered || forgetButton.hovered)
+            ? Colors.surface_container_high
+            : "transparent"
 
     // Declared before `content` so it sits underneath; the action buttons in
     // `content` stay clickable. A MouseArea declared after would cover them.
@@ -79,12 +95,11 @@ Rectangle {
             Text {
                 text: root.busy ? "connecting..."
                     : root.connected ? "connected"
-                    : root.stale ? (root.known ? "saved" : "out of range — tap to rescan")
                     : root.known ? "saved"
                     : root.secure ? "secured" : "open"
                 color: root.busy ? Colors.tertiary
                     : root.connected ? Colors.on_primary
-               : Colors.on_surface_variant
+                    : Colors.on_surface_variant
                 font.family: Fonts.regular
                 font.pixelSize: Math.round(root.barHeight * 0.32 * Settings.fontScale)
             }
@@ -96,23 +111,28 @@ Rectangle {
             spacing: 2
 
             IconButton {
-                barHeight: root.barHeight
-                glyph: "\u{f0450}"
-                visible: root.connected && !root.stale
-                onActivated: root.reconnectRequested()
-            }
-
-            IconButton {
+                id: editButton
                 barHeight: root.barHeight
                 glyph: "\u{f03eb}"
+                // On the primary (connected) row the default muted tint is
+                // nearly invisible; on_primary + a translucent state layer keep
+                // it readable.
+                tint: root.connected ? Colors.on_primary : Colors.on_surface_variant
+                hoverColor: root.connected
+                    ? Qt.rgba(Colors.on_primary.r, Colors.on_primary.g, Colors.on_primary.b, 0.12)
+                    : Colors.surface_container_highest
                 visible: (root.connected || root.known) && !root.stale
                 onActivated: root.editRequested()
             }
 
             IconButton {
+                id: forgetButton
                 barHeight: root.barHeight
                 glyph: "\u{f01b4}"
-                tint: Colors.error
+                tint: root.connected ? Colors.on_primary : Colors.error
+                hoverColor: root.connected
+                    ? Qt.rgba(Colors.on_primary.r, Colors.on_primary.g, Colors.on_primary.b, 0.12)
+                    : Colors.surface_container_highest
                 visible: root.known && !root.stale
                 onActivated: root.forgetRequested()
             }

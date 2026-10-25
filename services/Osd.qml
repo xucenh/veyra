@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Pipewire
+import qs.services
 
 // Backing state for the on-screen display. This singleton is purely a
 // listener: it watches the default audio sink/source (Pipewire) and the
@@ -140,6 +141,9 @@ Singleton {
     // ── Brightness (event based) ─────────────────────────────────────────
     // Brightness has no Pipewire-like API; read the sysfs backlight value and
     // reload it on kernel uevents so `brightnessctl` changes are observed.
+    // Detection (two forks: `sh` + `udevadm monitor`) waits for Startup.warm,
+    // i.e. after the first frames. The bar/volume OSD do not depend on it and
+    // the `show()` guard above already ignores the initial sync.
     property real brightness: 0
     property int maxBrightness: 0
     property string backlightDevice: ""
@@ -148,7 +152,7 @@ Singleton {
     Process {
         id: backlightDetect
         command: ["sh", "-c", "ls -1 /sys/class/backlight 2>/dev/null | head -n 1"]
-        running: true
+        running: Startup.warm
         stdout: StdioCollector {
             onStreamFinished: {
                 const dev = text.trim();
@@ -202,7 +206,7 @@ Singleton {
     Process {
         id: udevMonitor
         command: ["udevadm", "monitor", "--kernel", "--subsystem-match=backlight"]
-        running: root.backlightDevice !== ""
+        running: Startup.warm && root.backlightDevice !== ""
         stdout: SplitParser {
             onRead: data => {
                 if (data.includes("change"))

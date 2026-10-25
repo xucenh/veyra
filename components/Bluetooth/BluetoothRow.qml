@@ -61,9 +61,14 @@ Rectangle {
 
     implicitHeight: Math.round(barHeight * 1.05)
     radius: height / 2
-    color: connected ? Colors.primary
-        : rowHover.containsMouse ? Colors.surface_container_high
-        : "transparent"
+    // Hover state layer stays on while the pointer is over one of the action
+    // controls too (they take hover delivery, so rowHover.containsMouse drops to
+    // false). Connected rows are permanently primary and ignore it.
+    color: root.connected ? Colors.primary
+        : (rowHover.containsMouse || actionButton.hovered || busySpinner.hovered
+            || forgetButton.hovered || editButton.hovered)
+            ? Colors.surface_container_high
+            : "transparent"
 
     // Declared before `content` so it sits underneath; the action buttons in
     // `content` stay clickable. A MouseArea declared after would cover them.
@@ -135,6 +140,7 @@ Rectangle {
             spacing: 2
 
             ActionButton {
+                id: actionButton
                 anchors.verticalCenter: parent.verticalCenter
                 barHeight: root.barHeight
                 accent: root.connected
@@ -151,6 +157,7 @@ Rectangle {
             }
 
             Spinner {
+                id: busySpinner
                 anchors.verticalCenter: parent.verticalCenter
                 barHeight: root.barHeight
                 visible: root.busy
@@ -160,18 +167,29 @@ Rectangle {
             }
 
             IconButton {
+                id: forgetButton
                 anchors.verticalCenter: parent.verticalCenter
                 barHeight: root.barHeight
                 glyph: "\u{f01b4}"
-                tint: Colors.error
+                // Connected rows are `primary`; the muted/error tints vanish
+                // there, so use on_primary + a translucent state layer.
+                tint: root.connected ? Colors.on_primary : Colors.error
+                hoverColor: root.connected
+                    ? Qt.rgba(Colors.on_primary.r, Colors.on_primary.g, Colors.on_primary.b, 0.12)
+                    : Colors.surface_container_highest
                 visible: root.paired
                 onActivated: root.forgetRequested()
             }
 
             IconButton {
+                id: editButton
                 anchors.verticalCenter: parent.verticalCenter
                 barHeight: root.barHeight
                 glyph: "\u{f013}"
+                tint: root.connected ? Colors.on_primary : Colors.on_surface_variant
+                hoverColor: root.connected
+                    ? Qt.rgba(Colors.on_primary.r, Colors.on_primary.g, Colors.on_primary.b, 0.12)
+                    : Colors.surface_container_highest
                 onActivated: root.editRequested()
             }
         }

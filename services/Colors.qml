@@ -94,6 +94,36 @@ Singleton {
         revision++;
     }
 
+    // Read matugen.colors in-process for the first frame (no qsnative fork).
+    // The daemon's watch thread keeps pushing later regenerations over IPC
+    // (`colors update`), so this is only the initial synchronous-ish path.
+    function applyText(text) {
+        const data = ({});
+        let found = 0;
+        for (const raw of String(text || "").split("\n")) {
+            const line = raw.trim();
+            if (line === "" || line.startsWith("#"))
+                continue;
+            const sep = line.indexOf(":");
+            if (sep <= 0)
+                continue;
+            const key = line.slice(0, sep).trim();
+            const val = line.slice(sep + 1).trim();
+            if (key === "" || val === "")
+                continue;
+            data[key] = val;
+            found++;
+        }
+        if (found > 0)
+            root.applyJson(JSON.stringify(data));
+    }
+
+    FileView {
+        id: colorsFile
+        path: Quickshell.shellDir + "/matugen.colors"
+        onLoaded: root.applyText(this.text())
+    }
+
     IpcHandler {
         target: "colors"
         function update(json: string): void {

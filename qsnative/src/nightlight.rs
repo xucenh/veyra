@@ -234,8 +234,8 @@ fn socket_path() -> PathBuf {
     if let Ok(p) = std::env::var("QSNATIVE_NIGHTLIGHT_SOCK") {
         return PathBuf::from(p);
     }
-    let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into());
-    PathBuf::from(runtime).join("qsnative-nightlight.sock")
+    // Per-shell instance dir: another quickshell process gets its own dir.
+    crate::instance_dir().join("qsnative-nightlight.sock")
 }
 
 // ── Daemon ──────────────────────────────────────────────────────────────────

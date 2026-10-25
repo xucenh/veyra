@@ -4,10 +4,12 @@ import qs.services
 import qs.components.Networking
 import qs.components.Popups
 
-// Settings app: a normal OS window (FloatingWindow, managed by Hyprland like
-// any other application), NOT a layer-shell popup. Visibility is owned by
-// `Settings.visible` (`qs ipc call settings toggle`); closing the window
-// hides it instead of destroying state.
+// Settings app: a normal OS window (FloatingWindow, managed by the compositor
+// like any other application), NOT a layer-shell popup. Visibility is owned by
+// `Settings.visible` (`qs ipc call settings toggle`). shell.qml creates this
+// window through a `LazyLoader` on `Settings.visible`, so hiding it DESTROYS
+// the window (fresh wl_surface per open — see the Qt 6.12 note in AGENTS.md);
+// per-window UI state like the selected tab therefore resets on each open.
 //
 // Two vertical tabs share the window: `appearance` (today's bar/text/icons/
 // effects sections) and `mime` (system MIME database + default apps, owned by
@@ -53,11 +55,14 @@ FloatingWindow {
     // BEFORE `visible` flips, so parking focus on this plain item (never
     // IM-accepting → setFocusObject() skips the re-enable) makes Qt disable
     // the surface right there. Covers Esc, IPC/toggle (hide()) and the WM
-    // close (onClosed → hide()).
+    // close (onClosed → hide()). A combo popup must go too: shell.qml destroys
+    // this window right after `hiding`, and an open dropdown would be torn
+    // down mid-grab.
     Connections {
         target: Settings
         function onHiding() {
             inputSink.forceActiveFocus();
+            MimeApps.closeCombo();
         }
     }
 

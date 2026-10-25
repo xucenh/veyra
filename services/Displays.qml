@@ -429,7 +429,7 @@ Singleton {
             return;
         }
         root._bootStarted = true;
-        schemaProc.running = true;
+        bootProc.running = true;
     }
 
     Component.onCompleted: Qt.callLater(root.boot)
@@ -460,17 +460,14 @@ Singleton {
         }
     }
 
+    // Schema + stored rows in ONE sqlite3 fork (was two chained processes).
+    // Both statements are idempotent; `-json` only emits the SELECT result.
     Process {
-        id: schemaProc
-        command: ["sqlite3", root.dbPath, "CREATE TABLE IF NOT EXISTS displays(key TEXT PRIMARY KEY,name TEXT,description TEXT,make TEXT,model TEXT,serial TEXT,width INTEGER,height INTEGER,refresh REAL,scale REAL,x INTEGER,y INTEGER,is_default INTEGER,updated_at INTEGER);"]
-        onExited: exitCode => {
-            loadProc.running = true;
-        }
-    }
-
-    Process {
-        id: loadProc
-        command: ["sqlite3", "-json", root.dbPath, "SELECT key,name,description,make,model,serial,width,height,refresh,scale,x,y,is_default FROM displays;"]
+        id: bootProc
+        running: false
+        command: ["sqlite3", "-json", root.dbPath,
+            "CREATE TABLE IF NOT EXISTS displays(key TEXT PRIMARY KEY,name TEXT,description TEXT,make TEXT,model TEXT,serial TEXT,width INTEGER,height INTEGER,refresh REAL,scale REAL,x INTEGER,y INTEGER,is_default INTEGER,updated_at INTEGER);"
+            + "SELECT key,name,description,make,model,serial,width,height,refresh,scale,x,y,is_default FROM displays;"]
         stdout: StdioCollector {
             onStreamFinished: {
                 const t = this.text.trim();

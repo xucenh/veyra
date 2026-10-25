@@ -12,9 +12,12 @@ import qs.services
 // `mask` clips input to the shell so the rest is click-through.
 //
 // Lifecycle: Panels.current (services/Panels.qml) is the single source of
-// truth; shell.qml routes it to the focused bar's host. Content items are all
-// instantiated once and kept alive, so swap-back keeps search text, scroll
-// position and mode. Each content exposes:
+// truth; shell.qml routes it to the focused bar's host. Panel content is
+// created ON FIRST OPEN and kept alive afterwards (one Loader per panel), so
+// opening keeps search text, scroll position and mode, while startup only
+// compiles the bar itself instead of all thirteen panels on every monitor.
+// (Thirteen eagerly built panels per bar was the biggest part of the
+// battery-limited first-frame delay.) Each content exposes:
 //   contentWidth/contentHeight  size the host reads for the shell
 //   active: bool                driven by the host (replaces PopupBase.isOpen)
 //   host                        back-pointer for close()/openPanel()/suspendGrab()
@@ -39,38 +42,61 @@ PopupBase {
     // (or instantly if another swap/close lands mid-fade).
     property Item fadingItem: null
 
-    readonly property Item currentItem: {
-        switch (root.activeName) {
+    // Panel name -> Loader. Loaders are the lazy boundary: `active` is set
+    // once, on first use, and never cleared, so a panel's state survives
+    // closing the popup exactly like the old always-instantiated items.
+    function loaderFor(name: string): var {
+        switch (name) {
         case "media":
-            return mediaContent;
+            return mediaLoader;
         case "network":
-            return networkContent;
+            return networkLoader;
         case "bluetooth":
-            return bluetoothContent;
+            return bluetoothLoader;
         case "tray":
-            return trayContent;
+            return trayLoader;
         case "calendar":
-            return calendarContent;
+            return calendarLoader;
         case "launcher":
-            return launcherContent;
+            return launcherLoader;
         case "wallpapers":
-            return wallpaperContent;
+            return wallpaperLoader;
         case "notification":
         case "notifications":
-            return notificationContent;
+            return notificationLoader;
         case "power":
-            return powerContent;
+            return powerLoader;
         case "controlcenter":
-            return controlCenterContent;
+            return controlCenterLoader;
         case "nightlight":
-            return nightLightContent;
+            return nightLightLoader;
         case "clipboard":
-            return clipboardContent;
+            return clipboardLoader;
         case "display":
-            return displayContent;
-        default:
-            return null;
+            return displayLoader;
         }
+        return null;
+    }
+
+    // Materialize a panel SYNCHRONOUSLY before anything reads its size or
+    // flips its `active`. Loader.active is a direct property set, so the item
+    // exists by the time this returns (Loader loads non-async sources in the
+    // same call).
+    function ensureLoaded(name: string): void {
+        const loader = root.loaderFor(name);
+        if (!loader)
+            return;
+        if (!loader.active)
+            loader.active = true;
+        if (loader.item) {
+            loader.item.host = root;
+            loader.item.barHeight = root.barHeight;
+        }
+    }
+
+    readonly property Item currentItem: {
+        const loader = root.loaderFor(root.activeName);
+        return loader ? loader.item : null;
     }
 
     contentWidth: root.currentItem ? root.currentItem.contentWidth : 0
@@ -81,6 +107,8 @@ PopupBase {
     // pinned bar-centered; only the shell travels. Same name while open just
     // re-seats the shell; toggling closed is togglePanel's job.
     function openPanel(name: string, x: real) {
+        // Materialize before anything measures/owns this panel.
+        root.ensureLoaded(name);
         root.pendingX = x;
         root.anchorCenterX = -1;
         root.anchorItem = null;
@@ -117,6 +145,8 @@ PopupBase {
     function syncVisibility() {
         const items = root.contentItems();
         for (const entry of items) {
+            if (!entry.item)
+                continue;
             const show = entry.name === root.activeName;
             entry.item.visible = show;
             entry.item.opacity = 1;
@@ -126,19 +156,19 @@ PopupBase {
 
     function contentItems() {
         return [
-            { name: "media", item: mediaContent },
-            { name: "network", item: networkContent },
-            { name: "bluetooth", item: bluetoothContent },
-            { name: "tray", item: trayContent },
-            { name: "calendar", item: calendarContent },
-            { name: "launcher", item: launcherContent },
-            { name: "wallpapers", item: wallpaperContent },
-            { name: "notifications", item: notificationContent },
-            { name: "power", item: powerContent },
-            { name: "controlcenter", item: controlCenterContent },
-            { name: "nightlight", item: nightLightContent },
-            { name: "clipboard", item: clipboardContent },
-            { name: "display", item: displayContent }
+            { name: "media", item: mediaLoader.item },
+            { name: "network", item: networkLoader.item },
+            { name: "bluetooth", item: bluetoothLoader.item },
+            { name: "tray", item: trayLoader.item },
+            { name: "calendar", item: calendarLoader.item },
+            { name: "launcher", item: launcherLoader.item },
+            { name: "wallpapers", item: wallpaperLoader.item },
+            { name: "notifications", item: notificationLoader.item },
+            { name: "power", item: powerLoader.item },
+            { name: "controlcenter", item: controlCenterLoader.item },
+            { name: "nightlight", item: nightLightLoader.item },
+            { name: "clipboard", item: clipboardLoader.item },
+            { name: "display", item: displayLoader.item }
         ];
     }
 
@@ -172,6 +202,9 @@ PopupBase {
     // focus grab are never touched. stay=true skips the glide (in-place).
     function swapTo(name: string, stay: bool) {
         root.finalizeFade();
+        // The target panel may never have been opened in this shell; create it
+        // before the old content is deactivated so the size/fade math has it.
+        root.ensureLoaded(name);
         const old = root.currentItem;
         if (old)
             old.active = false;
@@ -252,6 +285,16 @@ PopupBase {
         }
     }
 
+    // Loaded panels outlive the Loader's own property bindings, so a bar-height
+    // change must be pushed to every already-created one (unloaded panels get
+    // the current value in ensureLoaded/onLoaded).
+    onBarHeightChanged: {
+        for (const entry of root.contentItems()) {
+            if (entry.item)
+                entry.item.barHeight = root.barHeight;
+        }
+    }
+
     NumberAnimation {
         id: fadeOut
         property: "opacity"
@@ -290,107 +333,162 @@ PopupBase {
         easing.type: Easing.OutCubic
     }
 
-    MediaPanel {
-        id: mediaContent
+    // Lazy panel boundary. `source` (not an inline component) keeps the file
+    // out of the boot-time QML compilation: only the panel the user opens is
+    // compiled, and once active it stays alive so state survives a close.
+    Loader {
+        id: mediaLoader
         anchors.fill: parent
-        visible: false
-        host: root
-        barHeight: root.barHeight
+        active: false
+        source: "MediaPanel.qml"
+        onLoaded: {
+            item.host = root;
+            item.barHeight = root.barHeight;
+            item.visible = false;
+        }
     }
 
-    NetworkPanel {
-        id: networkContent
+    Loader {
+        id: networkLoader
         anchors.fill: parent
-        visible: false
-        host: root
-        barHeight: root.barHeight
+        active: false
+        source: "NetworkPanel.qml"
+        onLoaded: {
+            item.host = root;
+            item.barHeight = root.barHeight;
+            item.visible = false;
+        }
     }
 
-    BluetoothPanel {
-        id: bluetoothContent
+    Loader {
+        id: bluetoothLoader
         anchors.fill: parent
-        visible: false
-        host: root
-        barHeight: root.barHeight
+        active: false
+        source: "BluetoothPanel.qml"
+        onLoaded: {
+            item.host = root;
+            item.barHeight = root.barHeight;
+            item.visible = false;
+        }
     }
 
-    TrayPanel {
-        id: trayContent
+    Loader {
+        id: trayLoader
         anchors.fill: parent
-        visible: false
-        host: root
-        barHeight: root.barHeight
+        active: false
+        source: "TrayPanel.qml"
+        onLoaded: {
+            item.host = root;
+            item.barHeight = root.barHeight;
+            item.visible = false;
+        }
     }
 
-    CalendarPanel {
-        id: calendarContent
+    Loader {
+        id: calendarLoader
         anchors.fill: parent
-        visible: false
-        host: root
-        barHeight: root.barHeight
+        active: false
+        source: "CalendarPanel.qml"
+        onLoaded: {
+            item.host = root;
+            item.barHeight = root.barHeight;
+            item.visible = false;
+        }
     }
 
-    LauncherPanel {
-        id: launcherContent
+    Loader {
+        id: launcherLoader
         anchors.fill: parent
-        visible: false
-        host: root
-        barHeight: root.barHeight
+        active: false
+        source: "LauncherPanel.qml"
+        onLoaded: {
+            item.host = root;
+            item.barHeight = root.barHeight;
+            item.visible = false;
+        }
     }
 
-    WallpaperPanel {
-        id: wallpaperContent
+    Loader {
+        id: wallpaperLoader
         anchors.fill: parent
-        visible: false
-        host: root
-        barHeight: root.barHeight
+        active: false
+        source: "WallpaperPanel.qml"
+        onLoaded: {
+            item.host = root;
+            item.barHeight = root.barHeight;
+            item.visible = false;
+        }
     }
 
-    NotificationPanel {
-        id: notificationContent
+    Loader {
+        id: notificationLoader
         anchors.fill: parent
-        visible: false
-        host: root
-        barHeight: root.barHeight
+        active: false
+        source: "NotificationPanel.qml"
+        onLoaded: {
+            item.host = root;
+            item.barHeight = root.barHeight;
+            item.visible = false;
+        }
     }
 
-    PowerPanel {
-        id: powerContent
+    Loader {
+        id: powerLoader
         anchors.fill: parent
-        visible: false
-        host: root
-        barHeight: root.barHeight
+        active: false
+        source: "PowerPanel.qml"
+        onLoaded: {
+            item.host = root;
+            item.barHeight = root.barHeight;
+            item.visible = false;
+        }
     }
 
-    ControlCenterPanel {
-        id: controlCenterContent
+    Loader {
+        id: controlCenterLoader
         anchors.fill: parent
-        visible: false
-        host: root
-        barHeight: root.barHeight
+        active: false
+        source: "ControlCenterPanel.qml"
+        onLoaded: {
+            item.host = root;
+            item.barHeight = root.barHeight;
+            item.visible = false;
+        }
     }
 
-    NightLightPanel {
-        id: nightLightContent
+    Loader {
+        id: nightLightLoader
         anchors.fill: parent
-        visible: false
-        host: root
-        barHeight: root.barHeight
+        active: false
+        source: "NightLightPanel.qml"
+        onLoaded: {
+            item.host = root;
+            item.barHeight = root.barHeight;
+            item.visible = false;
+        }
     }
 
-    ClipboardPanel {
-        id: clipboardContent
+    Loader {
+        id: clipboardLoader
         anchors.fill: parent
-        visible: false
-        host: root
-        barHeight: root.barHeight
+        active: false
+        source: "ClipboardPanel.qml"
+        onLoaded: {
+            item.host = root;
+            item.barHeight = root.barHeight;
+            item.visible = false;
+        }
     }
 
-    DisplayPanel {
-        id: displayContent
+    Loader {
+        id: displayLoader
         anchors.fill: parent
-        visible: false
-        host: root
-        barHeight: root.barHeight
+        active: false
+        source: "DisplayPanel.qml"
+        onLoaded: {
+            item.host = root;
+            item.barHeight = root.barHeight;
+            item.visible = false;
+        }
     }
 }

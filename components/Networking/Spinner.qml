@@ -14,6 +14,10 @@ Item {
     property real sizeFactor: 1.0
     property bool interactive: false
 
+    // Exposed so a parent row keeps its hover state layer over this spinner
+    // too (see ActionButton.hovered).
+    readonly property bool hovered: hover.containsMouse
+
     signal activated
 
     implicitWidth: Math.round(barHeight * 0.7 * sizeFactor)
@@ -36,6 +40,7 @@ Item {
     }
 
     MouseArea {
+        id: hover
         anchors.fill: parent
         enabled: root.interactive
         cursorShape: root.interactive ? Qt.PointingHandCursor : Qt.ArrowCursor

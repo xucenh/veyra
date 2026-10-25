@@ -1,7 +1,6 @@
 use std::env;
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
 use std::thread;
 use std::time::{Duration, SystemTime};
 
@@ -26,15 +25,7 @@ fn mtime(path: &PathBuf) -> Option<SystemTime> {
 }
 
 fn push(json: &str) -> Result<(), String> {
-    let status = Command::new("qs")
-        .args(["ipc", "call", TARGET, FUNC, json])
-        .status()
-        .map_err(|e| format!("spawn qs: {e}"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(format!("qs ipc call failed: {status}"))
-    }
+    crate::qs_ipc_call(TARGET, FUNC, json)
 }
 
 pub fn get() -> Result<(), String> {

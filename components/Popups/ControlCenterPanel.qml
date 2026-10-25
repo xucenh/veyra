@@ -96,9 +96,16 @@ Item {
         return root.wifiDetail;
     }
 
+    // Name of the connected device shown under the glyph, "" when none is
+    // connected. An audio device wins (headphones are what the tile is for);
+    // otherwise the first connected device.
     readonly property string bluetoothDetail: {
         if (!BluetoothStatus.enabled || BluetoothStatus.connectedCount === 0)
             return "";
+        for (const d of BluetoothStatus.connectedDevices) {
+            if (BluetoothStatus.isAudio(d))
+                return d.name || d.deviceName || "";
+        }
         const d = BluetoothStatus.connectedDevices[0];
         return d ? (d.name || d.deviceName || "") : "";
     }

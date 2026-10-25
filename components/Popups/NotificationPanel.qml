@@ -25,6 +25,9 @@ Item {
 
     onActiveChanged: {
         if (active) {
+            // History may still be waiting for Startup.warm; the panel must
+            // never open empty just because it beat the background load.
+            Notifications.ensureLoaded();
             Notifications.markSeen();
             Notifications.suppressToasts();
         }

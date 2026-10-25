@@ -220,7 +220,11 @@ Singleton {
     onAppsChanged: rebuildTimer.restart()
 
     // ── Full MIME index (one python3 fork) ──
+    // Deliberately NOT started at shell boot: it reads ~1100 XML files and the
+    // result is only used by the settings window's MIME tab. SettingsWindow
+    // calls this when that tab is opened, so the boot path stays free of it.
     function ensureIndex() {
+        root.rebuildEntries();
         if (!root.ready && !indexProc.running)
             indexProc.running = true;
     }
@@ -517,7 +521,8 @@ Singleton {
     }
 
     Component.onCompleted: {
+        // Cheap desktop-entry map only. The expensive MIME index is lazy
+        // (ensureIndex, called by the settings window's MIME tab).
         root.rebuildEntries();
-        root.ensureIndex();
     }
 }

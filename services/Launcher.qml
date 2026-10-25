@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.services
 
 // Application index for the launcher.
 //
@@ -136,7 +137,7 @@ Singleton {
             + root.sqlQuote(id) + ",1," + Date.now() + ")"
             + " ON CONFLICT(app_id) DO UPDATE SET count=count+1,last_used=excluded.last_used;";
 
-        if (usageProc.running)
+        if (!root.usageReady || usageProc.running)
             root.pendingUsage = sql;
         else
             root.runUsage(sql);
@@ -270,7 +271,10 @@ Singleton {
 
     Process {
         id: terminalProc
-        running: true
+        // Started by ensureReady() on the first panel open, not at boot: it is
+        // a shell fork whose result is only needed when launching a terminal
+        // app.
+        running: false
         command: ["sh", "-c",
             'for t in "$TERMINAL" kitty foot alacritty wezterm ghostty xterm; do '
             + '[ -n "$t" ] && command -v "$t" >/dev/null && { command -v "$t"; exit 0; }; done']
@@ -398,21 +402,48 @@ Singleton {
 
     // Usage table in the shared DB (idempotent; busy_timeout avoids transient
     // "database is locked" when the notification writer holds the file).
+    // Schema + read run as ONE sqlite3 fork, and only when the launcher is
+    // first opened (boot used to pay for them before the bar was visible).
+    property bool usageReady: false
+
     function ensureUsageSchema() {
-        usageSchemaProc.command = ["sqlite3", root.dbPath,
+        usageSchemaProc.command = ["sqlite3", "-json", root.dbPath,
             "PRAGMA busy_timeout=3000;"
             + "CREATE TABLE IF NOT EXISTS launcher_usage ("
             + "app_id TEXT PRIMARY KEY,"
             + "count INTEGER NOT NULL DEFAULT 0,"
-            + "last_used INTEGER NOT NULL DEFAULT 0);"];
+            + "last_used INTEGER NOT NULL DEFAULT 0);"
+            + "SELECT app_id,count FROM launcher_usage;"];
         usageSchemaProc.running = true;
+    }
+
+    function applyUsage(text) {
+        let rows = [];
+        try { rows = JSON.parse(String(text || "").trim() || "[]"); } catch (e) { rows = []; }
+        const map = ({});
+        for (const r of rows) {
+            if (r && r.app_id)
+                map[r.app_id] = typeof r.count === "number" ? r.count : 0;
+        }
+        root.usageById = map;
+        root.refilter();
     }
 
     Process {
         id: usageSchemaProc
         running: false
         command: ["true"]
-        onExited: root.loadUsage()
+        stdout: StdioCollector {
+            onStreamFinished: root.applyUsage(this.text)
+        }
+        onExited: {
+            root.usageReady = true;
+            if (root.pendingUsage !== "") {
+                const sql = root.pendingUsage;
+                root.pendingUsage = "";
+                Qt.callLater(() => root.runUsage(sql));
+            }
+        }
     }
 
     Process {
@@ -428,34 +459,9 @@ Singleton {
         }
     }
 
-    Process {
-        id: usageLoadProc
-        running: false
-        command: ["true"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                let rows = [];
-                try { rows = JSON.parse(this.text.trim() || "[]"); } catch (e) { rows = []; }
-                const map = ({});
-                for (const r of rows) {
-                    if (r && r.app_id)
-                        map[r.app_id] = typeof r.count === "number" ? r.count : 0;
-                }
-                root.usageById = map;
-                root.refilter();
-            }
-        }
-    }
-
-    function loadUsage() {
-        usageLoadProc.command = ["sqlite3", "-json", root.dbPath,
-            "SELECT app_id,count FROM launcher_usage;"];
-        usageLoadProc.running = true;
-    }
-
     // `DesktopEntries.applications` fills in one entry at a time and notifies
     // per entry, so rebuilding directly would re-sort and re-fork fzf hundreds
-    // of times during startup. Coalesce into a single rebuild.
+    // of times. Coalesce into a single rebuild.
     Timer {
         id: rebuildTimer
         interval: 250
@@ -463,10 +469,44 @@ Singleton {
         onTriggered: root.rebuild()
     }
 
-    Component.onCompleted: {
-        rebuildTimer.restart();
-        ensureUsageSchema();
+    // The launcher's boot work (desktop-entry index build, sqlite usage read,
+    // terminal lookup) is deferred to the first panel open. The index stays
+    // reactive through onAppsChanged, so an app installed while the shell runs
+    // still appears without any extra rescan here.
+    property bool _readyStarted: false
+
+    function ensureReady() {
+        if (root._readyStarted)
+            return;
+        root._readyStarted = true;
+        root.rebuild();
+        root.ensureUsageSchema();
+        root.ensureTerminal();
     }
-    onAppsChanged: rebuildTimer.restart()
+
+    // The taskbar tooltip's "open in terminal" action also reads
+    // `Launcher.terminal` without opening the launcher, so this must resolve
+    // after the first frames even if the panel is never opened. Gated on
+    // Startup.warm (one small `sh` fork), or started early by ensureReady().
+    function ensureTerminal() {
+        if (!terminalProc.running)
+            terminalProc.running = true;
+    }
+
+    Connections {
+        target: Startup
+        function onWarmChanged() {
+            if (Startup.warm)
+                root.ensureTerminal();
+        }
+    }
+
+    // DesktopEntries fills in progressively at boot; only coalesce rebuilds
+    // once the launcher has actually been opened. Before that there is no
+    // consumer for the index and rebuilding would re-fork fzf during startup.
+    onAppsChanged: {
+        if (root._readyStarted)
+            rebuildTimer.restart();
+    }
     onUsageByIdChanged: root.refilter()
 }

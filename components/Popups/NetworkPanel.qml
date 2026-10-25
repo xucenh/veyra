@@ -19,6 +19,11 @@ Item {
     property string view: "list"
     property var editTarget: null
 
+    // SSID of a cached-row tap waiting for a rescan. Cached rows are plain
+    // snapshot data with no live network object to connect, so the tap starts
+    // a scan and this remembers what to connect once the network reappears.
+    property string pendingConnect: ""
+
     readonly property int gap: 12
     readonly property int padding: 16
 
@@ -26,8 +31,10 @@ Item {
     readonly property int maxListHeight: Math.round(barHeight * 9)
 
     readonly property bool listActive: NetStatus.ready
-    // Live scan results first, then last-seen (stale) entries remembered by
-    // NetStatus so the list survives the end of a scan.
+    // Live scan results first, then the last-seen cache NetStatus keeps so the
+    // list survives the end of a scan. Sorted in groups: connected, then
+    // saved/known, then everything else; strongest first inside a group, then
+    // by name so the order is stable across refreshes.
     readonly property var displayNetworks: {
         const live = NetStatus.wifiDevice ? NetStatus.wifiDevice.networks.values : [];
         const seen = ({});
@@ -38,6 +45,23 @@ Item {
             if (s && s.name && !seen[s.name])
                 out.push(s);
         }
+
+        const rank = n => n.connected ? 0 : (n.known ? 1 : 2);
+        // Cached entries (plain data) keep the last-seen value as `strength`.
+        const strengthOf = n => n.signalStrength !== undefined
+            ? n.signalStrength : (n.strength || 0);
+
+        out.sort((a, b) => {
+            const ra = rank(a);
+            const rb = rank(b);
+            if (ra !== rb)
+                return ra - rb;
+            const sa = strengthOf(a);
+            const sb = strengthOf(b);
+            if (sa !== sb)
+                return sb - sa;
+            return String(a.name || "").localeCompare(String(b.name || ""));
+        });
         return out;
     }
     readonly property int networkCount: displayNetworks.length
@@ -51,15 +75,22 @@ Item {
     // PopupBase animates the shell height, so list/editor swaps ease in.
     property real contentHeight: (root.view === "edit" && editLoader.item ? editLoader.item.implicitHeight : layout.implicitHeight) + root.padding * 2
 
-    // No scan here: discovery starts only when wifi is turned on
-    // (NetStatus consumes scanOnReady) or via the manual refresh button.
-    // Opening the panel just lists live + remembered networks. Also leave the
-    // editor on close so the panel always reopens on the network list.
+    // Opening the panel never refreshes the list: NetStatus keeps the results
+    // of the background scan that runs when the shell starts (or when wifi is
+    // turned on), so the networks are already there. ensureDiscovery() only
+    // bootstraps a scan when that cache is still empty (e.g. the panel is
+    // opened before the startup scan fired). The refresh button is the only
+    // update path after that. Closing stops a running scan and leaves the
+    // editor, so the panel always reopens on the network list.
     onActiveChanged: {
-        if (!active) {
-            NetStatus.stopScan();
-            root.closeEditor();
+        if (active) {
+            NetStatus.ensureNmcli();
+            NetStatus.ensureDiscovery();
+            return;
         }
+        root.pendingConnect = "";
+        NetStatus.stopScan();
+        root.closeEditor();
     }
 
     function focusFirst() {
@@ -73,6 +104,45 @@ Item {
     function closeEditor() {
         view = "list";
         editTarget = null;
+    }
+
+    // Resolve a cached-row tap: connect as soon as a rescan brings the network
+    // back. Mirrors the live-row tap (secured + unknown asks for the password
+    // through the editor first).
+    function tryPendingConnect() {
+        if (root.pendingConnect === "" || !NetStatus.wifiDevice)
+            return;
+        const want = root.pendingConnect;
+        for (const n of NetStatus.wifiDevice.networks.values) {
+            if (n.name !== want)
+                continue;
+            root.pendingConnect = "";
+            if (n.security !== WifiSecurityType.Open && !n.known)
+                root.openEditor(n);
+            else
+                n.connect();
+            return;
+        }
+    }
+
+    // Live networks reappearing after a rescan: check for the pending tap.
+    Connections {
+        target: NetStatus.wifiDevice ? NetStatus.wifiDevice.networks : null
+
+        function onValuesChanged() {
+            root.tryPendingConnect();
+        }
+    }
+
+    // Scan window ended without the network showing up: drop the pending tap
+    // so a later reopen cannot connect out of nowhere.
+    Connections {
+        target: NetStatus
+
+        function onScanningChanged() {
+            if (!NetStatus.scanning)
+                root.pendingConnect = "";
+        }
     }
 
     Column {
@@ -239,9 +309,10 @@ Item {
                 stale: !!modelData && modelData.stale === true
 
                 onConnectRequested: {
-                    // Remembered (stale) rows have no live object: re-scan to
-                    // bring them back, then tap again to connect.
+                    // Cached (last-scan) rows have no live object: remember the
+                    // SSID, rescan, and connect as soon as it reappears.
                     if (stale) {
+                        root.pendingConnect = modelData.name;
                         NetStatus.startScan();
                         return;
                     }
@@ -249,10 +320,6 @@ Item {
                         root.openEditor(modelData);
                     else
                         modelData.connect();
-                }
-                onReconnectRequested: {
-                    modelData.disconnect();
-                    Qt.callLater(() => modelData.connect());
                 }
                 onEditRequested: root.openEditor(modelData)
                 onForgetRequested: modelData.forget()

@@ -379,6 +379,9 @@ PanelWindow {
         anchors.fill: parent
         visible: Session.isNiri && root.grabbing
         enabled: visible
+        // Any button dismisses, not just left: a right/middle click outside is
+        // still a click outside (Hyprland's grab clears on all of them).
+        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
         onClicked: root.close()
     }
 

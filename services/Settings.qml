@@ -51,8 +51,9 @@ Singleton {
     // Emitted right BEFORE `visible` flips false. The window uses it to park
     // keyboard focus on a plain item while it is still mapped — Wayland's
     // text-input-v3 plugin only releases its "focused surface" on a
-    // focus-object change made while that surface is alive (see
-    // SettingsWindow / the "Wayland text-input focus" section in AGENTS.md).
+    // focus-object change made while that surface is alive (see SettingsWindow).
+    // shell.qml DESTROYS the window right after this (fresh wl_surface per open,
+    // see the Qt 6.12 crash note in AGENTS.md).
     signal hiding()
 
     function show(): void {
@@ -64,11 +65,28 @@ Singleton {
         root.hiding();
         root.visible = false;
     }
+    // Rapid super+comma presses (key repeat, double tap) fire one
+    // `qs ipc call settings toggle` per repeat, and mapping then unmapping the
+    // settings window inside the same frames is exactly the Qt 6.12 Wayland
+    // crash window (see AGENTS.md). A toggle that arrives before the previous
+    // open/close has settled is DROPPED and restarts the timer, so a whole key
+    // repeat burst collapses into the single action of its first press (hold =
+    // open; release, wait, press again = close) and the surface can never be
+    // mapped/unmapped in the same frames. The timer starts after the action, so
+    // the first open's window creation time does not eat into the cooldown.
+    property bool _settling: false
+
     function toggle(): void {
+        if (root._settling) {
+            settleTimer.restart();
+            return;
+        }
         if (root.visible)
             root.hide();
         else
             root.show();
+        root._settling = true;
+        settleTimer.restart();
     }
 
     function clampInt(v, lo, hi) {
@@ -216,6 +234,13 @@ Singleton {
     }
 
     Timer {
+        id: settleTimer
+        interval: 400
+        repeat: false
+        onTriggered: root._settling = false
+    }
+
+    Timer {
         id: persistTimer
         interval: 300
         repeat: false
@@ -231,12 +256,17 @@ Singleton {
         running: false
     }
 
-    Process {
-        id: restoreProc
-        command: [root.qsnative, "settings", "get"]
-        running: true
-        stdout: StdioCollector {
-            onStreamFinished: root.applyJson(this.text)
+    // Restore in-process (FileView, no qsnative fork): settings are needed for
+    // the very first bar frame, so this must not wait on a process spawn.
+    // In-process writes still go through qsnative (`settings set`), and its
+    // watch thread pushes later changes back over IPC.
+    FileView {
+        id: settingsFile
+        path: (Quickshell.env("HOME") || "") + "/.config/quickshell/settings.json"
+        onLoaded: {
+            const t = this.text().trim();
+            if (t !== "")
+                root.applyJson(t);
         }
     }
 

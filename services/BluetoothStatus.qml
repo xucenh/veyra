@@ -19,7 +19,20 @@ Singleton {
     // with "Resource Not Ready". Gate everything on this.
     readonly property bool ready: adapterState === BluetoothAdapterState.Enabled
 
-    readonly property var connectedDevices: Bluetooth.devices.values
+    // Devices of the default adapter that are CURRENTLY connected. Filtered on
+    // purpose: `Bluetooth.devices.values` is every device the stack knows, so
+    // using it here made the control-center tile label whichever device came
+    // first (idle or not) and made `hasAudioConnected` true with no audio
+    // device actually connected.
+    readonly property var connectedDevices: {
+        const src = adapter ? adapter.devices.values : [];
+        const out = [];
+        for (const d of src) {
+            if (d.connected)
+                out.push(d);
+        }
+        return out;
+    }
     readonly property var knownDevices: adapter ? adapter.devices.values : []
     readonly property int connectedCount: connectedDevices.length
     readonly property int knownCount: knownDevices.length
@@ -70,23 +83,27 @@ Singleton {
         return iconDir + "/bluetooth-on.svg";
     }
 
-    // Connected first, then paired/bonded, then available; alphabetical inside
-    // each group. Reading device fields inside the binding makes the list
+    // Same grouping as the wifi panel: connected first, then saved/known
+    // (paired, bonded or trusted), then the rest of the discovered devices;
+    // alphabetical inside a group (Bluetooth exposes no signal strength to
+    // rank by). Reading device fields inside the binding makes the list
     // re-evaluate when a device connects/pairs/renames.
     readonly property var sortedDevices: {
         if (!adapter)
             return [];
         const arr = adapter.devices.values.slice();
+
+        const rank = d => d.connected
+            ? 0
+            : ((d.paired || d.bonded || d.trusted) ? 1 : 2);
+        const nameOf = d => String(d.name || d.deviceName || "");
+
         arr.sort((a, b) => {
-            if (a.connected !== b.connected)
-                return a.connected ? -1 : 1;
-            const ap = a.paired || a.bonded;
-            const bp = b.paired || b.bonded;
-            if (ap !== bp)
-                return ap ? -1 : 1;
-            const an = (a.name || a.deviceName || "").toLowerCase();
-            const bn = (b.name || b.deviceName || "").toLowerCase();
-            return an.localeCompare(bn);
+            const ra = rank(a);
+            const rb = rank(b);
+            if (ra !== rb)
+                return ra - rb;
+            return nameOf(a).localeCompare(nameOf(b));
         });
         return arr;
     }

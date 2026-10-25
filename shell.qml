@@ -19,23 +19,25 @@ ShellRoot {
 
     readonly property string qsnative: Quickshell.shellDir + "/qsnative/target/release/qsnative"
 
-    Process {
-        id: readProcess
-        command: [qsnative, "read"]
-        running: true
-        stdout: StdioCollector {
-            onStreamFinished: Colors.applyJson(this.text)
-        }
-    }
+    // Colors are read in-process by the Colors singleton (FileView on
+    // matugen.colors) so the theme is ready without waiting on a process
+    // spawn; qsnative's daemon still watches the file and pushes changes.
 
     // Single qsnative daemon process: color watch + nightlight + clipboard
     // history run as three threads in one detached binary (survives shell
-    // reloads). One-shot `ensure-daemon` pings all sockets and spawns only
-    // when something is dead — never `running: true` (a child daemon would
-    // die with every reload, the old alternating empty-state bug).
+    // reloads). One-shot `ensure-daemon <pid>` pings all sockets and spawns
+    // only when something is dead — never `running: true` (a child daemon
+    // would die with every reload, the old alternating empty-state bug).
+    //
+    // The pid binds the pair ONE WAY ONLY: the daemon watches /proc/<pid> and
+    // exits as soon as this shell dies. The shell does not monitor the daemon
+    // (no revive loop) — if qsnative dies, its sockets just stop answering and
+    // the QML clients retry. The sockets live in a per-pid runtime dir, so a
+    // second quickshell process (another project) gets its own daemon and its
+    // own sockets instead of fighting over the global ones.
     Process {
         id: qsnativeDaemon
-        command: [qsnative, "ensure-daemon"]
+        command: [qsnative, "ensure-daemon", "" + Quickshell.processId]
         running: true
     }
 
@@ -83,22 +85,53 @@ ShellRoot {
     // push (`settings update`) always lands.
     readonly property var settingsService: Settings
 
+    // Launcher service: instantiate at boot so its `Startup.warm` terminal
+    // lookup runs even if the panel is never opened — the taskbar tooltip's
+    // "open in terminal" action reads Launcher.terminal. The app index and
+    // SQLite usage stay lazy (`Launcher.ensureReady()` on first open).
+    readonly property var launcherService: Launcher
+
+    // Startup staging: keep the singleton (and its phase timers) alive from the
+    // first tick. Heavy boot-time work hangs off `Startup.warm`/`settled`
+    // instead of running while the first frames are still being built.
+    readonly property var startupService: Startup
+
     // Display manager: instantiate at boot so stored rows auto-apply through
     // the session backend before the first panel open.
     readonly property var displaysService: Displays
 
-    // MIME defaults: instantiate at boot so the full type index (python3,
-    // one fork) is ready before the settings tab opens.
-    readonly property var mimeAppsService: MimeApps
+    // MIME defaults are NOT instantiated here: the full type index is a python
+    // fork plus ~1100 XML reads, and only the settings window's MIME tab needs
+    // it. SettingsWindow calls `MimeApps.ensureIndex()` when that tab opens
+    // (see services/MimeApps.qml), so startup stays free of it.
 
-    SettingsWindow {}
+    // Settings window: created when `Settings.visible` flips true and DESTROYED
+    // (not just hidden) when it flips false. A destroyed window destroys its
+    // wl_surface, so every open gets a fresh surface with an empty output list —
+    // Qt 6.12 keeps stale QPlatformScreen pointers in that list after a monitor
+    // hotplug and crashes on the next screen-change event (see AGENTS.md);
+    // reusing one long-lived toplevel accumulates that state, recreating it
+    // does not. `active` load/destroy is synchronous; the window itself still
+    // hides itself first via `visible: Settings.visible`.
+    LazyLoader {
+        active: Settings.visible
+        SettingsWindow {}
+    }
 
     // Pre-warm screencopy so the lock screen's first frame capture succeeds
     // (backend init fails if the first capture happens while locked).
-    ScreencopyView {
-        visible: false
-        captureSource: Quickshell.screens.length > 0 ? Quickshell.screens[0] : null
-        live: false
+    // Deliberately AFTER `Startup.settled`: creating this pulls a full output
+    // frame through the GPU and was one of the most expensive boot steps on
+    // battery. The lock screen is idle-locked after 10 minutes, so a 3 s
+    // warm-up is long before the first real capture; locking within the first
+    // three seconds is the only (accepted) edge case.
+    LazyLoader {
+        active: Startup.settled
+        ScreencopyView {
+            visible: false
+            captureSource: Quickshell.screens.length > 0 ? Quickshell.screens[0] : null
+            live: false
+        }
     }
 
     WlSessionLock {
