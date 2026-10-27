@@ -284,16 +284,23 @@ PanelWindow {
     // Focus sink for close() — must stay a plain Item.
     //
     // Wayland text-input bookkeeping (Qt 6.12 qtbase plugin): the plugin only
-    // clears its "focused surface" via disableSurface(), and that only runs on
-    // a focus-object change while the window still maps its wl_surface and
-    // still owns keyboard focus. Hiding straight from a focused text field
-    // skipped it (the surface died first), so the dead surface stayed
-    // registered and the NEXT popup open logged "Trying to enable <surface>
-    // but <surface> has focus". Parking focus here — before `isOpen` flips and
-    // the grab releases — runs the disable while everything is still alive.
-    // A plain Item never accepts input methods (no ItemAcceptsInputMethod
-    // flag), so setFocusObject() skips the re-enable branch and the surface is
-    // actually released. PopupHost re-runs content.focusFirst() on every open,
+    // clears its "focused surface" via disableSurface(), and that only runs
+    // while the window still maps its wl_surface and still owns keyboard
+    // focus. Hiding straight from a focused text field skipped it (the surface
+    // died first), so the dead surface stayed registered and the NEXT popup
+    // open logged "Trying to enable <surface> but <surface> has focus".
+    //
+    // Parking focus on this plain Item is necessary but NOT sufficient:
+    // QWaylandInputContext::setFocusObject() only enables/disables when the
+    // focus WINDOW changed, and ours does not (the popup surface keeps
+    // keyboard focus until `isOpen` flips). The disable branch lives in
+    // QWaylandInputContext::update(), so close() pokes it explicitly with
+    // Qt.inputMethod.update(). A plain Item accepts no input methods, so that
+    // update() sees `!inputMethodAccepted()` and really calls disableSurface()
+    // before the surface goes away. Without the explicit update the stale
+    // m_focusedSurface survives even the compositor's later leave event
+    // (QWaylandTextInputv3::leave() does not clear it), so every subsequent
+    // open warns again. PopupHost re-runs content.focusFirst() on every open,
     // so panel fields regain focus as usual.
     Item {
         id: inputSink
@@ -302,7 +309,6 @@ PanelWindow {
     function close() {
         if (!isOpen)
             return;
-        inputSink.forceActiveFocus();
         isOpen = false;
         closeTimer.start();
     }

@@ -204,16 +204,16 @@ Item {
             Row {
                 width: parent.width
                 spacing: 6
-                visible: root.entry && root.entry.actions.length > 0
+                visible: root.entry && root.entry.shownActions.length > 0
 
                 Repeater {
-                    model: root.entry ? root.entry.actions : []
+                    model: root.entry ? root.entry.shownActions : []
 
                     delegate: Rectangle {
                         id: actionBtn
                         required property var modelData
                         height: 26
-                        width: actionRow.width + 18
+                        width: actionLabel.implicitWidth + 18
                         radius: height / 2
                         color: actionArea.containsMouse ? Colors.primary : Colors.surface_container_highest
 
@@ -224,27 +224,15 @@ Item {
                             }
                         }
 
-                        Row {
-                            id: actionRow
+                        // No icon slot: an unresolvable identifier left a dead
+                        // 12 px gap that read as an empty placeholder.
+                        Text {
+                            id: actionLabel
                             anchors.centerIn: parent
-                            spacing: 5
-
-                            IconImage {
-                                id: actionIcon
-                                anchors.verticalCenter: parent.verticalCenter
-                                implicitSize: 12
-                                source: root.entry ? root.entry.actionIconSource(actionBtn.modelData.identifier) : ""
-                                visible: source !== "" && status !== Image.Error
-                            }
-
-                            Text {
-                                id: actionLabel
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: actionBtn.modelData.text || ""
-                                color: actionArea.containsMouse ? Colors.on_primary : Colors.on_surface
-                                font.family: Fonts.regular
-                                font.pixelSize: Math.round(11 * Settings.fontScale)
-                            }
+                            text: actionBtn.modelData.text || ""
+                            color: actionArea.containsMouse ? Colors.on_primary : Colors.on_surface
+                            font.family: Fonts.regular
+                            font.pixelSize: Math.round(11 * Settings.fontScale)
                         }
 
                         MouseArea {
@@ -347,7 +335,8 @@ Item {
             radius: height / 2
             width: Math.max(0, (parent.width - 22) * (root.entry && root.entry.progress >= 0 ? root.entry.progress / 100 : (root.entry ? root.entry.progressFraction : 0)))
             color: root.entry && root.entry.progress >= 0 ? Colors.tertiary : root.urgencyColor
-            visible: root.entry && !root.entry.isCritical && !root.entry.resident && root.entry.toastState === "visible"
+            visible: root.entry && root.entry.timeout > 0 && !root.entry.isCritical
+                && !root.entry.resident && root.entry.toastState === "visible"
         }
 
         HoverHandler {

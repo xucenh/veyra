@@ -119,6 +119,19 @@ and only its own QML module/plugin is ever loaded.
   surface on any keyboard-focus change, so a menu died ms after opening when
   the focus dropped to `None`. Keep niri focus gated on `niriKeyboardHeld`, not
   on `grabbing`.
+- Wayland text-input-v3 bookkeeping: Qt 6.12's
+  `QWaylandInputContext::update()` is the only path that calls
+  `disableSurface()`, and only while the surface is mapped + keyboard-focused;
+  `setFocusObject()` alone does nothing when the focus WINDOW is unchanged.
+  `PopupBase.close()` therefore parks focus on the plain `inputSink` AND calls
+  `Qt.inputMethod.update(Qt.ImQueryAll)` before `isOpen` flips. Keep both:
+  `QWaylandTextInputv3::leave()` does not clear Qt's stale `m_focusedSurface`,
+  so a missing disable makes every later popup open log "Trying to enable
+  <surface> but <surface> has focus" / "Trying to disable ... 0x0 is focused".
+- SNI watcher warning is silenced on purpose at the top of `shell.qml`
+  (`QT_LOGGING_RULES` pragma): Telegram re-registers a tray item from a bus
+  connection that is already gone at boot. Remove the rule when debugging the
+  tray; the other messages in that category are startup DBus failures.
 - Qt 6.12 Wayland crash (upstream, NOT this config): every crash dir under
   `~/.cache/quickshell/crashes/` carries the same stack —
   `QPlatformScreen::screen()` inside
@@ -146,6 +159,29 @@ and only its own QML module/plugin is ever loaded.
   `RegionSelect` (screenshot area), `LockSurface` (lock/unlock), `ToastHost`
   (maps on first toast), plus the hotplug event itself for every mapped
   surface.
+- Notifications (`services/Notifications.qml` + `components/Notifications/`)
+  semantics, learned from dux-shell:
+  - The sender's `expireTimeout` wins over our 5 s default. Quickshell exposes
+    the freedesktop value in **seconds** (`-1` = server default, `0` = never),
+    so the entry converts with `* 1000`; Critical + resident never count down.
+    A sticky toast has `timeout === 0`, which also hides the countdown bar.
+  - Duplicate burst guard: identical app+summary+body within `dedupBurstMs`
+    (4 s) bumps the existing record (promotes it to the list top, restarts its
+    countdown unless hovered) and the new notification is dropped via
+    `tracked = false` — the server closes it itself when the handler returns.
+  - `transient` = toast only: no panel row, no DB, owned by `ephemeral` and
+    released (`releaseEphemeral`: `removing` first, then destroy) once the
+    toast is gone, so nothing leaks a tracked Notification.
+  - Critical bypasses DND; everything else is recorded but not toasted.
+  - Waiting toasts are capped (`maxQueue` 12, oldest waiting dropped, record
+    kept) and eviction prefers a toast the pointer is not on.
+  - History is capped at 100 rows in BOTH directions: the in-memory list trims
+    (and destroys the dropped records) and the SQLite load prunes
+    `id NOT IN (... LIMIT 100)`. Before this the DB grew forever.
+  - The panel is keyboard driven (no text field): ↑/↓/Home/End move a
+    `selectedIndex`, Enter = `open()` (default action else raise app), Delete =
+    remove. Rows show the selection as a primary outline.
+
 - Startup staging (`services/Startup.qml`): the bar + wallpaper come FIRST.
   Anything not needed for the first frames must hang off `Startup.warm`
   (~0.8 s) or `Startup.settled` (~3 s, chained 2.2 s after warm so a slow
@@ -170,6 +206,12 @@ and only its own QML module/plugin is ever loaded.
     greeter wallpaper republish is deferred 3 s.
   - `Displays` schema+rows and `Launcher` usage schema+rows are each a single
     `sqlite3` fork instead of two chained processes.
+  - NEVER put `PRAGMA` (or any row-emitting statement) in a `sqlite3 -json`
+    command that is parsed by `JSON.parse`: `-json` prints one array PER
+    statement, so `PRAGMA busy_timeout=3000` prefixed `[{"timeout":3000}]`
+    onto the SELECT array and the parse threw — the launcher usage counts
+    silently loaded as empty and reset on every restart. Set the timeout with
+    `-cmd ".timeout 3000"` (prints nothing); `CREATE TABLE` is fine.
   Rule for new work: if it is only needed when the user opens something, make
   it lazy in that panel/service; if it is preparatory, gate it on a
   `Startup` phase. Do not reintroduce eager panel instances or boot-time

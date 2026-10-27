@@ -13,7 +13,21 @@ Item {
 
     required property var entry
 
+    // Keyboard selection (Panel arrows/Enter/Delete). Material state layer:
+    // primary tint + outline, text stays readable.
+    property bool selected: false
+
+    // Collapsed rows are text only (body capped at 3 lines). Anything beyond
+    // that — a full body, the notification image, the inline reply — is behind
+    // the expand button, so a card is never taller than a regular one.
     property bool expanded: false
+
+    readonly property bool hasImage: entry ? entry.imageSource() !== "" : false
+    readonly property bool hasReply: entry ? (entry.hasInlineReply && entry.live) : false
+    readonly property bool canExpand: root.hasImage || root.hasReply || bodyText.truncated
+
+    // Recycled delegates keep their state: a different record starts collapsed.
+    onEntryChanged: root.expanded = false
 
     readonly property string urgencyColor: entry && entry.isCritical ? Colors.error : (entry && entry.urgency === NotificationUrgency.Low ? Colors.outline : Colors.primary)
     readonly property string cleanBody: entry ? String(entry.body || "").replace(/<img\b[^>]*>/gi, "") : ""
@@ -26,8 +40,15 @@ Item {
         height: layout.implicitHeight + 20
         radius: 24
         color: entry && entry.isCritical ? Qt.rgba(Colors.error.r, Colors.error.g, Colors.error.b, 0.12) : Colors.surface_container_high
-        border.width: entry && entry.isCritical ? 1 : 0
-        border.color: Colors.error
+        border.width: root.selected || (entry && entry.isCritical) ? 1 : 0
+        border.color: root.selected ? Colors.primary : Colors.error
+
+        Behavior on border.width {
+            enabled: Settings.animationsEnabled
+            NumberAnimation {
+                duration: 120
+            }
+        }
 
         Column {
             id: layout
@@ -65,7 +86,11 @@ Item {
                 }
 
                 Text {
-                    width: parent.width - 16 - 8 - relText.width - 8 - expandBtn.width - 8 - removeBtn.width - 8
+                    // The expand button is conditional: reserving its width
+                    // while hidden left a dead gap before the delete icon.
+                    width: parent.width - 16 - 8 - relText.width - 8
+                        - (expandBtn.visible ? expandBtn.width + 8 : 0)
+                        - removeBtn.width - 8
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.entry ? (root.entry.app || "notification") : ""
                     color: Colors.on_surface_variant
@@ -83,7 +108,7 @@ Item {
                     font.pixelSize: Math.round(11 * Settings.fontScale)
                 }
 
-                // Expand toggle, only when the body actually overflows.
+                // Expand toggle: long body, an image, or an inline reply.
                 Rectangle {
                     id: expandBtn
                     width: 22
@@ -91,7 +116,7 @@ Item {
                     radius: width / 2
                     anchors.verticalCenter: parent.verticalCenter
                     color: expandArea.containsMouse ? Colors.surface_container_highest : "transparent"
-                    visible: bodyText.truncated || root.expanded
+                    visible: root.canExpand || root.expanded
 
                     Text {
                         anchors.centerIn: parent
@@ -121,7 +146,9 @@ Item {
 
                     Text {
                         anchors.centerIn: parent
-                        text: "\u{f01b4}"
+                        // Cross, not the trash glyph: f01b4 carries a wide left
+                        // bearing in this font and sat off-center in the pill.
+                        text: "\u{f0156}"
                         color: removeArea.containsMouse ? Colors.error : Colors.on_surface_variant
                         font.family: Fonts.icons
                         font.pixelSize: Math.round(13 * Settings.fontScale)
@@ -171,12 +198,14 @@ Item {
             }
 
             Rectangle {
-                width: Math.min(parent.width, 200)
+                // Compact thumbnail (120x68), only while expanded: the full-size
+                // image was what made these rows tower over the rest.
+                width: Math.min(parent.width, 120)
                 height: Math.round(width * 9 / 16)
                 radius: 8
                 clip: true
                 color: Colors.surface_container
-                visible: root.entry && root.entry.imageSource() !== ""
+                visible: root.expanded && root.hasImage
 
                 Image {
                     anchors.fill: parent
@@ -184,8 +213,8 @@ Item {
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
                     cache: false
-                    sourceSize.width: 400
-                    sourceSize.height: 225
+                    sourceSize.width: 240
+                    sourceSize.height: 136
 
                     Text {
                         anchors.centerIn: parent
@@ -217,16 +246,16 @@ Item {
             Row {
                 width: parent.width
                 spacing: 6
-                visible: root.entry && root.entry.actions.length > 0
+                visible: root.entry && root.entry.shownActions.length > 0
 
                 Repeater {
-                    model: root.entry ? root.entry.actions : []
+                    model: root.entry ? root.entry.shownActions : []
 
                     delegate: Rectangle {
                         id: actionBtn
                         required property var modelData
                         height: 26
-                        width: actionRow.width + 18
+                        width: actionText.implicitWidth + 18
                         radius: height / 2
                         color: actionArea.containsMouse ? Colors.primary : Colors.surface_container_highest
 
@@ -237,26 +266,15 @@ Item {
                             }
                         }
 
-                        Row {
-                            id: actionRow
+                        // No icon slot: an unresolvable identifier left a dead
+                        // 12 px gap that read as an empty placeholder.
+                        Text {
+                            id: actionText
                             anchors.centerIn: parent
-                            spacing: 5
-
-                            IconImage {
-                                anchors.verticalCenter: parent.verticalCenter
-                                implicitSize: 12
-                                source: root.entry ? root.entry.actionIconSource(actionBtn.modelData.identifier) : ""
-                                visible: source !== "" && status !== Image.Error
-                            }
-
-                            Text {
-                                id: actionText
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: actionBtn.modelData.text || ""
-                                color: actionArea.containsMouse ? Colors.on_primary : Colors.on_surface
-                                font.family: Fonts.regular
-                                font.pixelSize: Math.round(11 * Settings.fontScale)
-                            }
+                            text: actionBtn.modelData.text || ""
+                            color: actionArea.containsMouse ? Colors.on_primary : Colors.on_surface
+                            font.family: Fonts.regular
+                            font.pixelSize: Math.round(11 * Settings.fontScale)
                         }
 
                         MouseArea {
@@ -277,7 +295,7 @@ Item {
             Row {
                 width: parent.width
                 spacing: 6
-                visible: root.entry && root.entry.hasInlineReply && root.entry.live
+                visible: root.expanded && root.hasReply
 
                 Rectangle {
                     width: parent.width - replySend.width - 6

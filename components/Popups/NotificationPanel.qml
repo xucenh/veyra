@@ -23,6 +23,35 @@ Item {
     property real contentWidth: 380
     property real contentHeight: column.implicitHeight + padding * 2
 
+    // Keyboard selection. The panel has no text field, so the arrows walk the
+    // list, Enter opens the record, Delete removes it.
+    property int selectedIndex: 0
+
+    function clampedIndex() {
+        return Math.max(0, Math.min(root.selectedIndex, Notifications.count - 1));
+    }
+
+    function select(i) {
+        if (Notifications.count === 0) {
+            root.selectedIndex = 0;
+            return;
+        }
+        root.selectedIndex = ((i % Notifications.count) + Notifications.count) % Notifications.count;
+        list.positionViewAtIndex(root.selectedIndex, ListView.Contain);
+    }
+
+    function openSelected() {
+        const e = Notifications.entries[root.clampedIndex()];
+        if (e)
+            e.open();
+    }
+
+    function dismissSelected() {
+        const e = Notifications.entries[root.clampedIndex()];
+        if (e)
+            Qt.callLater(() => Notifications.remove(e));
+    }
+
     onActiveChanged: {
         if (active) {
             // History may still be waiting for Startup.warm; the panel must
@@ -30,6 +59,7 @@ Item {
             Notifications.ensureLoaded();
             Notifications.markSeen();
             Notifications.suppressToasts();
+            root.selectedIndex = 0;
         }
     }
 
@@ -52,6 +82,22 @@ Item {
             height: 0
             focus: root.active
             Keys.onEscapePressed: root.host.close()
+            Keys.onDownPressed: root.select(root.selectedIndex + 1)
+            Keys.onUpPressed: root.select(root.selectedIndex - 1)
+            // Qt's Keys attached type has no onHomePressed/onEndPressed
+            // signals (only onPressed); referencing them fails to compile.
+            Keys.onPressed: event => {
+                if (event.key === Qt.Key_Home) {
+                    root.select(0);
+                    event.accepted = true;
+                } else if (event.key === Qt.Key_End) {
+                    root.select(Notifications.count - 1);
+                    event.accepted = true;
+                }
+            }
+            Keys.onReturnPressed: root.openSelected()
+            Keys.onEnterPressed: root.openSelected()
+            Keys.onDeletePressed: root.dismissSelected()
         }
 
         Row {
@@ -145,9 +191,11 @@ Item {
 
             delegate: NotificationRow {
                 required property var modelData
+                required property int index
 
                 width: list.width
                 entry: modelData
+                selected: root.active && index === root.clampedIndex()
             }
         }
     }

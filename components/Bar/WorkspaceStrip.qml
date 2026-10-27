@@ -171,7 +171,17 @@ Item {
             y: (root.height - height) / 2
             x: root.slotXAt(pill.index)
             radius: height / 2
-            color: "transparent"
+            // Material state layer: inactive pills get a surface tint on hover.
+            // The pill is already a full pill/circle (radius = height/2).
+            color: (!pill.active && pillArea.containsMouse) ? Colors.surface_container_highest : "transparent"
+
+            Behavior on color {
+                enabled: Settings.animationsEnabled
+                ColorAnimation {
+                    duration: 150
+                    easing.type: Easing.InOutQuad
+                }
+            }
 
             transform: Translate {
                 x: pill.introOffset
@@ -252,7 +262,10 @@ Item {
             }
 
             MouseArea {
+                id: pillArea
+
                 anchors.fill: parent
+                hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onClicked: root.activated(pill.entryKey)
             }

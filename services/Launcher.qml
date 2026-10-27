@@ -407,9 +407,12 @@ Singleton {
     property bool usageReady: false
 
     function ensureUsageSchema() {
-        usageSchemaProc.command = ["sqlite3", "-json", root.dbPath,
-            "PRAGMA busy_timeout=3000;"
-            + "CREATE TABLE IF NOT EXISTS launcher_usage ("
+        // No `PRAGMA busy_timeout` in the SQL: under `-json` sqlite3 prints a
+        // separate array per statement, so the pragma row would prefix the
+        // SELECT array and JSON.parse() would drop every count. `.timeout`
+        // (via -cmd) prints nothing.
+        usageSchemaProc.command = ["sqlite3", "-cmd", ".timeout 3000", "-json", root.dbPath,
+            "CREATE TABLE IF NOT EXISTS launcher_usage ("
             + "app_id TEXT PRIMARY KEY,"
             + "count INTEGER NOT NULL DEFAULT 0,"
             + "last_used INTEGER NOT NULL DEFAULT 0);"

@@ -78,10 +78,62 @@ Singleton {
         return root.uidCounter;
     }
 
+    // A notification we refuse to show must not be left tracked: with
+    // `tracked = false` the server closes it itself as soon as the handler
+    // returns (freedesktop: CloseNotification = "handled, drop it").
+    function reject(notification) {
+        try { notification.tracked = false; } catch (e) {}
+    }
+
+    // ── Duplicate burst guard ──
+    // Chat/launcher apps re-send the same content several times in a row
+    // (Steam, Telegram, build watchers). Identical app+summary+body inside
+    // `dedupBurstMs` bumps the existing card instead of stacking duplicates.
+    readonly property int dedupBurstMs: 4000
+    property var recentKeys: []
+
+    function dedupeKey(o) {
+        if (!o)
+            return "";
+        const clean = t => String(t === undefined || t === null ? "" : t)
+            .replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+        const app = clean(o.desktop || o.desktopEntry || o.app || o.appName);
+        const summary = clean(o.summary);
+        const body = clean(o.body);
+        if (app === "" && summary === "" && body === "")
+            return "";
+        return app + "\u0000" + summary + "\u0000" + body;
+    }
+
+    function pruneKeys() {
+        const cutoff = Date.now() - root.dedupBurstMs;
+        root.recentKeys = root.recentKeys.filter(k => k && k.at >= cutoff);
+    }
+
+    function findDuplicate(key) {
+        root.pruneKeys();
+        if (key === "" || !root.recentKeys.some(k => k.key === key))
+            return null;
+        return root.entries.find(e => !e.removing && root.dedupeKey(e) === key) || null;
+    }
+
+    // Re-sent / repeated content: promote the card to the top of the list and
+    // restart its toast countdown (unless the pointer is on it).
+    function bump(entry) {
+        if (!entry || entry.removing)
+            return;
+        if (root.entries.indexOf(entry) !== -1 && root.entries[0] !== entry) {
+            root.entries = [entry, ...root.entries.filter(e => e !== entry)];
+            root.revision++;
+        }
+        if (entry.toastState === "visible" && !entry.hovered)
+            entry.beginCountdown();
+    }
+
     function receive(notification) {
         if (!notification.appName && !notification.summary
                 && !notification.body && !notification.image) {
-            notification.tracked = false;
+            root.reject(notification);
             return;
         }
 
@@ -96,12 +148,27 @@ Singleton {
                 e => e.nid === idStr && e.app === appStr && !e.removing);
             if (existing) {
                 // Same (app, id) re-sent: update in place (progress, edits) and
-                // revive it if the app had closed it.
+                // revive it if the app had closed it. A restored row becomes a
+                // live one again, so its future edits reach the DB.
                 existing.closed = false;
+                existing.restored = false;
                 existing.notification = notification;
                 existing.syncFields();
+                root.bump(existing);
                 return;
             }
+        }
+
+        const key = root.dedupeKey(notification);
+        const dup = root.findDuplicate(key);
+        if (dup) {
+            root.bump(dup);
+            root.reject(notification);
+            return;
+        }
+        if (key !== "") {
+            root.pruneKeys();
+            root.recentKeys = [...root.recentKeys, { key: key, at: Date.now() }];
         }
 
         const entry = entryComponent.createObject(root, {
@@ -109,16 +176,37 @@ Singleton {
             notification: notification,
             restored: false
         });
+
+        // Transient = "never remember me": toast only, no panel row, no DB. The
+        // entry is owned by `ephemeral` until its toast is gone.
+        if (entry.isTransient) {
+            root.ephemeral = [entry, ...root.ephemeral];
+            if (!root.doNotDisturb || entry.isCritical)
+                root.enqueue(entry);
+            return;
+        }
+
         root.entries = [entry, ...root.entries];
         root.revision++;
-        if (root.entries.length > 100)
+        if (root.entries.length > 100) {
+            // Trimmed history: destroy the records instead of leaking them.
+            // `removing` makes their close() handler a no-op first.
+            const drop = root.entries.slice(100);
             root.entries = root.entries.slice(0, 100);
+            for (const e of drop)
+                e.removing = true;
+            Qt.callLater(() => {
+                for (const e of drop) {
+                    try { e.destroy(); } catch (err) {}
+                }
+            });
+        }
 
         // New arrivals always toast, even right after the panel was opened:
         // suppression only drops the toasts that were queued/visible at that
-        // moment (queue was emptied), it is not sticky. Transient notifications
-        // are never remembered, so they toast but do not enter the panel/DB.
-        if (!entry.isTransient && !root.doNotDisturb)
+        // moment (queue was emptied), it is not sticky. Critical bypasses Do
+        // Not Disturb (a low battery / failing disk must still be seen).
+        if (!root.doNotDisturb || entry.isCritical)
             root.enqueue(entry);
     }
 
@@ -130,9 +218,36 @@ Singleton {
     // ── Toast queue ──
     // Newest first: the queue order is also the display order (top to bottom),
     // so a new toast appears on top and the rest slide down.
+    readonly property int maxQueue: 12
+
+    // Transient entries live outside `entries` (they are not history), so they
+    // need an owner: released once their toast is gone.
+    property var ephemeral: []
+
+    function releaseEphemeral(entry) {
+        entry.removing = true;   // makes a late close() a no-op
+        root.ephemeral = root.ephemeral.filter(e => e !== entry);
+        try { if (entry.notification) entry.notification.dismiss(); } catch (e) {}
+        Qt.callLater(() => { try { entry.destroy(); } catch (e) {} });
+    }
+
     function enqueue(entry) {
         if (root.queue.indexOf(entry) !== -1)
             return;
+
+        // A burst of notifications must not grow the waiting queue without
+        // bound: the OLDEST waiting toast is dropped (its record stays in the
+        // panel). Visible toasts are never cut this way.
+        const waiting = root.queue.filter(e => e.toastState === "waiting");
+        if (waiting.length >= root.maxQueue) {
+            const victim = waiting[waiting.length - 1];
+            victim.toastState = "gone";
+            root.queue = root.queue.filter(e => e !== victim);
+            // Transients are not in `entries`, so nothing else owns them.
+            if (root.entries.indexOf(victim) === -1)
+                root.releaseEphemeral(victim);
+        }
+
         root.queue = [entry, ...root.queue];
         root.fill();
     }
@@ -188,9 +303,13 @@ Singleton {
             if (!waiting)
                 return;
 
-            const visible = root.queue.filter(e => e.toastState === "visible").length;
-            if (visible >= root.maxToasts) {
-                const oldest = [...root.queue].reverse().find(e => e.toastState === "visible");
+            const visible = root.queue.filter(e => e.toastState === "visible");
+            if (visible.length >= root.maxToasts) {
+                // Evict the oldest toast nobody is pointing at, so hovering a
+                // card keeps it on screen instead of losing it to the newcomer.
+                const idle = visible.filter(e => !e.hovered);
+                const pool = idle.length > 0 ? idle : visible;
+                const oldest = pool[pool.length - 1];
                 if (!oldest)
                     return;
                 root.hideToast(oldest);
@@ -215,15 +334,22 @@ Singleton {
             return;
         entry.toastState = "gone";
         root.dequeue(entry);
+        // Transient toasts have no record in `entries`: nothing else would
+        // ever destroy them.
+        if (root.entries.indexOf(entry) === -1)
+            root.releaseEphemeral(entry);
     }
 
     // Hide + forget every toast currently showing/queued (panel opened).
     function suppressToasts() {
+        const dropped = root.queue.filter(e => root.entries.indexOf(e) === -1);
         for (const e of root.queue) {
             e.counting = false;
             e.toastState = "gone";
         }
         root.queue = [];
+        for (const e of dropped)
+            root.releaseEphemeral(e);
     }
 
     function markSeen() {
@@ -244,6 +370,7 @@ Singleton {
         const live = entry.notification;
 
         root.entries = root.entries.filter(e => e !== entry);
+        root.ephemeral = root.ephemeral.filter(e => e !== entry);
         root.revision++;
         root.dequeue(entry);
         dbDelete(app, nid);
@@ -266,8 +393,10 @@ Singleton {
     function clearAll() {
         // Empty the models first so views never touch a destroyed object.
         const old = root.entries;
+        const ghosts = root.ephemeral;
         root.entries = [];
         root.queue = [];
+        root.ephemeral = [];
         root.revision++;
 
         const live = [];
@@ -276,11 +405,19 @@ Singleton {
             if (e.notification)
                 live.push(e.notification);
         }
+        for (const e of ghosts) {
+            e.removing = true;
+            if (e.notification)
+                live.push(e.notification);
+        }
 
         dbClear();
 
         Qt.callLater(() => {
             for (const e of old) {
+                try { e.destroy(); } catch (err) {}
+            }
+            for (const e of ghosts) {
                 try { e.destroy(); } catch (err) {}
             }
         });
@@ -420,7 +557,7 @@ Singleton {
                 // ran already pushed an entry, so never clobber live state.
                 const have = new Set(root.entries.map(e => e.app + "\u0000" + e.nid));
                 const restored = [];
-                for (const row of rows) {
+                for (const row of rows.slice(0, 100)) {
                     const nid = String(row.nid === undefined || row.nid === null ? "" : row.nid);
                     const app = row.app || "";
                     if (nid !== "" && have.has(app + "\u0000" + nid))
@@ -450,6 +587,13 @@ Singleton {
                 }
                 // Schema exists now: let anything queued during startup run.
                 root.dbReady = true;
+                // The DB used to grow forever (only the in-memory list was
+                // capped at 100): keep the newest 100 rows and drop the rest.
+                // Gated on the row count so a normal boot pays no extra fork.
+                if (rows.length > 100) {
+                    root.queueWrite("DELETE FROM notifications WHERE id NOT IN "
+                        + "(SELECT id FROM notifications ORDER BY id DESC LIMIT 100);");
+                }
                 root.pumpWrite();
             }
         }

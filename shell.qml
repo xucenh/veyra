@@ -1,5 +1,13 @@
 //@ pragma UseQApplication
 
+// Telegram's Qt tray icon sometimes re-registers its StatusNotifierItem from a
+// bus connection that is already gone, so Quickshell's SNI watcher warns
+// "Ignoring invalid StatusNotifierItem registration" once per boot. Upstream
+// and harmless (the live item registers fine right after), so drop warnings
+// from that one category. If the tray ever misbehaves, remove this rule: the
+// other messages in the category are startup DBus failures.
+//@ pragma Env QT_LOGGING_RULES = quickshell.service.sni.watcher.warning=false
+
 import QtQuick
 import Quickshell
 import Quickshell.Io

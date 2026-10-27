@@ -30,11 +30,15 @@ QtObject {
     // (their server-side object is long gone).
     property var actionObjects: []
 
+    // Actions with no label render as an empty pill: drop them (the
+    // identifier-only "default" action is invoked by clicking the card).
+    readonly property var shownActions: root.actions.filter(
+        a => a && a.text && String(a.text).trim() !== "")
+
     // Client progress (0..100) from the "value"/"progress" hints, or -1.
     property int progress: -1
     property bool hasInlineReply: false
     property string inlineReplyPlaceholder: "Reply"
-    property bool hasActionIcons: false
 
     // Measured card height, reported by the toast card so the host can lay the
     // column out (positions + window height) from one source of truth.
@@ -67,14 +71,34 @@ QtObject {
         return Qt.formatDateTime(new Date(root.time), "dd MMM");
     }
 
-    readonly property int timeout: 5000
+    // ── Toast duration ──
+    // The sender's `expireTimeout` wins when it sets one (freedesktop spec:
+    // -1 = server default, 0 = never expire). Critical and resident records
+    // always stay until the user dismisses them. `timeout` is the duration of
+    // the CURRENT showing, assigned in beginCountdown().
+    readonly property int defaultTimeout: 5000
+    readonly property int appTimeout: {
+        if (!notification)
+            return -1;
+        // Quickshell exposes the freedesktop expire_timeout in SECONDS.
+        const t = Number(notification.expireTimeout);
+        return isFinite(t) ? Math.round(t * 1000) : -1;
+    }
+
+    function effectiveTimeout(): int {
+        if (root.isCritical || root.resident || root.appTimeout === 0)
+            return 0;
+        return root.appTimeout > 0 ? root.appTimeout : root.defaultTimeout;
+    }
+
+    property int timeout: defaultTimeout
     property real remaining: timeout
     property real startedAt: 0
     property real elapsed: 0
     property bool counting: false
 
     readonly property real progressFraction: {
-        if (root.isCritical || root.resident)
+        if (root.isCritical || root.resident || root.timeout <= 0)
             return 1;
         const left = root.remaining - root.elapsed;
         return Math.max(0, Math.min(1, left / root.timeout));
@@ -139,7 +163,6 @@ QtObject {
         isTransient = notification["transient"] || false;
         hasInlineReply = notification.hasInlineReply;
         inlineReplyPlaceholder = notification.inlineReplyPlaceholder || "Reply";
-        hasActionIcons = notification.hasActionIcons;
         actionObjects = notification.actions.slice();
         actions = notification.actions.map(a => ({ identifier: a.identifier, text: a.text }));
 
@@ -154,14 +177,13 @@ QtObject {
     }
 
     function beginCountdown(): void {
-        if (root.isCritical || root.resident) {
-            root.counting = false;
-            return;
-        }
+        // 0 means "never auto-hide": sticky toast (Critical, resident, or the
+        // app asked for an infinite timeout).
+        root.timeout = root.effectiveTimeout();
         root.remaining = root.timeout;
         root.elapsed = 0;
         root.startedAt = Date.now();
-        root.counting = true;
+        root.counting = root.timeout > 0;
     }
 
     function pauseCountdown(): void {
@@ -194,12 +216,6 @@ QtObject {
         if (image.indexOf("://") !== -1 || image.startsWith("/"))
             return image;
         return Quickshell.iconPath(image, true);
-    }
-
-    function actionIconSource(identifier): string {
-        if (!hasActionIcons || !identifier)
-            return "";
-        return Quickshell.iconPath(identifier, true);
     }
 
     // Click: prefer the app's own "default" action (usually raises its window),
