@@ -34,7 +34,7 @@ Item {
         id: art
         width: Math.round(root.barHeight * 2.4)
         height: width
-        radius: 16
+        radius: Radii.fixed(16)
         color: Colors.surface_container_highest
 
         Text {
@@ -92,7 +92,7 @@ Item {
         Rectangle {
             width: parent.width
             height: 5
-            radius: height / 2
+            radius: Radii.pill(height)
             color: Colors.surface_container_highest
 
             Rectangle {

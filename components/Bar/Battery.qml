@@ -30,7 +30,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         anchors.margins: Math.round(root.barHeight * 0.14)
-        radius: height / 2
+        radius: Radii.pill(height)
         color: (hover.containsMouse || root.open)
             ? Colors.surface_container_high : "transparent"
 

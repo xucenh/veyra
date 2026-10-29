@@ -132,7 +132,7 @@ FloatingWindow {
 
                             width: rail.width
                             height: Math.round(Settings.barHeight * 1.0)
-                            radius: height / 2
+                            radius: Radii.pill(height)
                             color: selected ? Colors.primary : (tabHover.containsMouse ? Colors.surface_container_high : "transparent")
 
                             Behavior on color {
@@ -203,6 +203,7 @@ FloatingWindow {
                                     barHeight: Settings.barHeight
                                     label: "floating bar"
                                     checked: Settings.barFloating
+                                    enabled: !Settings.floatLocked
                                     onToggled: Settings.setBarFloating(!Settings.barFloating)
                                 }
 
@@ -226,6 +227,61 @@ FloatingWindow {
                                     font.family: Fonts.regular
                                     font.pixelSize: Math.round(Settings.barHeight * 0.32 * Settings.fontScale)
                                     wrapMode: Text.WordWrap
+                                }
+                            }
+
+                            SettingsSection {
+                                width: parent.width
+                                title: "shape"
+
+                                // One knob for EVERY corner in the shell: bar
+                                // pill, panels, rows, buttons, chips (see
+                                // services/Radii.qml).
+                                SliderRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    label: "corner roundness"
+                                    valueText: Math.round(Settings.roundness * 100) + "%"
+                                    from: Settings.roundnessMin
+                                    to: Settings.roundnessMax
+                                    stepSize: 0.05
+                                    value: Settings.roundness
+                                    onMoved: (v) => Settings.setRoundness(v)
+                                }
+
+                                Text {
+                                    width: parent.width
+                                    text: "0% = sharp corners everywhere, 100% = fully round pills and 32 px panels"
+                                    color: Colors.on_surface_variant
+                                    font.family: Fonts.regular
+                                    font.pixelSize: Math.round(Settings.barHeight * 0.32 * Settings.fontScale)
+                                    wrapMode: Text.WordWrap
+                                }
+
+                                SliderRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    label: "bar border"
+                                    valueText: Settings.barBorderWidth === 0
+                                        ? "off" : Settings.barBorderWidth + " px"
+                                    from: Settings.borderMin
+                                    to: Settings.borderMax
+                                    stepSize: 1
+                                    value: Settings.barBorderWidth
+                                    onMoved: (v) => Settings.setBarBorderWidth(v)
+                                }
+
+                                SliderRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    label: "panel border"
+                                    valueText: Settings.panelBorderWidth === 0
+                                        ? "off" : Settings.panelBorderWidth + " px"
+                                    from: Settings.borderMin
+                                    to: Settings.borderMax
+                                    stepSize: 1
+                                    value: Settings.panelBorderWidth
+                                    onMoved: (v) => Settings.setPanelBorderWidth(v)
                                 }
                             }
 
@@ -398,7 +454,7 @@ FloatingWindow {
 
                                     width: chipText.implicitWidth + 26
                                     height: 30
-                                    radius: 15
+                                    radius: Radii.fixed(15)
                                     color: selected ? Colors.primary : (chipHover.containsMouse ? Colors.surface_container_high : Colors.surface_container_low)
 
                                     Behavior on color {

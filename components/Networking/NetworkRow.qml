@@ -34,7 +34,7 @@ Rectangle {
     }
 
     implicitHeight: Math.round(barHeight * 1.05)
-    radius: height / 2
+    radius: Radii.pill(height)
     // Hover state layer stays on while the pointer is over one of the action
     // buttons too (overlapping MouseAreas: the button takes hover delivery, so
     // rowHover.containsMouse drops to false). Connected rows are permanently

@@ -85,7 +85,7 @@ Rectangle {
     width: parent ? parent.width : 0
     implicitHeight: mainRow.implicitHeight + 20
     color: Colors.surface_container_low
-    radius: 16
+    radius: Radii.fixed(16)
 
     Row {
         id: mainRow

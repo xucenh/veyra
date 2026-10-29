@@ -187,7 +187,7 @@ PanelWindow {
             y: Math.max(0, root.selY - 26)
             width: label.implicitWidth + 16
             height: 22
-            radius: height / 2
+            radius: Radii.pill(height)
             color: Colors.surface_container
             opacity: 0.95
 

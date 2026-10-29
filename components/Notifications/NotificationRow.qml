@@ -38,7 +38,7 @@ Item {
         id: row
         width: parent.width
         height: layout.implicitHeight + 20
-        radius: 24
+        radius: Radii.fixed(24)
         color: entry && entry.isCritical ? Qt.rgba(Colors.error.r, Colors.error.g, Colors.error.b, 0.12) : Colors.surface_container_high
         border.width: root.selected || (entry && entry.isCritical) ? 1 : 0
         border.color: root.selected ? Colors.primary : Colors.error
@@ -113,7 +113,7 @@ Item {
                     id: expandBtn
                     width: 22
                     height: 22
-                    radius: width / 2
+                    radius: Radii.pill(width)
                     anchors.verticalCenter: parent.verticalCenter
                     color: expandArea.containsMouse ? Colors.surface_container_highest : "transparent"
                     visible: root.canExpand || root.expanded
@@ -140,7 +140,7 @@ Item {
                     id: removeBtn
                     width: 22
                     height: 22
-                    radius: width / 2
+                    radius: Radii.pill(width)
                     anchors.verticalCenter: parent.verticalCenter
                     color: removeArea.containsMouse ? Colors.surface_container_highest : "transparent"
 
@@ -202,7 +202,7 @@ Item {
                 // image was what made these rows tower over the rest.
                 width: Math.min(parent.width, 120)
                 height: Math.round(width * 9 / 16)
-                radius: 8
+                radius: Radii.fixed(8)
                 clip: true
                 color: Colors.surface_container
                 visible: root.expanded && root.hasImage
@@ -231,13 +231,13 @@ Item {
             Rectangle {
                 width: parent.width
                 height: 3
-                radius: height / 2
+                radius: Radii.pill(height)
                 color: Colors.surface_container_highest
                 visible: root.entry && !root.entry.isCritical && !root.entry.resident && root.entry.toastState === "visible" && root.entry.progress >= 0
 
                 Rectangle {
                     height: parent.height
-                    radius: height / 2
+                    radius: Radii.pill(height)
                     width: parent.width * (root.entry ? root.entry.progress / 100 : 0)
                     color: Colors.tertiary
                 }
@@ -256,7 +256,7 @@ Item {
                         required property var modelData
                         height: 26
                         width: actionText.implicitWidth + 18
-                        radius: height / 2
+                        radius: Radii.pill(height)
                         color: actionArea.containsMouse ? Colors.primary : Colors.surface_container_highest
 
                         Behavior on color {
@@ -300,7 +300,7 @@ Item {
                 Rectangle {
                     width: parent.width - replySend.width - 6
                     height: 28
-                    radius: height / 2
+                    radius: Radii.pill(height)
                     color: Colors.surface_container
                     border.width: 1
                     border.color: replyInput.activeFocus ? Colors.primary : Colors.outline_variant
@@ -335,7 +335,7 @@ Item {
                     id: replySend
                     width: 28
                     height: 28
-                    radius: width / 2
+                    radius: Radii.pill(width)
                     color: sendArea.containsMouse ? Qt.lighter(Colors.primary, 1.18) : Colors.primary
 
                     Text {

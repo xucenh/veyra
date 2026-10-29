@@ -119,7 +119,7 @@ Item {
 
                     width: presetRow.chipWidth
                     height: Math.round(root.barHeight * 1.02)
-                    radius: height / 2
+                    radius: Radii.pill(height)
                     color: selected
                         ? Colors.primary
                         : (chipHover.containsMouse ? Colors.surface_container_highest

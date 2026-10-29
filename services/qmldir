@@ -9,6 +9,7 @@ singleton Launcher 1.0 Launcher.qml
 singleton Screenshot 1.0 Screenshot.qml
 singleton Osd 1.0 Osd.qml
 singleton Power 1.0 Power.qml
+singleton PowerMode 1.0 PowerMode.qml
 singleton NightLight 1.0 NightLight.qml
 singleton Clipboard 1.0 Clipboard.qml
 singleton Media 1.0 Media.qml
@@ -16,6 +17,7 @@ singleton Polkit 1.0 Polkit.qml
 singleton Lock 1.0 Lock.qml
 singleton KeyboardLayout 1.0 KeyboardLayout.qml
 singleton Fonts 1.0 Fonts.qml
+singleton Radii 1.0 Radii.qml
 singleton Settings 1.0 Settings.qml
 singleton Displays 1.0 Displays.qml
 singleton MimeApps 1.0 MimeApps.qml

@@ -40,7 +40,7 @@ Item {
         // Host sizes this from `entry.cardHeight`; falls back to the measured
         // content height when the card is not yet in a layout.
         height: root.height > 0 ? root.height : root.targetHeight
-        radius: 24
+        radius: Radii.fixed(24)
         color: Colors.surface_container_high
         border.width: root.entry && root.entry.isCritical ? 2 : 0
         border.color: Colors.error
@@ -74,7 +74,7 @@ Item {
                         Rectangle {
                             anchors.fill: parent
                             anchors.margins: -1
-                            radius: width / 2
+                            radius: Radii.pill(width)
                             color: "transparent"
                             border.width: 1
                             border.color: root.urgencyColor
@@ -115,7 +115,7 @@ Item {
                     id: closeBtn
                     width: 20
                     height: 20
-                    radius: width / 2
+                    radius: Radii.pill(width)
                     anchors.verticalCenter: parent.verticalCenter
                     color: closeArea.containsMouse ? Colors.surface_container_highest : "transparent"
 
@@ -172,7 +172,7 @@ Item {
                     id: imageBox
                     width: 76
                     height: 43
-                    radius: 6
+                    radius: Radii.fixed(6)
                     anchors.verticalCenter: parent.verticalCenter
                     clip: true
                     color: Colors.surface_container
@@ -214,7 +214,7 @@ Item {
                         required property var modelData
                         height: 26
                         width: actionLabel.implicitWidth + 18
-                        radius: height / 2
+                        radius: Radii.pill(height)
                         color: actionArea.containsMouse ? Colors.primary : Colors.surface_container_highest
 
                         Behavior on color {
@@ -255,7 +255,7 @@ Item {
                 Rectangle {
                     width: parent.width - replySend.width - 6
                     height: 28
-                    radius: height / 2
+                    radius: Radii.pill(height)
                     color: Colors.surface_container
                     border.width: 1
                     border.color: replyInput.activeFocus ? Colors.primary : Colors.outline_variant
@@ -290,7 +290,7 @@ Item {
                     id: replySend
                     width: 28
                     height: 28
-                    radius: width / 2
+                    radius: Radii.pill(width)
                     color: sendArea.containsMouse ? Qt.lighter(Colors.primary, 1.18) : Colors.primary
 
                     Behavior on color {
@@ -332,7 +332,7 @@ Item {
             anchors.bottomMargin: 8
             anchors.horizontalCenter: parent.horizontalCenter
             height: 3
-            radius: height / 2
+            radius: Radii.pill(height)
             width: Math.max(0, (parent.width - 22) * (root.entry && root.entry.progress >= 0 ? root.entry.progress / 100 : (root.entry ? root.entry.progressFraction : 0)))
             color: root.entry && root.entry.progress >= 0 ? Colors.tertiary : root.urgencyColor
             visible: root.entry && root.entry.timeout > 0 && !root.entry.isCritical

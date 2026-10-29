@@ -198,7 +198,7 @@ Item {
             id: canvas
             width: root.canvasW
             height: root.canvasH
-            radius: 12
+            radius: Radii.fixed(12)
             color: Colors.surface_container_low
             clip: true
 
@@ -259,7 +259,7 @@ Item {
                     // so the default monitor (center at 0,0) stays centered.
                     x: canvas.width / 2 + (entry ? entry.x + lw / 2 : 0) * ek - width / 2
                     y: canvas.height / 2 + (entry ? entry.y + lh / 2 : 0) * ek - height / 2
-                    radius: 10
+                    radius: Radii.fixed(10)
                     color: entry && entry.key === Displays.selectedKey ? Colors.primary : Colors.surface_container_high
                     border.width: entry && entry.isDefault ? 2 : 0
                     border.color: Colors.primary

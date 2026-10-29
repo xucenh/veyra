@@ -11,7 +11,7 @@ Rectangle {
 
     implicitWidth: Math.round(barHeight * 1.05)
     implicitHeight: Math.round(barHeight * 0.56)
-    radius: height / 2
+    radius: Radii.pill(height)
     color: root.checked ? Colors.primary : Colors.surface_container_highest
     opacity: enabled ? 1 : 0.5
 
@@ -23,7 +23,7 @@ Rectangle {
     Rectangle {
         width: parent.height - 6
         height: width
-        radius: height / 2
+        radius: Radii.pill(height)
         y: 3
         x: root.checked ? parent.width - width - 3 : 3
         color: root.checked ? Colors.on_primary : Colors.outline

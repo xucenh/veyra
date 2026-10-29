@@ -93,6 +93,11 @@ ShellRoot {
     // push (`settings update`) always lands.
     readonly property var settingsService: Settings
 
+    // Power mode: instantiate at boot so the mode file is read (and its
+    // shadow/animation rule applied) before the first bar frame, and niri's
+    // power/active.kdl is reconciled even if no panel is ever opened.
+    readonly property var powerModeService: PowerMode
+
     // Launcher service: instantiate at boot so its `Startup.warm` terminal
     // lookup runs even if the panel is never opened — the taskbar tooltip's
     // "open in terminal" action reads Launcher.terminal. The app index and

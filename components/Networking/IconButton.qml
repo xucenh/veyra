@@ -13,6 +13,8 @@ Rectangle {
     // the connected-network row) can tint with on_primary instead of a grey
     // container fill that would swallow its glyph.
     property color hoverColor: Colors.surface_container_highest
+    // Resting fill for a toggle-style button (e.g. `primary` while selected).
+    property color baseColor: "transparent"
     property real sizeFactor: 1.0
 
     // Exposed so a parent row can keep its own hover state layer while the
@@ -24,8 +26,9 @@ Rectangle {
 
     implicitWidth: Math.round(barHeight * 0.7 * sizeFactor)
     implicitHeight: Math.round(barHeight * 0.7 * sizeFactor)
-    radius: height / 2
-    color: hover.containsMouse ? root.hoverColor : "transparent"
+    radius: Radii.pill(height)
+    opacity: enabled ? 1 : 0.4
+    color: hover.containsMouse ? root.hoverColor : root.baseColor
 
     Text {
         anchors.centerIn: parent
@@ -49,7 +52,8 @@ Rectangle {
         id: hover
         anchors.fill: parent
         hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
+        cursorShape: root.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+        enabled: root.enabled
         onClicked: root.activated()
     }
 }

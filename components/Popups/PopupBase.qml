@@ -48,7 +48,8 @@ PanelWindow {
     // edges. The clamp in seatShiftFor enforces it, so edge trays (e.g.
     // battery) never let their panel touch or cross the screen edge.
     property real edgeMargin: 8
-    property real radius: 32
+    // Panels follow the global shape knob; derived popups may override.
+    property real radius: Radii.fixed(32)
     property real popInOffset: barGap
 
     // Transparent margin between the visible panel and the window surface edge.
@@ -74,8 +75,8 @@ PanelWindow {
     signal closeSettled()
 
     property color contentColor: Colors.surface
-    property color contentBorderColor: Qt.rgba(Colors.outline_variant.r, Colors.outline_variant.g, Colors.outline_variant.b, 0.4)
-    property real contentBorderWidth: 0
+    property color contentBorderColor: Settings.borderColor
+    property real contentBorderWidth: Settings.panelBorderWidth
 
     property real contentWidth: 0
     property real contentHeight: 0

@@ -10,7 +10,7 @@ Item {
 
     ClippingRectangle {
         anchors.fill: parent
-        radius: Math.round(root.height * 0.05)
+        radius: Radii.fixed(Math.round(root.height * 0.05))
         color: Colors.surface_container_highest
         border.width: root.selected ? 3 : 1
         border.color: root.selected ? Colors.primary

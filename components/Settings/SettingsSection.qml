@@ -10,7 +10,7 @@ Rectangle {
     default property alias content: col.data
 
     color: Colors.surface_container_low
-    radius: 24
+    radius: Radii.fixed(24)
     implicitHeight: col.implicitHeight + 32
 
     Column {

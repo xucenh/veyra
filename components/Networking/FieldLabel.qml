@@ -26,7 +26,7 @@ Column {
     Rectangle {
         width: parent.width
         height: Math.round(root.barHeight * 0.86)
-        radius: height / 2
+        radius: Radii.pill(height)
         color: Colors.surface_container_high
         border.width: 1
         border.color: input.activeFocus ? Colors.primary : Colors.outline_variant

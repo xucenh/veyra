@@ -45,7 +45,7 @@ PopupBase {
     property string shownMode: ""
 
     barGap: 2
-    radius: shownMode === "menu" ? 20 : Math.max(1, settledHeight / 2)
+    radius: shownMode === "menu" ? Radii.fixed(20) : Radii.pill(settledHeight)
     contentColor: shownMode === "menu" ? Colors.surface : Colors.surface_container_highest
     // No focus theft for a hover tooltip; the menu grabs (outside-click/Esc).
     focusGrab: shownMode === "menu"
@@ -354,7 +354,7 @@ PopupBase {
                     Rectangle {
                         width: menuCol.width
                         height: 34
-                        radius: height / 2
+                        radius: Radii.pill(height)
                         color: rowHover.containsMouse ? Colors.surface_container_high : "transparent"
 
                         Behavior on color {

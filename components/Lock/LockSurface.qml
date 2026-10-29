@@ -157,7 +157,7 @@ WlSessionLockSurface {
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: kbText.implicitWidth + 28
                 height: 30
-                radius: height / 2
+                radius: Radii.pill(height)
                 color: Colors.surface_container_high
 
                 Text {

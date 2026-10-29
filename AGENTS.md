@@ -18,14 +18,21 @@ and only its own QML module/plugin is ever loaded.
    explicitly told to. The user tests everything themselves and reports
    errors. Debug QML with `console.log` only.
 6. Design philosophy: **completely round + Material Design**. Every button, row,
-   chip and control is fully rounded (`radius: height / 2` for pills/rows,
-   `radius: height/2` or full circle for square items) unless a shape is
-   explicitly required otherwise (e.g. popup panels, thumbnails, tracks). No
-   square corners on interactive controls. Follow Material colour roles
+   chip and control is fully rounded unless a shape is explicitly required
+   otherwise (popup panels, thumbnails, tracks). No square corners on
+   interactive controls. Follow Material colour roles
    (`primary`/`on_primary`, `surface_container*`, `outline*`) and Material
    state layers (hover tint, selection = `primary` bg + `on_primary` text),
    elevation/transparent-frame spacing. This rule applies to all current and
    future components.
+7. NEVER hardcode a corner radius. `services/Radii.qml` is the only source:
+   `Radii.pill(size)` for pills/rows/buttons/chips (= `size / 2`), `Radii.fixed(v)`
+   for designed px radii (panels, cards, small chips). Both are multiplied by
+   `Settings.roundness` (0..1, settings window → shape), so ONE slider shapes
+   the entire shell. A component that writes `radius: height / 2` or `radius: 24`
+   ignores that setting and looks broken next to everything else. Border widths
+   are per surface (`Settings.barBorderWidth`, `Settings.panelBorderWidth`) with
+   one shared hairline colour, `Settings.borderColor`.
 
 ## Tasks
 - Rust program in `qsnative/` for low-level IO (read/write files).
@@ -76,6 +83,53 @@ and only its own QML module/plugin is ever loaded.
   "smoother" fades — that is what caused the system-wide mouse lag.
   The daemon is started on niri too — only `kblayout` (hyprctl) is
   Hyprland-only.
+- Power modes (`services/PowerMode.qml`, mode file `~/.cache/power-mode`, one
+  word: `power-saver` | `balanced` | `performance`). ONE switch, three effects:
+  power-profiles-daemon (ACPI platform_profile) via `PowerProfiles`, the niri
+  config, and the shell's own appearance. `PowerMode.mode` is the UI source of
+  truth (power panel + control center); `PowerProfiles.profile` is adopted when
+  something else changes it (daemon, `powerprofilesctl`), so the panel never
+  lies.
+  niri has NO IPC for animations/shadow, so applying a mode = rewrite
+  `~/.config/niri/power/active.kdl` (one line, `include "<mode>.kdl"`).
+  ~/.config/niri/config.kdl INCLUDES power/active.kdl, so niri's config watcher
+  reloads on its own — quickshell never runs `niri msg` for this (a bare
+  `load-config-file` is unnecessary, and `reload-config` was removed in niri
+  26.04). The three power/*.kdl files stay the per-mode content and active.kdl
+  only picks one.
+- Profiles = a SECOND, independent selection in the power panel's right column
+  (`PowerMode.decor`, persisted in `~/.cache/power-decor`, one word `square` |
+  `rounded`). It only picks the decoration set: `decorations/active.kdl` is
+  rewritten with `include "<decor>.kdl"` (niri reloads it the same way —
+  config.kdl includes it too). Panel labels are per mode:
+  power-saver = ultra power saver (square) / moderate; balanced = productivity
+  (square) / normal; performance = hard gaming (square) / smooth — so the label
+  is `PowerMode.profileNames(mode)[index]` while `selected` always compares the
+  decoration (`index === 0` ⇔ square), which keeps the choice consistent when
+  the mode changes.
+  HARD GAMING (performance + square) writes niri's POWER-SAVER include AND
+  applies the same shell rule (`PowerMode.lite` = saver || hardGaming drives
+  BOTH the niri include and `Settings.shadowsEnabled`/`animationsEnabled`): the
+  compositor animations/shadow cost GPU for no gameplay value, while p-p-d
+  still gets performance. That is `PowerMode.niriMode` (mode unless
+  performance+square), used ONLY for power/active.kdl — `~/.cache/power-mode`
+  keeps the real mode word, so `powerprofilesctl` and the panel stay honest.
+  square ALSO pins the bar: it sets `Settings.floatLocked = true` (setBarFloating
+  ignores calls while locked, settings window + power panel toggle go dim) and
+  `setBarFloating(false)`; rounded unlocks and restores the captured value. Same
+  boot caveat as power-saver: no capture when the shell STARTS in square/at the
+  saver, plus the `Startup.warm` re-apply.
+  The panel's floating toggle reuses `components/Networking/IconButton.qml`
+  (it grew `baseColor` for the selected fill and dims/ignores clicks when
+  disabled) with the Nerd Font glyphs `\u{f10ac}` md-dock_window (floating) and
+  `\u{f1513}` md-dock_top (sticky).
+  power-saver ALSO flips `Settings.shadowsEnabled` + `Settings.animationsEnabled`
+  off through the normal setters (so the settings window shows the same state),
+  and restores the captured previous values when leaving the mode. The capture
+  is skipped when the shell BOOTS in power-saver: those flags in settings.json
+  were written by a previous saver run, not by the user. `Startup.warm`
+  re-applies the rule because settings.json and the mode file load
+  concurrently and the former would otherwise re-enable both.
 - Memory reality check (measured, niri 1920x1080, 1 window): ~660 MB RSS with
   only `libNiri` loaded; forcing the inactive-path (`Niri` backends removed)
   changes nothing measurable; `QT_QUICK_BACKEND=software` drops it to ~370 MB.
@@ -266,6 +320,17 @@ and only its own QML module/plugin is ever loaded.
   - The panel is keyboard driven (no text field): ↑/↓/Home/End move a
     `selectedIndex`, Enter = `open()` (default action else raise app), Delete =
     remove. Rows show the selection as a primary outline.
+
+- Shape + borders are global: `Settings.roundness` (0..1) multiplies every
+  radius through `services/Radii.qml` (`Radii.pill` / `Radii.fixed`), and the
+  bar/panel border widths come from `Settings.barBorderWidth` /
+  `panelBorderWidth` with the shared `Settings.borderColor` (translucent
+  `outline_variant`). PopupBase consumes them as defaults
+  (`radius: Radii.fixed(32)`, `contentBorderWidth: Settings.panelBorderWidth`,
+  `contentBorderColor: Settings.borderColor`) so a derived popup can still
+  override its own shape. BarPopup's pill reads `Radii.pill(barHeight)` while
+  floating and 0 while sticky (sticky = the square look the decoration profile
+  asks for).
 
 - Startup staging (`services/Startup.qml`): the bar + wallpaper come FIRST.
   Anything not needed for the first frames must hang off `Startup.warm`

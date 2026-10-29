@@ -214,7 +214,7 @@ Item {
             opacity: shown ? 1 : 0
             width: root.btnSize
             height: root.btnSize
-            radius: height / 2
+            radius: Radii.pill(height)
             color: Colors.primary
             y: (slots.height - height) / 2
             x: root.slotX(indicator.restingIndex)
@@ -268,7 +268,7 @@ Item {
                 height: root.btnSize
                 x: root.slotX(index)
                 y: (slots.height - height) / 2
-                radius: height / 2
+                radius: Radii.pill(height)
                 color: !isActive && hover.containsMouse ? Colors.surface_container_high : "transparent"
 
                 Behavior on x {
@@ -310,7 +310,7 @@ Item {
                     anchors.margins: 2
                     width: 8
                     height: 8
-                    radius: 4
+                    radius: Radii.fixed(4)
                     color: Colors.error
                     visible: btn.winUrgent && !btn.isActive
                 }

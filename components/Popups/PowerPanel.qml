@@ -169,7 +169,7 @@ Item {
         Rectangle {
             width: layout.width
             height: 8
-            radius: height / 2
+            radius: Radii.pill(height)
             color: Colors.surface_container_highest
 
             Rectangle {
@@ -211,49 +211,98 @@ Item {
             elide: Text.ElideRight
         }
 
-        // ── Power mode ───────────────────────────────────────────────────
-        Text {
+        // ── Power mode + profile ─────────────────────────────────────────
+        // Left column = mode (ACPI + power/*.kdl), right column = the mode's
+        // two profiles. "Profile" only picks the DECORATION set: the first
+        // entry of every mode is the square one (zero gaps, square windows,
+        // bar pinned to the top edge), the second is rounded. They are two
+        // independent selections; see services/PowerMode.qml.
+        Row {
+            id: modeHeader
             width: layout.width
-            topPadding: 4
-            text: "power mode"
-            color: Colors.on_surface_variant
-            font.family: Fonts.regular
-            font.pixelSize: Math.round(root.barHeight * 0.3 * Settings.fontScale)
-            font.bold: true
+            readonly property int colWidth: Math.round((width - root.gap) / 2)
+            spacing: root.gap
+
+            Text {
+                width: modeHeader.colWidth
+                topPadding: 4
+                text: "power mode"
+                color: Colors.on_surface_variant
+                font.family: Fonts.regular
+                font.pixelSize: Math.round(root.barHeight * 0.3 * Settings.fontScale)
+                font.bold: true
+            }
+
+            Text {
+                width: modeHeader.colWidth
+                topPadding: 4
+                text: "profile"
+                color: Colors.on_surface_variant
+                font.family: Fonts.regular
+                font.pixelSize: Math.round(root.barHeight * 0.3 * Settings.fontScale)
+                font.bold: true
+            }
         }
 
-        Column {
+        Row {
+            id: modeBody
             width: layout.width
-            spacing: 2
+            readonly property int colWidth: Math.round((width - root.gap) / 2)
+            spacing: root.gap
 
-            OptionRow {
-                width: parent.width
-                barHeight: root.barHeight
-                glyph: "\udb83\ude63"
-                label: "power saver"
-                selected: PowerProfiles.profile === PowerProfile.PowerSaver
-                onActivated: PowerProfiles.profile = PowerProfile.PowerSaver
+            Column {
+                width: modeBody.colWidth
+                spacing: 2
+
+                OptionRow {
+                    width: parent.width
+                    barHeight: root.barHeight
+                    glyph: "\udb83\ude63"
+                    label: "saver"
+                    selected: PowerMode.mode === "power-saver"
+                    onActivated: PowerMode.set("power-saver")
+                }
+
+                OptionRow {
+                    width: parent.width
+                    barHeight: root.barHeight
+                    glyph: "\uf24e"
+                    label: "balanced"
+                    selected: PowerMode.mode === "balanced"
+                    onActivated: PowerMode.set("balanced")
+                }
+
+                OptionRow {
+                    width: parent.width
+                    barHeight: root.barHeight
+                    glyph: "\udb81\udcc5"
+                    label: "performance"
+                    enabled: PowerProfiles.hasPerformanceProfile
+                    selected: PowerMode.mode === "performance"
+                    onActivated: {
+                        if (PowerProfiles.hasPerformanceProfile)
+                            PowerMode.set("performance");
+                    }
+                }
             }
 
-            OptionRow {
-                width: parent.width
-                barHeight: root.barHeight
-                glyph: "\uf24e"
-                label: "balanced"
-                selected: PowerProfiles.profile === PowerProfile.Balanced
-                onActivated: PowerProfiles.profile = PowerProfile.Balanced
-            }
+            Column {
+                width: modeBody.colWidth
+                spacing: 2
 
-            OptionRow {
-                width: parent.width
-                barHeight: root.barHeight
-                glyph: "\udb81\udcc5"
-                label: "performance"
-                enabled: PowerProfiles.hasPerformanceProfile
-                selected: PowerProfiles.profile === PowerProfile.Performance
-                onActivated: {
-                    if (PowerProfiles.hasPerformanceProfile)
-                        PowerProfiles.profile = PowerProfile.Performance;
+                Repeater {
+                    model: PowerMode.profileNames(PowerMode.mode)
+
+                    OptionRow {
+                        required property int index
+                        required property var modelData
+
+                        width: modeBody.colWidth
+                        barHeight: root.barHeight
+                        label: modelData
+                        selected: PowerMode.square === (index === 0)
+                        onActivated: PowerMode.setDecor(index === 0 ? "square" : "rounded")
+                    }
                 }
             }
         }
@@ -272,29 +321,51 @@ Item {
             wrapMode: Text.WordWrap
         }
 
-        // ── Fan ──────────────────────────────────────────────────────────
+        // ── Fan + bar ────────────────────────────────────────────────────
         Text {
             width: layout.width
             topPadding: 4
-            text: "fan"
+            text: "fan / bar"
             color: Colors.on_surface_variant
             font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.3 * Settings.fontScale)
             font.bold: true
         }
 
-        OptionRow {
+        Row {
             width: layout.width
-            barHeight: root.barHeight
-            glyph: "\udb85\udf97"
-            label: "maximum speed"
-            trailing: Power.fanBusy ? "\u2026"
-                : (Power.fanReady ? Power.fanStatusText : "")
-            selected: Power.fanMax
-            enabled: !Power.fanBusy
-            onActivated: {
-                if (!Power.fanBusy)
-                    Power.setFanMax(!Power.fanMax);
+            spacing: 8
+
+            OptionRow {
+                id: fanRow
+                width: parent.width - floatingToggle.width - 8
+                barHeight: root.barHeight
+                glyph: "\udb85\udf97"
+                label: "maximum speed"
+                trailing: Power.fanBusy ? "\u2026"
+                    : (Power.fanReady ? Power.fanStatusText : "")
+                selected: Power.fanMax
+                enabled: !Power.fanBusy
+                onActivated: {
+                    if (!Power.fanBusy)
+                        Power.setFanMax(!Power.fanMax);
+                }
+            }
+
+            // Floating/sticky bar toggle (md-dock_window / md-dock_top). Locked
+            // while the square profile is active: that profile pins the bar to
+            // the top edge (zero gaps, square corners), so a floating pill would
+            // fight the decoration.
+            IconButton {
+                id: floatingToggle
+                barHeight: root.barHeight
+                sizeFactor: 1.45
+                glyph: Settings.barFloating ? "\u{f10ac}" : "\u{f1513}"
+                tint: Settings.barFloating ? Colors.on_primary : Colors.on_surface
+                baseColor: Settings.barFloating ? Colors.primary : "transparent"
+                hoverColor: Settings.barFloating ? Colors.primary : Colors.surface_container_high
+                enabled: !Settings.floatLocked
+                onActivated: Settings.setBarFloating(!Settings.barFloating)
             }
         }
     }

@@ -23,7 +23,7 @@ PopupBase {
     contentWidth: 220
     contentHeight: 44
     // Complete pill: fully round on both ends.
-    radius: contentHeight / 2
+    radius: Radii.pill(contentHeight)
     contentColor: Colors.surface_container
 
     RowLayout {
@@ -53,7 +53,7 @@ PopupBase {
             Layout.fillWidth: true
             Layout.preferredHeight: root.trackHeight
             Layout.alignment: Qt.AlignVCenter
-            radius: height / 2
+            radius: Radii.pill(height)
             color: Colors.surface_container_highest
 
             Rectangle {

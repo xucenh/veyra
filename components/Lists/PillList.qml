@@ -38,7 +38,7 @@ ListView {
         width: root.width
         height: root.rowH
         y: Math.max(0, root.currentIndex) * (root.rowH + root.spacing)
-        radius: height / 2
+        radius: Radii.pill(height)
         color: Colors.primary
         visible: root.count > 0 && root.currentIndex >= 0
         z: -1

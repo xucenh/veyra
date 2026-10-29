@@ -16,7 +16,7 @@ Rectangle {
     signal activated
 
     implicitHeight: Math.round(barHeight * 1.02)
-    radius: height / 2
+    radius: Radii.pill(height)
     opacity: enabled ? 1 : 0.5
     color: root.selected
         ? Colors.primary

@@ -17,7 +17,7 @@ Rectangle {
     property double lastToggleMs: 0
 
     implicitHeight: Math.round(barHeight * 0.86)
-    radius: height / 2
+    radius: Radii.pill(height)
     color: hover.containsMouse ? Colors.surface_container_high : "transparent"
 
     Row {
@@ -29,7 +29,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             width: Math.round(root.barHeight * 0.44)
             height: width
-            radius: width / 2
+            radius: Radii.pill(width)
             color: root.checked ? Colors.primary : "transparent"
             border.width: 2
             border.color: root.checked ? Colors.primary : Colors.outline

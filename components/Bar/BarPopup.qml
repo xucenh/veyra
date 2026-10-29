@@ -24,7 +24,7 @@ Item {
     property int barHeight: 36
     // Floating = pill, sticky = square full-width bar. Animated: the corner
     // radius is the most visible half of a floating/sticky switch.
-    property real radius: Settings.barFloating ? root.barHeight / 2 : 0
+    property real radius: Settings.barFloating ? Radii.pill(root.barHeight) : 0
 
     // Floating geometry lives HERE, inside the (always full-width, top-flush)
     // bar surface — never in layer-shell margins, which are not reliably
@@ -94,6 +94,8 @@ Item {
         height: root.settledHeight
         color: Colors.surface
         radius: root.radius
+        border.width: Settings.barBorderWidth
+        border.color: Settings.borderColor
 
         // Floating/sticky + bar-height changes ease the pill instead of
         // snapping (PopupBase shell method). Gated on `ready` so the startup

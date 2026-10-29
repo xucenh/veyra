@@ -25,7 +25,7 @@ Rectangle {
 
     readonly property bool hasDetail: root.detail !== ""
 
-    radius: 24
+    radius: Radii.fixed(24)
     color: root.active ? Colors.primary : (hover.containsMouse ? Colors.surface_container_highest : Colors.surface_container_high)
     opacity: root.interactive ? 1 : 0.6
 

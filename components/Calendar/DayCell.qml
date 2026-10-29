@@ -14,7 +14,7 @@ Rectangle {
 
     implicitWidth: Math.round(barHeight * 1.05)
     implicitHeight: implicitWidth
-    radius: height / 2
+    radius: Radii.pill(height)
 
     color: {
         if (root.isSelected)

@@ -20,7 +20,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         anchors.margins: Math.round(root.barHeight * 0.14)
-        radius: height / 2
+        radius: Radii.pill(height)
         color: hover.containsMouse ? Colors.surface_container_high : "transparent"
     }
 
@@ -41,7 +41,7 @@ Item {
         visible: Notifications.unread > 0
         width: Math.max(height, badge.width + 8)
         height: Math.round(root.barHeight * 0.34)
-        radius: height / 2
+        radius: Radii.pill(height)
         color: Colors.error
         anchors.right: parent.right
         anchors.rightMargin: Math.round(root.barHeight * 0.08)

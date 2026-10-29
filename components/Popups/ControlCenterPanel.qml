@@ -44,26 +44,17 @@ Item {
     property real contentHeight: layout.implicitHeight + root.padding * 2
 
     // Cycle power-saver -> balanced -> performance -> power-saver, skipping
-    // performance when the platform does not expose it.
+    // performance when the platform does not expose it. PowerMode also applies
+    // the niri config and the shell's own shadow/animation rule.
     function cyclePower() {
-        const P = PowerProfile;
-        const current = PowerProfiles.profile;
-        if (current === P.PowerSaver) {
-            PowerProfiles.profile = P.Balanced;
-        } else if (current === P.Balanced) {
-            PowerProfiles.profile = PowerProfiles.hasPerformanceProfile
-                ? P.Performance : P.PowerSaver;
-        } else {
-            PowerProfiles.profile = P.PowerSaver;
-        }
+        PowerMode.cycle();
     }
 
-    // Glyph per profile: saver, balanced, performance.
+    // Glyph per mode: saver, balanced, performance.
     readonly property string powerGlyph: {
-        const P = PowerProfile;
-        switch (PowerProfiles.profile) {
-        case P.PowerSaver: return "\udb83\ude63";
-        case P.Performance: return "\udb81\udcc5";
+        switch (PowerMode.mode) {
+        case "power-saver": return "\udb83\ude63";
+        case "performance": return "\udb81\udcc5";
         default: return "\uf24e";
         }
     }
@@ -169,7 +160,7 @@ Item {
                 height: root.tileHeight
                 barHeight: root.barHeight
                 glyph: root.powerGlyph
-                active: PowerProfiles.profile !== PowerProfile.Balanced
+                active: PowerMode.mode !== "balanced"
                 onActivated: root.cyclePower()
                 onSecondaryActivated: root.requestPanel("power")
             }
@@ -209,7 +200,7 @@ Item {
         Rectangle {
             width: layout.width
             implicitHeight: media.implicitHeight + root.padding * 2
-            radius: 24
+            radius: Radii.fixed(24)
             color: Colors.surface_container_low
 
             MediaBlock {

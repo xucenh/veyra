@@ -29,6 +29,14 @@ Singleton {
     readonly property int barMarginDefault: 100
     readonly property real scaleMin: 0.8
     readonly property real scaleMax: 1.5
+    // Shape: ONE knob drives every corner in the shell (see services/Radii.qml)
+    // — bar pill, panels, rows, buttons, chips, tracks. 1.0 = the designed
+    // shape (pills fully round, panels 32 px), 0 = sharp everywhere. Borders are
+    // per surface because a border only makes sense on a big container.
+    readonly property real roundnessMin: 0.0
+    readonly property real roundnessMax: 1.0
+    readonly property int borderMin: 0
+    readonly property int borderMax: 6
 
     property int barHeight: root.barDefault
     // Floating island (inset pill) vs sticky (full-width bar stuck to the top
@@ -36,6 +44,12 @@ Singleton {
     // full-width and pinned to the top edge, so toggling this never resizes or
     // re-margins the surface.
     property bool barFloating: true
+    // Set by PowerMode while the square (gapped/squared) decoration profile is
+    // active: a square desktop with a floating pill looks wrong, so the bar is
+    // pinned to the top edge and the toggle is locked (settings window + power
+    // panel) instead of silently flipped back by the user. Not persisted — the
+    // profile file owns it.
+    property bool floatLocked: false
     // Side inset (px) applied left/right when the bar floats. Sticky ignores it.
     property int barSideMargin: root.barMarginDefault
     property real fontScale: 1.0
@@ -51,6 +65,15 @@ Singleton {
     // Kill-switch for every drop shadow (bar + all popups). Off = flat
     // surfaces, no RectangularShadow rendered.
     property bool shadowsEnabled: true
+    // Global corner-roundness multiplier (Radii.pill/fixed read it).
+    property real roundness: 1.0
+    // Hairline borders: bar pill and popup panels.
+    property int barBorderWidth: 0
+    property int panelBorderWidth: 0
+    // One hairline colour for every shell border (bar + panels): a translucent
+    // outline_variant reads as an edge without drawing attention.
+    readonly property color borderColor: Qt.rgba(Colors.outline_variant.r,
+        Colors.outline_variant.g, Colors.outline_variant.b, 0.4)
 
     // Settings app window visibility (normal OS window, NOT Panels/host).
     property bool visible: false
@@ -167,7 +190,7 @@ Singleton {
     }
     function setBarFloating(v) {
         const b = !!v;
-        if (b === root.barFloating)
+        if (root.floatLocked || b === root.barFloating)
             return;
         root.barFloating = b;
         root.schedulePersist();
@@ -177,6 +200,27 @@ Singleton {
         if (c === root.barSideMargin)
             return;
         root.barSideMargin = c;
+        root.schedulePersist();
+    }
+    function setRoundness(v) {
+        const c = root.clampReal(v, root.roundnessMin, root.roundnessMax);
+        if (Math.abs(c - root.roundness) < 0.005)
+            return;
+        root.roundness = c;
+        root.schedulePersist();
+    }
+    function setBarBorderWidth(w) {
+        const c = root.clampInt(w, root.borderMin, root.borderMax);
+        if (c === root.barBorderWidth)
+            return;
+        root.barBorderWidth = c;
+        root.schedulePersist();
+    }
+    function setPanelBorderWidth(w) {
+        const c = root.clampInt(w, root.borderMin, root.borderMax);
+        if (c === root.panelBorderWidth)
+            return;
+        root.panelBorderWidth = c;
         root.schedulePersist();
     }
 
@@ -191,6 +235,9 @@ Singleton {
         root.animationsEnabled = true;
         root.shadowsEnabled = true;
         root.barFloating = true;
+        root.roundness = 1.0;
+        root.barBorderWidth = 0;
+        root.panelBorderWidth = 0;
         root.schedulePersist();
     }
 
@@ -205,7 +252,10 @@ Singleton {
             fontIcons: root.fontIcons,
             animationsEnabled: root.animationsEnabled,
             shadowsEnabled: root.shadowsEnabled,
-            barFloating: root.barFloating
+            barFloating: root.barFloating,
+            roundness: root.roundness,
+            barBorderWidth: root.barBorderWidth,
+            panelBorderWidth: root.panelBorderWidth
         });
     }
 
@@ -240,6 +290,12 @@ Singleton {
             root.shadowsEnabled = data.shadowsEnabled;
         if (typeof data.barFloating === "boolean")
             root.barFloating = data.barFloating;
+        if (typeof data.roundness === "number")
+            root.roundness = root.clampReal(data.roundness, root.roundnessMin, root.roundnessMax);
+        if (typeof data.barBorderWidth === "number")
+            root.barBorderWidth = root.clampInt(data.barBorderWidth, root.borderMin, root.borderMax);
+        if (typeof data.panelBorderWidth === "number")
+            root.panelBorderWidth = root.clampInt(data.panelBorderWidth, root.borderMin, root.borderMax);
     }
 
     function schedulePersist() {

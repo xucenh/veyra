@@ -77,7 +77,7 @@ Item {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         height: Math.round(root.barHeight * 0.28)
-        radius: height / 2
+        radius: Radii.pill(height)
         color: Colors.surface_container_highest
 
         Rectangle {
@@ -97,7 +97,7 @@ Item {
             id: knob
             width: Math.round(root.barHeight * 0.5)
             height: width
-            radius: height / 2
+            radius: Radii.pill(height)
             y: (parent.height - height) / 2
             x: knob.restX
             color: Colors.primary

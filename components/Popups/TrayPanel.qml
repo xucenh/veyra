@@ -74,7 +74,7 @@ Item {
 
                 Rectangle {
                     anchors.fill: parent
-                    radius: height / 2
+                    radius: Radii.pill(height)
                     color: cellHover.containsMouse ? Colors.surface_container_high : "transparent"
                 }
 
@@ -90,7 +90,7 @@ Item {
                     visible: cell.modelData.status === Status.NeedsAttention
                     width: Math.round(root.barHeight * 0.13)
                     height: width
-                    radius: width / 2
+                    radius: Radii.pill(width)
                     color: Colors.error
                     anchors.right: parent.right
                     anchors.rightMargin: 4

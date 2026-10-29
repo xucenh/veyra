@@ -127,7 +127,7 @@ Item {
         contentItem: Item {}
 
         background: Rectangle {
-            radius: root.boxHeight / 2
+            radius: Radii.pill(root.boxHeight)
             color: combo.enabled && combo.hovered ? Colors.surface_container_highest : Colors.surface_container_high
             border.width: 1
             border.color: root.open ? Colors.primary : Colors.outline_variant
@@ -161,7 +161,7 @@ Item {
             readonly property bool current: combo.currentIndex === del.index
 
             background: Rectangle {
-                radius: del.height / 2
+                radius: Radii.pill(del.height)
                 color: (del.hovered || del.highlighted || del.down)
                     ? Colors.surface_container_high : "transparent"
             }
@@ -203,7 +203,7 @@ Item {
             closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutside
 
             background: Rectangle {
-                radius: 10
+                radius: Radii.fixed(10)
                 color: Colors.surface_container_highest
                 border.width: 1
                 border.color: Colors.outline_variant
@@ -225,7 +225,7 @@ Item {
                     }
                     contentItem: Rectangle {
                         implicitWidth: 6
-                        radius: 3
+                        radius: Radii.fixed(3)
                         color: Colors.primary
                     }
                 }

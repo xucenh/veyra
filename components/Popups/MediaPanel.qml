@@ -75,7 +75,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.round(root.barHeight * 2.2)
                 height: width
-                radius: 16
+                radius: Radii.fixed(16)
                 color: Colors.surface_container_highest
 
                 Text {

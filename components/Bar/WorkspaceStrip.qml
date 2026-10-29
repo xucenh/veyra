@@ -119,7 +119,7 @@ Item {
         height: root.normalSize
         width: root.activeIndex >= 0 ? root.slotWidthOf(root.entries[root.activeIndex]) : 0
         x: root.activeIndex >= 0 ? root.slotXAt(root.activeIndex) : 0
-        radius: height / 2
+        radius: Radii.pill(height)
         color: root.activeFocused ? Colors.primary : Colors.secondary
 
         Behavior on color {
@@ -170,7 +170,7 @@ Item {
             height: root.normalSize
             y: (root.height - height) / 2
             x: root.slotXAt(pill.index)
-            radius: height / 2
+            radius: Radii.pill(height)
             // Material state layer: inactive pills get a surface tint on hover.
             // The pill is already a full pill/circle (radius = height/2).
             color: (!pill.active && pillArea.containsMouse) ? Colors.surface_container_highest : "transparent"

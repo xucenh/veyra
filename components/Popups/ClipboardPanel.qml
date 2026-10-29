@@ -216,7 +216,7 @@ Item {
             Rectangle {
                 width: root.listWidth
                 height: parent.height
-                radius: 20
+                radius: Radii.fixed(20)
                 color: Colors.surface_container_low
 
                 ScriptModel {
@@ -269,7 +269,7 @@ Item {
             Rectangle {
                 width: parent.width - root.listWidth - root.gap
                 height: parent.height
-                radius: 20
+                radius: Radii.fixed(20)
                 color: Colors.surface_container_low
                 clip: true
 

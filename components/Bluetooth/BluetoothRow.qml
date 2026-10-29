@@ -60,7 +60,7 @@ Rectangle {
     }
 
     implicitHeight: Math.round(barHeight * 1.05)
-    radius: height / 2
+    radius: Radii.pill(height)
     // Hover state layer stays on while the pointer is over one of the action
     // controls too (they take hover delivery, so rowHover.containsMouse drops to
     // false). Connected rows are permanently primary and ignore it.
