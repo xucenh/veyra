@@ -11,20 +11,41 @@ import qs.services
 // Esc or right-click to cancel.
 // The area OUTSIDE the selection is dimmed with four rectangles so the chosen
 // region stays at full brightness.
+//
+// The overlay is mapped ONCE at boot and never unmapped: a surface map/unmap
+// cycle is what triggers the Qt 6.12 `QPlatformScreen::screen()` crash (same
+// rule as PopupBase/DismissCatcher). While idle the mask is empty (fully
+// click-through), keyboard focus is None and no freeze texture is loaded.
 PanelWindow {
     id: root
 
     required property var modelData
     screen: modelData
 
-    visible: Screenshot.regionActive
+    // Not named `active` (PanelWindow has no such property; the old name only
+    // hid that). Kept distinct so the meaning is obvious: the overlay is armed.
+    readonly property bool selecting: Screenshot.regionActive
+
+    // NO `focusable:` binding here. quickshell maps PanelWindow.focusable onto the
+    // SAME wlr-layer-shell keyboard_interactivity as WlrLayershell.keyboardFocus
+    // (setFocusable(true) => OnDemand), so binding both made the last write win and
+    // the surface ended up OnDemand — which niri only focuses when it MAPS a surface.
+    // This overlay is mapped at boot with None, so it needs the real Exclusive.
+    visible: true
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
-    focusable: true
 
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "quickshell-screenshot"
-    WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
+    WlrLayershell.keyboardFocus: root.selecting ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+
+    mask: root.selecting ? null : emptyMask
+
+    Region {
+        id: emptyMask
+        width: 0
+        height: 0
+    }
 
     anchors {
         top: true
@@ -49,13 +70,32 @@ PanelWindow {
         startX = startY = curX = curY = 0;
     }
 
-    // Focus as soon as the overlay maps. Doing it synchronously happens before
-    // the layer surface is mapped and the compositor grants focus, so defer.
-    onVisibleChanged: {
-        if (visible)
+    // Focus as soon as the overlay activates. Doing it synchronously happens
+    // before the compositor has granted the keyboard focus, so defer.
+    onSelectingChanged: {
+        if (selecting)
             Qt.callLater(bg.forceActiveFocus);
         else
             reset();
+    }
+
+    // Focus lands late: the compositor grants the layer keyboard focus a tick
+    // after `selecting` flips, and Qt then re-parks activeFocusItem on the
+    // contentItem. Retry until `bg` really has it (Esc also has the
+    // focus-independent Shortcut below).
+    Timer {
+        interval: 40
+        repeat: true
+        running: root.selecting && !bg.activeFocus
+        onTriggered: bg.forceActiveFocus()
+    }
+
+    // Belt: Esc must not depend on the focus item at all.
+    Shortcut {
+        sequence: "Escape"
+        context: Qt.ApplicationShortcut
+        enabled: root.selecting
+        onActivated: Screenshot.cancelArea()
     }
 
     Item {
@@ -75,16 +115,20 @@ PanelWindow {
         // handled by the compositor placing each overlay on its own monitor.
         Image {
             anchors.fill: parent
-            source: Screenshot.freezeUrlFor(Screenshot.monitorName(root.screen))
+            // Not even loaded while idle: the freeze is a full-output texture.
+            source: root.selecting ? Screenshot.freezeUrlFor(Screenshot.monitorName(root.screen)) : ""
             fillMode: Image.PreserveAspectCrop
             cache: false
         }
 
-        // When idle (no drag yet) cover the whole screen with one dim layer.
+        // Before a drag starts, cover the whole screen with one dim layer.
+        // MUST stay gated on `selecting`: this surface is mapped for the shell's
+        // whole life (crash mitigation), so an ungated layer dims the entire
+        // desktop 40% black from boot.
         Rectangle {
             anchors.fill: parent
             color: bg.dim
-            visible: !root.dragging
+            visible: root.selecting && !root.dragging
         }
 
         // Top strip

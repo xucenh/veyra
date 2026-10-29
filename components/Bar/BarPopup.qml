@@ -22,8 +22,25 @@ Item {
     default property alias content: foreground.data
 
     property int barHeight: 36
-    // Floating = pill, sticky = square full-width bar.
+    // Floating = pill, sticky = square full-width bar. Animated: the corner
+    // radius is the most visible half of a floating/sticky switch.
     property real radius: Settings.barFloating ? root.barHeight / 2 : 0
+
+    // Floating geometry lives HERE, inside the (always full-width, top-flush)
+    // bar surface — never in layer-shell margins, which are not reliably
+    // re-applied to a mapped surface (see Bar.qml).
+    readonly property real sideInset: Settings.barFloating ? Settings.barSideMargin : 0
+    readonly property real topInset: Settings.barFloating ? Settings.barTopGap : 0
+
+    // Eased so the corners round/unround during a floating <-> sticky switch
+    // (pill and shadow both read this value).
+    Behavior on radius {
+        enabled: root.ready && Settings.animationsEnabled
+        NumberAnimation {
+            duration: 260
+            easing.type: Easing.OutCubic
+        }
+    }
 
     // Size drivers. The pill eases toward these (never snaps); the surface
     // stays fixed, so no layer-surface reconfigure ever happens mid-animation.
@@ -50,7 +67,9 @@ Item {
     property real shadowSideInset: 18
     RectangularShadow {
         anchors {
-            top: parent.top
+            // Follows the pill (animated y), so the shadow does not snap when
+            // the bar leaves/enters the top edge.
+            top: pill.top
             left: pill.left
             right: pill.right
             leftMargin: root.shadowSideInset
@@ -67,10 +86,10 @@ Item {
 
     Rectangle {
         id: pill
-        anchors {
-            top: parent.top
-            horizontalCenter: parent.horizontalCenter
-        }
+        anchors.horizontalCenter: parent.horizontalCenter
+        // Not an anchored margin: `y` is a plain property, so the floating top
+        // gap can be eased (anchor margins are not animatable in practice).
+        y: root.topInset
         width: root.settledWidth
         height: root.settledHeight
         color: Colors.surface
@@ -87,6 +106,15 @@ Item {
             }
         }
         Behavior on height {
+            enabled: root.ready && Settings.animationsEnabled
+            NumberAnimation {
+                duration: 260
+                easing.type: Easing.OutCubic
+            }
+        }
+        // Top gap (floating) <-> flush (sticky): the vertical half of the
+        // switch, matching the width ease above.
+        Behavior on y {
             enabled: root.ready && Settings.animationsEnabled
             NumberAnimation {
                 duration: 260
@@ -118,11 +146,19 @@ Item {
     // Startup: measure instantly (ready still false, so no ease), then arm
     // the animations. Every later driver change eases the pill.
     Component.onCompleted: {
-        root.settledWidth = root.panelWidth;
-        root.settledHeight = root.barHeight;
+        root.refresh();
         root.ready = true;
     }
 
-    onPanelWidthChanged: root.settledWidth = root.panelWidth
-    onBarHeightChanged: root.settledHeight = root.barHeight
+    // Pill width = surface width minus the floating side insets. Only the pill
+    // changes; the surface never resizes, so no layer-shell reconfigure is
+    // needed for a floating/sticky switch.
+    function refresh(): void {
+        root.settledWidth = Math.max(0, root.panelWidth - 2 * root.sideInset);
+        root.settledHeight = root.barHeight;
+    }
+
+    onPanelWidthChanged: root.refresh()
+    onBarHeightChanged: root.refresh()
+    onSideInsetChanged: root.refresh()
 }

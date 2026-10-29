@@ -20,6 +20,13 @@ import qs.services
 // Two things keep this window from interfering with anything else:
 //   - `margins.top` moves the whole layer surface BELOW the bar;
 //   - `mask` limits the input region to the toast column.
+//
+// The surface is mapped ONCE at boot and never unmapped or resized: a surface
+// map/unmap cycle (and a layer-surface resize, which reconfigures it) is what
+// triggers the Qt 6.12 `QPlatformScreen::screen()` crash — and toasts are the
+// most frequent surface cycle this shell would otherwise have. Idle = empty
+// input mask + transparent buffer; the toast column still slides/fades inside
+// the fixed surface.
 PanelWindow {
     id: root
 
@@ -78,14 +85,19 @@ PanelWindow {
         onTriggered: root.displayHeight = root.contentHeight
     }
 
-    visible: Notifications.toastModel.length > 0
+    // Queue non-empty (newest first). Only gates the MASK — see above.
+    readonly property bool showing: Notifications.toastModel.length > 0
+
+    visible: true
 
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
-    focusable: false
 
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "quickshell-toasts"
+    // ONLY writer of the layer keyboard interactivity: `focusable` would write
+    // the same property (setFocusable(true) => OnDemand) and niri focuses a
+    // mapped on-demand surface, stealing the keyboard at startup.
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
     anchors {
@@ -97,15 +109,26 @@ PanelWindow {
     // Start below the bar instead of on top of it.
     margins.top: root.barHeight + 12
 
-    implicitHeight: Math.max(root.displayHeight, 1)
+    // Fixed for the lifetime of the surface: tall enough for every toast slot,
+    // never bound to the queue (a resize reconfigures the layer surface).
+    implicitHeight: root.screen ? Math.max(1, root.screen.height - root.barHeight - 12) : 600
 
     // Only the toast column is interactive; the rest of the strip is
     // click-through. Explicit geometry so the region follows the dynamic column.
-    mask: Region {
+    mask: root.showing ? toastMask : emptyMask
+
+    Region {
+        id: toastMask
         x: Math.round(column.x)
         y: Math.round(column.y)
         width: Math.round(column.width)
         height: Math.max(1, Math.round(root.displayHeight))
+    }
+
+    Region {
+        id: emptyMask
+        width: 0
+        height: 0
     }
 
     Item {

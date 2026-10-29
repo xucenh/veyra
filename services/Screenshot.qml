@@ -215,5 +215,6 @@ Singleton {
         function full(): void { root.full(); }
         function monitor(): void { root.monitor(); }
         function area(): void { root.area(); }
+        function cancel(): void { root.cancelArea(); }
     }
 }

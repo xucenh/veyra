@@ -120,6 +120,13 @@ Item {
             anchors.bottomMargin: -Math.round(root.barHeight * 0.18)
             cursorShape: root.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
             enabled: root.enabled
+            // Keep the drag once grabbed: without this, moving the pointer off
+            // the track line (any vertical motion inside a Flickable, e.g. the
+            // settings window) hands the grab to the Flickable and the slider
+            // stops tracking mid-drag. (`keepMouseGrab` is a Flickable /
+            // MultiPointTouchArea property — MouseArea only has preventStealing;
+            // moves outside the area still arrive while pressed.)
+            preventStealing: true
 
             function valueAt(mx) {
                 // Map the press point to the knob CENTER so the knob sticks

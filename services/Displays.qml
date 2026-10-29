@@ -256,16 +256,24 @@ Singleton {
     // `QPlatformScreen::screen()` null-deref crash. Refresh is compared with a
     // tolerance because a drafted value may be the rounded combo label
     // ("144") of the real mode (144.003).
+    //
+    // Position is only meaningful with more than one output: niri centers a
+    // lone output and reports its own configured x/y (0,0), so a stored
+    // centered row (-960,-540) looks like a change on EVERY boot and moved the
+    // output ~1.4 s after login with the bar already mapped. That reconfig is
+    // what armed the Qt 6.12 crash: the shell died 17 s later, the moment the
+    // next surface (toast/panel) got its first wl_surface.enter and Qt walked
+    // the stale screen list.
     function changed(e: var): bool {
         const l = root.liveByName(String(e.name || ""));
         if (!l)
             return true;
+        const multi = root.live.length > 1;
         return Number(e.width) !== Number(l.width)
             || Number(e.height) !== Number(l.height)
             || Math.abs(Number(e.refresh) - Number(l.refresh)) > 0.49
             || Math.abs(Number(e.scale) - Number(l.scale)) > 0.001
-            || Math.round(e.x) !== Math.round(l.x)
-            || Math.round(e.y) !== Math.round(l.y);
+            || (multi && (Math.round(e.x) !== Math.round(l.x) || Math.round(e.y) !== Math.round(l.y)));
     }
 
     // Plain draft entries -> backend commands. Entries already matching the

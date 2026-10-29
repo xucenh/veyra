@@ -91,16 +91,26 @@ PanelWindow {
     }
     // Surface top on screen = bar bottom edge + barGap - elevationMargin, so
     // the panel's top edge (not the surface's) sits `barGap` below the bar.
-    // Bar bottom = its top margin (floating inset) + the visible bar height
-    // (NOT the anchor window's height: the bar surface is taller than the
-    // pill for its shadow frame).
-    margins.top: (root.anchorWindow ? root.anchorWindow.margins.top : 0) + root.barHeight + root.barGap - root.elevationMargin
+    // Bar bottom = its top inset + the visible bar height (NOT the anchor
+    // window's height: the bar surface is taller than the pill for its shadow
+    // frame). The inset is drawn INSIDE the bar surface (BarPopup), so it is
+    // NOT in the bar's layer-shell margins.
+    margins.top: root.barTopInset + root.barHeight + root.barGap - root.elevationMargin
+
+    // Top inset of the bar pill: floating keeps a gap, sticky hugs the edge.
+    readonly property real barTopInset: Settings.barFloating ? Settings.barTopGap : 0
 
     exclusionMode: ExclusionMode.Ignore
     exclusiveZone: 0
-    // The OSD must never steal typing focus (focusGrab: false there); every
-    // other popup takes focus so its fields and keys work.
-    focusable: root.focusGrab
+    // NEVER bind `focusable` here: quickshell maps PanelWindow.focusable onto the
+    // SAME wlr-layer-shell keyboard_interactivity as WlrLayershell.keyboardFocus
+    // (setFocusable(true) => OnDemand). Two writers on one property meant the
+    // last evaluation won, so a CLOSED popup surface (all of them stay mapped
+    // for the shell's life) could end up on-demand — and niri focuses an
+    // on-demand layer surface the moment it MAPS, which stole keyboard focus at
+    // shell startup (niri then reports no focused window: no taskbar pill, keys
+    // going nowhere). The OSD must never steal typing focus (focusGrab: false).
+    // keyboardFocus below is the ONLY writer.
 
     // A popup "held" in the compositor sense: open, grabbing, not suspended
     // (a tray menu owns focus while open). Drives the Hyprland grab and the
@@ -117,11 +127,15 @@ PanelWindow {
     // survives. Hyprland still needs the suspend (its grab clears on the menu's
     // focus steal), so only niri gets this variant.
     readonly property bool niriKeyboardHeld: root.isOpen && root.focusGrab
-    // Hyprland gets keyboard focus from HyprlandFocusGrab (loaded below).
+    // Hyprland gets keyboard focus from HyprlandFocusGrab (loaded below); its
+    // layer interactivity is only what the compositor uses for the click path.
     // niri has no grab protocol, so the surface itself asks for exclusive
     // keyboard focus while open — on-demand would leave keys dead until the
     // first click, which breaks every panel's type-to-filter.
-    WlrLayershell.keyboardFocus: (Session.isNiri && root.niriKeyboardHeld) ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    // Closed => None on BOTH sessions (see the note above).
+    WlrLayershell.keyboardFocus: Session.isNiri
+        ? (root.niriKeyboardHeld ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None)
+        : (root.grabbing ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None)
 
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "quickshell-popups"
@@ -221,12 +235,18 @@ PanelWindow {
         // otherwise the SCREEN's center — which equals the bar's center, the
         // panel being centered.
         let centerX = monW / 2;
-        const base = root.anchorContentItem ? root.anchorContentItem : (win ? win.contentItem : null);
-        if (item && base) {
-            const local = item.mapToItem(base, 0, 0);
+        // Map through the SURFACE contentItem, not the mapping base: the bar's
+        // surface is always full-width while the pill (contentBase) is inset by
+        // `barSideMargin` when floating, so base-local x is `barSideMargin` px
+        // right of the screen x. Mapping base-local coords directly put every
+        // tray panel that far LEFT of its icon in floating mode.
+        const surface = win ? win.contentItem : null;
+        const base = root.anchorContentItem ? root.anchorContentItem : surface;
+        if (item && surface) {
+            const local = item.mapToItem(surface, 0, 0);
             centerX = screenX + local.x + item.width / 2;
-        } else if (explicitX >= 0) {
-            centerX = screenX + explicitX;
+        } else if (explicitX >= 0 && surface && base) {
+            centerX = screenX + base.mapToItem(surface, explicitX, 0).x;
         }
 
         return Math.max(minX, Math.min(centerX, maxX)) - monW / 2;

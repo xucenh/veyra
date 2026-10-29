@@ -147,7 +147,13 @@ and only its own QML module/plugin is ever loaded.
   `mask` to a 0x0 `Region` (keyboard focus goes to `None`). New
   `PanelWindow`/popup surfaces must follow the same rule, and
   `Displays.applyEntries()` diffs before applying for the same reason (an
-  output reconfig churns surfaces/screens). The settings app stays a REAL
+  output reconfig churns surfaces/screens). That diff must also ignore
+  position when only ONE output is connected: niri centers a lone output and
+  reports its configured x/y (0,0), so a stored centered row (-960,-540)
+  always looked like a change and moved the output ~1.4 s after login with
+  the bar already mapped — measured crash 17 s later, on the next surface's
+  first `wl_surface.enter` (notification toast / panel open, no hotplug
+  involved). The settings app stays a REAL
   toplevel (`FloatingWindow`), so it must unmap when closed; instead its window
   is DESTROYED on close (`LazyLoader active: Settings.visible` in shell.qml) so
   every open creates a fresh wl_surface with an empty output list — stale
@@ -155,10 +161,89 @@ and only its own QML module/plugin is ever loaded.
   400 ms settle cooldown that restarts on every dropped toggle: holding
   super+comma fires one IPC per key repeat, and collapsing the burst to a
   single action keeps map and unmap out of the same frames (measured: rapid
-  repeat crashed, open-then-wait-then-close never did). Remaining exposure:
-  `RegionSelect` (screenshot area), `LockSurface` (lock/unlock), `ToastHost`
-  (maps on first toast), plus the hotplug event itself for every mapped
-  surface.
+  repeat crashed, open-then-wait-then-close never did). `ToastHost` and
+  `RegionSelect` follow the same map-once rule now: both stay mapped for the
+  shell's lifetime, idle = 0x0 `Region` mask (+ `keyboardFocus: None` and no
+  freeze texture for the screenshot overlay), and the toast surface height is
+  FIXED (`screen.height - barHeight - 12`) instead of following the queue —
+  toasts used to map/unmap twice per notification burst, which is by far the
+  most frequent map/unmap cycle and matched the observed crash rate. A
+  permanently mapped surface must ALSO keep its CONTENT idle-gated: an
+  always-visible buffer with an ungated child draws over everything.
+  `RegionSelect`'s full-screen dim rectangle is `visible: root.selecting &&
+  !root.dragging` — without the `selecting` term the 40% black scrim covered the
+  entire desktop from boot and read as "screen dimmed / gamma broken" (the
+  night-light LUT is identity while off, `0|100` -> `[1,1,1]`, so it was
+  innocent). REAL cause of "Esc does not close the region-select":
+  quickshell maps `PanelWindow.focusable` onto the SAME wlr-layer-shell
+  `keyboard_interactivity` as `WlrLayershell.keyboardFocus`
+  (`WlrLayershell::setFocusable(true)` calls `setKeyboardFocus(OnDemand)`), so a
+  component that binds BOTH ends up with whichever binding evaluates last — here
+  OnDemand. niri only focuses an on-demand surface when it MAPS it (plus pointer
+  enter), and this overlay is mapped at boot with `None` for the crash rule, so
+  it never got the keyboard: Esc went to the focused app (visible in the log as
+  `^[` in the terminal) while Qt still reported `activeFocus` true because
+  `forceActiveFocus` is local. Rule: set ONLY `WlrLayershell.keyboardFocus`
+  and NEVER bind `focusable` — two writers on one layer property is
+  nondeterministic. Panels "worked" with both only because they map on open,
+  which niri focuses on-demand surfaces on.
+  THE SAME bug stole keyboard focus at SHELL STARTUP: `PopupBase` bound
+  `focusable: focusGrab` (always true) plus the keyboardFocus binding, and
+  OsdPopup/TaskbarTip are PopupBase surfaces created per bar AT BOOT. When
+  OnDemand won, niri focused the freshly mapped popup surface → niri reported
+  NO focused window → the taskbar's focus pill was missing until the next
+  focus change (the reported "pill does not follow the already focused app").
+  PopupBase now writes keyboardFocus only: closed => `None` on both sessions,
+  niri open => `Exclusive` (niriKeyboardHeld), Hyprland open => `OnDemand`
+  (its real focus comes from HyprlandFocusGrab). ToastHost/DismissCatcher
+  likewise dropped their redundant `focusable: false`.
+  Diagnostic: `niri msg layers` lists every mapped layer surface with its
+  `Keyboard interactivity` — the bar/wallpaper/toasts/dismiss/screenshot
+  surfaces must all be `none`, popups `none` while closed and `exclusive`
+  (niri) while open. Tray menus
+  are the main remaining cycle (`QsMenuAnchor` creates and destroys a popup
+  window per open — no way to keep it mapped), then `LockSurface` (lock/unlock),
+  the `SettingsWindow` destroy/recreate, and the hotplug event itself for every
+  mapped surface.
+- Bar floating/sticky is drawn INSIDE the bar surface, never with layer-shell
+  margins: `Bar.qml` is always full-width and flush to the top edge, and
+  `BarPopup` insets the pill (`sideInset` = `Settings.barSideMargin`,
+  `topInset` = `Settings.barTopGap`, radius 0 when sticky). Margins on an
+  already-mapped surface are not reliably re-applied — settings load
+  asynchronously AFTER the first bar frame, so a restart with
+  `barFloating: false` in settings.json showed the bar inset with square
+  corners (margin of the first frame kept, radius from the loaded value).
+  Insetting the pill also means a floating/sticky toggle never reconfigures
+  the layer surface at all. `PopupBase.margins.top` adds
+  `Settings.barTopGap` itself for the same reason (`bar.margins` is 0 now).
+  `PopupBase.seatShiftFor()` must also map the anchor item through the
+  SURFACE `contentItem`, not through `anchorContentItem` (the pill): base-local
+  x is `barSideMargin` px right of the screen x, so mapping base-local coords
+  directly seated every tray panel that far LEFT of its icon in floating mode.
+  A floating <-> sticky switch animates in BarPopup: pill `width`/`height`,
+  `y` (the top gap — a plain property, NOT an anchored margin, which is not
+  animatable) and the root `radius` (pill + shadow read it) all ease 260 ms
+  OutCubic, gated on `ready` so the startup frame is instant. The first bar
+  item's horizontal inset is `Bar.contentInset` = `(barHeight - round(barHeight
+  * 0.56))/2`, i.e. exactly the vertical gap WorkspaceStrip leaves around its
+  pills — a fixed 8 px only matched at the default 36 and looked lopsided at
+  other bar heights.
+- Settings persistence race: UI setters write in memory immediately, then
+  `schedulePersist()` debounces 300 ms and forks `qsnative settings set`. The
+  qsnative side POLLS the file once a second and pushes its snapshot back with
+  `qs ipc call settings update` — a forked process, so the push can carry
+  values from BEFORE a change and land right after it, reverting a checkbox the
+  user just clicked (it flipped and flipped back; retrying eventually won).
+  `schedulePersist()` therefore stamps `localChangeAt`, and the IPC `update`
+  handler ignores pushes for `pushGuardMs` (2.5 s) after it. External edits
+  still arrive through the FileView watch, which always reads the CURRENT
+  file — never gate that path.
+- Drag interactions that live inside a Flickable (settings window rows) must set
+  `preventStealing: true` on their MouseArea: otherwise the Flickable steals the
+  grab as soon as the pointer leaves the thin hit strip, and the drag dies
+  mid-gesture (`SliderRow` was unusable that way). `keepMouseGrab` is NOT a
+  MouseArea property (Flickable/MultiPointTouchArea only) — using it breaks the
+  whole config load.
 - Notifications (`services/Notifications.qml` + `components/Notifications/`)
   semantics, learned from dux-shell:
   - The sender's `expireTimeout` wins over our 5 s default. Quickshell exposes

@@ -19,6 +19,11 @@ Singleton {
     readonly property int barMin: 24
     readonly property int barMax: 48
     readonly property int barDefault: 36
+    // Top gap (px) between the screen edge and a FLOATING pill. Applied INSIDE
+    // the bar surface (see BarPopup), never as a layer-shell margin — a
+    // margin change on an already-mapped surface is not reliably re-applied at
+    // startup, which left the bar inset-but-sharp after a restart.
+    readonly property int barTopGap: 3
     readonly property int barMarginMin: 0
     readonly property int barMarginMax: 400
     readonly property int barMarginDefault: 100
@@ -26,8 +31,10 @@ Singleton {
     readonly property real scaleMax: 1.5
 
     property int barHeight: root.barDefault
-    // Floating island (inset margins, pill) vs sticky (full-width bar stuck
-    // to the top edge).
+    // Floating island (inset pill) vs sticky (full-width bar stuck to the top
+    // edge). Only the PILL geometry changes: the bar's layer surface is always
+    // full-width and pinned to the top edge, so toggling this never resizes or
+    // re-margins the surface.
     property bool barFloating: true
     // Side inset (px) applied left/right when the bar floats. Sticky ignores it.
     property int barSideMargin: root.barMarginDefault
@@ -75,6 +82,12 @@ Singleton {
     // mapped/unmapped in the same frames. The timer starts after the action, so
     // the first open's window creation time does not eat into the cooldown.
     property bool _settling: false
+
+    // Timestamp of the last local (UI-driven) settings change; see
+    // schedulePersist(). Covers the 300 ms write debounce plus the watcher's
+    // 1 s poll and the forked `qs ipc` push latency.
+    property double localChangeAt: 0
+    readonly property int pushGuardMs: 2500
 
     function toggle(): void {
         if (root._settling) {
@@ -230,6 +243,15 @@ Singleton {
     }
 
     function schedulePersist() {
+        // Remember WHEN the last local change happened: qsnative's settings
+        // watcher polls the file once a second and delivers its snapshot
+        // through `qs ipc` (a forked process), so a push can carry values from
+        // BEFORE this change and land right after it. Applying that reverted
+        // the checkbox the user had just clicked (it flipped and flipped back,
+        // retries eventually winning). Pushes inside this window are ignored;
+        // genuinely external edits still arrive through the FileView watch,
+        // which always reads the CURRENT file.
+        root.localChangeAt = Date.now();
         persistTimer.restart();
     }
 
@@ -245,6 +267,15 @@ Singleton {
         interval: 300
         repeat: false
         onTriggered: {
+            // A write in flight must not swallow this one: assigning `command`
+            // to a running Process and re-setting `running` is a no-op, so the
+            // newest state would never reach the file and the FileView watch
+            // would apply the older snapshot (checkbox flipping back). Retry
+            // instead — the qsnative write takes milliseconds.
+            if (writer.running) {
+                persistTimer.restart();
+                return;
+            }
             writer.command = [root.qsnative, "settings", "set", root.toJson()];
             writer.running = true;
         }
@@ -282,6 +313,8 @@ Singleton {
             root.toggle();
         }
         function update(json: string): void {
+            if (Date.now() - root.localChangeAt < root.pushGuardMs)
+                return;
             root.applyJson(json);
         }
     }

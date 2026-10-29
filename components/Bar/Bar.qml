@@ -9,24 +9,24 @@ PanelWindow {
     required property var modelData
     screen: modelData
 
-    // Floating island (inset margins) vs sticky full-width bar. Owned by
-    // Settings (persisted, toggled from the settings window).
+    // The bar's layer surface is ALWAYS full-width and flush to the top edge:
+    // floating is drawn INSIDE it by BarPopup (inset pill). Margins are
+    // deliberately NOT used — a margin change on an already-mapped surface is
+    // not reliably re-applied (the surface keeps the margins of its first
+    // frame), so a restart with `barFloating: false` in settings.json left the
+    // bar inset but with square corners. It also keeps the surface from ever
+    // being reconfigured on a toggle (the Qt 6.12 screen-change crash class).
     anchors {
         top: true
         left: true
         right: true
     }
-    margins {
-        top: Settings.barFloating ? 3 : 0
-        left: Settings.barFloating ? Settings.barSideMargin : 0
-        right: Settings.barFloating ? Settings.barSideMargin : 0
-    }
 
-    // Fixed once, never resized: barMax + the shadow frame below the pill.
-    // The pill eases inside it (see BarPopup), so floating/sticky and
-    // bar-height changes never reconfigure the layer surface. Keep the 40 in
-    // sync with BarPopup.elevationMargin.
-    implicitHeight: Settings.barMax + 40
+    // Fixed once, never resized: barMax + the floating top inset + the shadow
+    // frame below the pill. The pill eases inside it (see BarPopup), so
+    // floating/sticky and bar-height changes never reconfigure the layer
+    // surface. Keep the 40 in sync with BarPopup.elevationMargin.
+    implicitHeight: Settings.barMax + Settings.barTopGap + 40
     // The pill itself draws the bar (BarPopup below). The surface stays
     // transparent; `mask` keeps everything outside the pill click-through.
     color: "transparent"
@@ -37,9 +37,8 @@ PanelWindow {
     // stays visible there too.
     aboveWindows: true
     // Reserve exactly the visible bar height: the surface is taller (shadow
-    // frame), so implicitHeight would over-reserve. Layer-shell exclusion
-    // only extends from the screen edge, so a floating bar still reserves its
-    // full height + top gap; side margins stay visual.
+    // frame), so implicitHeight would over-reserve. A floating pill's top gap
+    // stays inside the same reservation.
     exclusiveZone: Settings.barHeight
 
     // Limit input to the pill so the transparent shadow frame is
@@ -54,6 +53,16 @@ PanelWindow {
     // output's bar only.
     readonly property string monitorName: Session.ops ? Session.ops.outputNameFor(screen) : ""
 
+    // Horizontal inset of the first bar item, chosen to equal the vertical gap
+    // WorkspaceStrip leaves around its pills ((barHeight - normalSize)/2, with
+    // normalSize = round(barHeight * 0.56)): the focus pill then sits the same
+    // distance from the bar's left edge as from its top/bottom, at every bar
+    // height (a fixed 8 px only matched at the default 36).
+    readonly property int contentInset: {
+        const h = Settings.barHeight;
+        return Math.round((h - Math.round(h * 0.56)) / 2);
+    }
+
     // The bar pill, drawn directly in this panel surface (NOT a PopupWindow:
     // the overview skips xdg-popups, so a popup pill vanished there). Hosts
     // all bar content; its geometry is panel-local, which is what PopupBase
@@ -67,7 +76,7 @@ PanelWindow {
         Row {
             id: leftZone
             anchors.left: parent.left
-            anchors.leftMargin: 8
+            anchors.leftMargin: bar.contentInset
             anchors.verticalCenter: parent.verticalCenter
             spacing: 8
 

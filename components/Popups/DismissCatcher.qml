@@ -43,12 +43,12 @@ PanelWindow {
     exclusionMode: ExclusionMode.Ignore
     exclusiveZone: 0
     aboveWindows: true
-    focusable: false
 
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "quickshell-dismiss"
     // Never take keyboard focus: this window only dismisses, and the open panel
     // must keep the keyboard (its text fields are still being typed into).
+    // Only writer: `focusable` writes the same layer property (see PopupBase).
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
     // Capture only while a panel is open on a DIFFERENT output. The owner's own
