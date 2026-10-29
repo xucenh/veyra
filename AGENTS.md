@@ -31,8 +31,27 @@ and only its own QML module/plugin is ever loaded.
    `Settings.roundness` (0..1, settings window → shape), so ONE slider shapes
    the entire shell. A component that writes `radius: height / 2` or `radius: 24`
    ignores that setting and looks broken next to everything else. Border widths
-   are per surface (`Settings.barBorderWidth`, `Settings.panelBorderWidth`) with
-   one shared hairline colour, `Settings.borderColor`.
+   are ONE setting for the whole desktop: `Settings.bordersEnabled` (master
+   switch, shape section), `Settings.borderWidth` (stored thickness) and
+   `Settings.borderOpacity` (translucent accent vs solid). Components and niri
+   read only the effective widths — `Settings.border` (panels + niri window,
+   = enabled ? borderWidth : 0) and `Settings.barBorder` (bar pill only,
+   = enabled ? barBorderWidth : 0), never the stored values. The tuple is shared
+   by every surface (one toggle, one opacity, one colour) and there is NO
+   `niriBorder` toggle: only the bar gets its own thickness, everything else
+   including the compositor's window border uses `borderWidth`, which is what
+   "shell and compositor are one look" means. Both width sliders are inert while
+   borders are off (`enabled: Settings.bordersEnabled`) and the stored widths
+   survive the toggle.
+   One shared hairline colour, `Settings.borderColor` = matugen `primary` at 40%
+   alpha (NOT `outline_variant` — every edge in the shell and in niri is the same
+   accent). `Settings.borderOpacity` (shape section) switches transparency to
+   solid on BOTH sides: `borderColor`'s alpha (shell) and `NiriLook.alphaOf()`
+   (niri) — and it covers EVERY translucent niri colour, not only borders:
+   borders (`66`), shadow (`a0` / `10`), insert-hint (`80`) all become `ff`.
+   `NiriLook.borderAlpha` (part of `snapshot`) is what re-pushes on a flip, plus
+   an explicit `Connections { target: Settings; onBorderOpacityChanged }` so a
+   colour-only change can never be lost to a refactored binding chain.
 
 ## Tasks
 - Rust program in `qsnative/` for low-level IO (read/write files).
@@ -83,53 +102,138 @@ and only its own QML module/plugin is ever loaded.
   "smoother" fades — that is what caused the system-wide mouse lag.
   The daemon is started on niri too — only `kblayout` (hyprctl) is
   Hyprland-only.
-- Power modes (`services/PowerMode.qml`, mode file `~/.cache/power-mode`, one
-  word: `power-saver` | `balanced` | `performance`). ONE switch, three effects:
+- niri look toggles (`services/NiriLook.qml`) — quickshell OWNS the compositor
+  config. `~/.config/niri` is one folder per knob with the variant files plus an
+  `active.kdl` that picks one (`include "<variant>.kdl"`):
+  `gaps`, `corners`, `border`, `shadow`, `blur`, `animations`. SHADOW and ANIMATIONS are not
+  niri-only toggles: `Settings.shadowsEnabled` / `Settings.animationsEnabled` are
+  the ONE switch each — `NiriLook` maps the `shadow` and `animations` folders
+  onto them, so the bar pill, every popup, every shell Behavior and niri's own
+  window shadow/animations flip together. They stay normal user toggles; the
+  POWER MODES are what zero them (see the power-mode bullet), never a hardcoded
+  force-off. `config.kdl` includes every
+  `active.kdl` (and `shared.kdl` LAST), so niri's config watcher reloads by
+  itself — quickshell never runs `niri msg` for this (`reload-config` does not
+  exist in 26.04, and a bare `load-config-file` is unnecessary).
+  The `Settings.niri*` booleans are the source of truth (persisted in
+  settings.json, defaults mirror the current files); `NiriLook` recomputes a
+  `snapshot` of the four toggles + `niriCornerRadius`/`niriBorderWidth`/
+  `borderAlpha`/`niriColors`, and its change signal + `Startup.warm` schedule a
+  debounced (150 ms) push that writes every `active.kdl` in ONE `sh` fork.
+  ONLY `gaps` and `blur` are still niri-only toggles; `shadow`/`animations` are
+  the shell's own switches and `corners`/`border` are value knobs. `focus-ring`
+  and `tab-indicator` are NOT managed any more (no UI rows, no `Settings.*`
+  boolean): their `active.kdl` is left exactly as it is on disk.
+  An `active.kdl` ONLY ever picks a variant (`include "<variant>.kdl"`): the two
+  knobs whose value is a NUMBER (corner radius) get their file
+  (`corners/on.kdl`, `border/on.kdl`) REWRITTEN instead, and `active.kdl` keeps
+  including it. Never write a value into an `active.kdl` — it stops being a
+  picker and a later hand edit of the variant folder has no effect.
+  Adding a knob = add the folder + variants in niri, one `Settings.niriX`
+  boolean, one entry in `NiriLook.toggles`/`valueOf`, one `CheckRow` in the
+  settings window's "niri" section. A knob whose VALUE is a number/colour goes
+  in `push()` after the loop instead (corners, border, palette) and its derived
+  value must be part of `snapshot`.
+  WINDOW CORNER RADIUS is NOT a toggle and NOT a separate niri setting: niri
+  cannot compute a radius, so `corners/on.kdl` is REWRITTEN as
+  `window-rule { geometry-corner-radius round(18 * Settings.effectiveRoundness) }`
+  and `active.kdl` includes it — or `include "off.kdl"` when that radius is 0.
+  `effectiveRoundness` = `cornersEnabled ? roundness : 0`, i.e. the exact knob
+  `Radii` multiplies every shell radius by, so the ONE "rounded corners"
+  checkbox in the shape section makes both sides sharp and the one slider makes
+  both sides rounder. `NiriLook.snapshot` carries `niriCornerRadius` so both the
+  checkbox and the slider re-push. 18 px matches the bar pill at the default
+  36 px height. Never add a `niriRadius` or `niriCorners` setting — a second
+  knob would drift apart from the shell.
+  WINDOW BORDER WIDTH: when `border` is on, `border/on.kdl` is REWRITTEN as
+  `layout { border { on; width Settings.border } }` and `active.kdl`
+  just includes it (width 0 => `include "off.kdl"`), so the window hairline is
+  as thick as the panel hairline.
+  NIRI PALETTE — ALL COLOURS COME FROM QUICKSHELL. `NiriLook.niriColors` builds
+  the whole file (`border`, `shadow`, `tab-indicator`, `insert-hint`,
+  `overview`, `recent-windows`) from the `Colors` singleton and `push()` writes
+  it to `~/.config/niri/quickshell-colors.kdl`; `shared.kdl` includes THAT
+  (optional=true) instead of `./matugen.kdl`. matugen's niri template may still
+  emit matugen.kdl but nothing includes it — never re-add that include and never
+  let a second writer touch quickshell-colors.kdl: one palette, one owner,
+  rewritten from matugen.colors on every colour/toggle change and at boot
+  (`niriColors` is part of `NiriLook.snapshot`).
+  QML PITFALL that broke the whole niri config: never type a parameter that
+  may be omitted. `function hexOf(c: color, alpha: string)` called as
+  `hexOf(Colors.tertiary)` gets QML's type conversion applied to the missing
+  argument, turning `undefined` into the literal STRING `"undefined"` — niri
+  then saw `from="#653e00undefined"`, refused the config and silently fell back
+  to defaults. `alpha` is untyped and `push()` also refuses to write a palette
+  containing `undefined` (keeps the previous good file).
+  Colour roles (alpha `66` = 40%): focused window = primary; niri's
+  `layout.border.active-color` covers the active window of EVERY output, so it
+  carries `secondary` (active on another output), `inactive-color` = `outline`,
+  `urgent-color` = `error`; the keyboard-focused window is separated by a
+  `window-rule { match is-focused=true; border { active-color primary } }`
+  placed BEFORE `layout` (window rules are cumulative, later rules win).
+  Consequence, not a bug: while a layer-shell surface (our panels, popups)
+  holds the keyboard, niri reports no `is-focused` window, so the focused
+  window momentarily shows the `secondary` colour.
+- Power modes (`services/PowerMode.qml`). ONE switch, three effects:
   power-profiles-daemon (ACPI platform_profile) via `PowerProfiles`, the niri
-  config, and the shell's own appearance. `PowerMode.mode` is the UI source of
-  truth (power panel + control center); `PowerProfiles.profile` is adopted when
-  something else changes it (daemon, `powerprofilesctl`), so the panel never
-  lies.
-  niri has NO IPC for animations/shadow, so applying a mode = rewrite
-  `~/.config/niri/power/active.kdl` (one line, `include "<mode>.kdl"`).
-  ~/.config/niri/config.kdl INCLUDES power/active.kdl, so niri's config watcher
-  reloads on its own — quickshell never runs `niri msg` for this (a bare
-  `load-config-file` is unnecessary, and `reload-config` was removed in niri
-  26.04). The three power/*.kdl files stay the per-mode content and active.kdl
-  only picks one.
+  look toggles, and the shell's own appearance. `PowerMode.mode` is the UI
+  source of truth (power panel + control center) and is ADOPTED from
+  `PowerProfiles.profile` at boot + on external change (daemon,
+  `powerprofilesctl`), so the panel never lies and there is no mode file — the
+  daemon persists the profile itself.
 - Profiles = a SECOND, independent selection in the power panel's right column
   (`PowerMode.decor`, persisted in `~/.cache/power-decor`, one word `square` |
-  `rounded`). It only picks the decoration set: `decorations/active.kdl` is
-  rewritten with `include "<decor>.kdl"` (niri reloads it the same way —
-  config.kdl includes it too). Panel labels are per mode:
-  power-saver = ultra power saver (square) / moderate; balanced = productivity
-  (square) / normal; performance = hard gaming (square) / smooth — so the label
-  is `PowerMode.profileNames(mode)[index]` while `selected` always compares the
-  decoration (`index === 0` ⇔ square), which keeps the choice consistent when
-  the mode changes.
-  HARD GAMING (performance + square) writes niri's POWER-SAVER include AND
-  applies the same shell rule (`PowerMode.lite` = saver || hardGaming drives
-  BOTH the niri include and `Settings.shadowsEnabled`/`animationsEnabled`): the
-  compositor animations/shadow cost GPU for no gameplay value, while p-p-d
-  still gets performance. That is `PowerMode.niriMode` (mode unless
-  performance+square), used ONLY for power/active.kdl — `~/.cache/power-mode`
-  keeps the real mode word, so `powerprofilesctl` and the panel stay honest.
+  `rounded`). A profile is a PRESET over the niri toggles, not a file of its
+  own: `NiriLook.applyPreset()` writes square = gaps off, rounded = gaps on.
+  It touches NOTHING else — no border, no focus ring/tabs (unmanaged now), and
+  CORNERS ARE NOT PART OF THE PRESET: the radius is
+  `Settings.roundness` (0 already = square), so leaving it in the preset made
+  the shape slider dead for niri windows — the shell and the compositor must
+  stay one knob. Presets are applied ONLY on an explicit
+  profile click, never at boot (settings.json's individual toggles win, so a
+  hand-tuned desktop is never clobbered by a stale preset). Panel labels are per
+  mode: power-saver = ultra power saver (square) / moderate; balanced =
+  productivity (square) / normal; performance = ultra performance (square) / smooth —
+  the label is `PowerMode.profileNames(mode)[index]` while `selected` always
+  compares the decoration (`index === 0` ⇔ square), so the choice survives a
+  mode switch.
+  ULTRA PERFORMANCE (performance + square) sets `PowerMode.lite` (saver || ultraPerformance)
+  which minimises BOTH sides: `Settings.shadowsEnabled` and
+  `Settings.animationsEnabled` off (each covers shell AND niri).
+  They are disabled by the PROFILE
+  (power-saver, ultra performance) but the knob and its code stay, so the
+  settings window can still switch them back on.
+  Lite also switches `Settings.borderOpacity` off (solid hairline in the shell
+  AND in niri, see `NiriLook.alphaOf`) — and that one IS captured/restored
+  (`_savedBorderOpacity`): balanced -> power-saver -> balanced returns to
+  whatever the user had chosen. No capture when the shell BOOTS in lite (the
+  stored value was written by that state, not by the user).
+  SHADOWS ARE NEVER RESTORED when leaving lite: only animations and border
+  opacity are captured/restored (`_savedAnimations`, `_savedBorderOpacity`).
+  There is deliberately no `_savedShadows`/
+  `_savedNiriShadow` — the captured value was usually `true` only because the
+  previous profile had already zeroed it, so restoring it made the bar and
+  every panel pop a `RectangularShadow` on every profile switch. Turning
+  shadows back on is the settings window's job alone.
   square ALSO pins the bar: it sets `Settings.floatLocked = true` (setBarFloating
   ignores calls while locked, settings window + power panel toggle go dim) and
-  `setBarFloating(false)`; rounded unlocks and restores the captured value. Same
-  boot caveat as power-saver: no capture when the shell STARTS in square/at the
-  saver, plus the `Startup.warm` re-apply.
+  `setBarFloating(false)`; rounded unlocks and restores the captured value.
+  square UNTICKS the rounding checkbox: it sets `Settings.cornersEnabled = false`
+  (captured in `_savedCorners`, restored on the way out) — the same switch the
+  settings window flips, so a profile never has its own radius path. Radius is
+  `Settings.effectiveRoundness` (0 while corners are off) which is the shell's
+  `Radii.*` AND niri's `geometry-corner-radius` (`NiriLook.niriCornerRadius`), so
+  "ultra power saver" / "productivity" / "ultra performance" are sharp on both
+  sides with no second setting. There is NO radius lock: `roundnessLocked` and
+  the `setRoundness()` early-return were removed once the checkbox existed —
+  the stored roundness survives untouched, so leaving square returns the old
+  shape, and the slider is simply dimmed while `cornersEnabled` is off.
+  Same boot caveat as power-saver: no capture when the shell STARTS in
+  square/at the saver, plus the `Startup.warm` re-apply.
   The panel's floating toggle reuses `components/Networking/IconButton.qml`
   (it grew `baseColor` for the selected fill and dims/ignores clicks when
   disabled) with the Nerd Font glyphs `\u{f10ac}` md-dock_window (floating) and
   `\u{f1513}` md-dock_top (sticky).
-  power-saver ALSO flips `Settings.shadowsEnabled` + `Settings.animationsEnabled`
-  off through the normal setters (so the settings window shows the same state),
-  and restores the captured previous values when leaving the mode. The capture
-  is skipped when the shell BOOTS in power-saver: those flags in settings.json
-  were written by a previous saver run, not by the user. `Startup.warm`
-  re-applies the rule because settings.json and the mode file load
-  concurrently and the former would otherwise re-enable both.
 - Memory reality check (measured, niri 1920x1080, 1 window): ~660 MB RSS with
   only `libNiri` loaded; forcing the inactive-path (`Niri` backends removed)
   changes nothing measurable; `QT_QUICK_BACKEND=software` drops it to ~370 MB.
@@ -259,16 +363,61 @@ and only its own QML module/plugin is ever loaded.
   window per open — no way to keep it mapped), then `LockSurface` (lock/unlock),
   the `SettingsWindow` destroy/recreate, and the hotplug event itself for every
   mapped surface.
+- Bar widgets are DATA-DRIVEN and lazy (`services/BarWidgets.qml` registry +
+  `components/Bar/{BarWidget,BarZone}.qml`). `Settings.barLeft/barCenter/barRight`
+  are ordered id lists (persisted), everything registered but not listed is
+  disabled. `BarZone` = a Row over one list; each delegate is `BarWidget`, a
+  `Loader` that does `setSource(file, { barHeight })` (widgets declare
+  `barHeight` as REQUIRED, so it must be an initial property) and then rebinds
+  `barHeight`/`screen`/`open`/`holdActive` from registry FLAGS (`screen`, `open`,
+  `hold`) and connects `clicked` only when the entry has a `panel`. Removing a
+  widget from a zone destroys the delegate → the Loader → the widget object, so
+  a hidden widget costs nothing (no timers, models, bindings); adding it back
+  recompiles it. `Settings.barMove(id, zone, index)` is the single mutator
+  (removes from all zones first, `zone ""` = hidden) and persists.
+  Consequence: the bar has no fixed widget ids any more. `Bar.widgetsById`
+  (merged `BarZone.widgetMap`, rebuilt when a delegate loads or the lists move)
+  resolves the LIVE items for `PopupHost.anchorMap` and the taskbar tip, and
+  `bar.taskbarItem` is null while the taskbar is hidden — every taskbar hook
+  (TaskbarTip.taskbar, `Connections`, the holdActive menu term) is null-guarded.
+  Settings tab "bar widgets" (`components/Settings/BarEditor.qml` +
+  `BarZoneBox.qml` + `BarChip.qml`): three zone boxes + one "hidden" box, chips
+  drag between them (MouseArea `drag.target` = ghost in editor coords,
+  `preventStealing: true` so the Flickable cannot steal the gesture, drop
+  computes the insert index from the pointer, same-zone drops subtract the
+  dragged chip) and right-click opens an in-editor action menu (move to
+  left/center/right, hide) — no popup surface, so nothing new maps/unmaps.
+  While dragging, a primary-coloured INSERT LINE shows where the chip lands if
+  released: `BarChip.dragMoved` (onPositionChanged while `editor.dragging ===
+  kind`) → `BarEditor.previewDrop` → `{dropZone, dropIndex}` → the matching
+  `BarZoneBox` draws a 3 px line at `chipsCol.y + dropY` (`dropY` = above
+  chip[dropIndex], or after the last chip for -1). `resolveDrop()` returns BOTH
+  indexes: `index` (post-removal, what `barMove` consumes) and `raw` (same
+  pointer position in the CURRENT list, still containing the dragged chip). The
+  preview MUST use `raw` — using the adjusted index drew the line one row too
+  high when dragging downwards (line above B, drop landed below B). A press that
+  travels < 6 px is a click, not a drop.
 - Bar floating/sticky is drawn INSIDE the bar surface, never with layer-shell
   margins: `Bar.qml` is always full-width and flush to the top edge, and
-  `BarPopup` insets the pill (`sideInset` = `Settings.barSideMargin`,
-  `topInset` = `Settings.barTopGap`, radius 0 when sticky). Margins on an
+  `BarPopup` insets the pill (`sideInset` = `Settings.barSideMargin` in BOTH
+  states — sticky is inset but flush to the top edge, `topInset` =
+  `Settings.barTopGap` floating-only). BOTH states are round
+  (`radius = Radii.pill(barHeight)`); what differs is the border: floating
+  uses the pill's all-round `Rectangle.border`, sticky uses
+  `components/Bar/BarBorder.qml`, an SVG-stroked path that draws only the
+  bottom edge + bottom corner arcs, plus the straight sides when
+  `sideInset > 0` (a top hairline across the screen edge would just be a line
+  on the screen). Never give the sticky bar a plain `border.width`: it strokes
+  all four sides. Margins on an
   already-mapped surface are not reliably re-applied — settings load
   asynchronously AFTER the first bar frame, so a restart with
   `barFloating: false` in settings.json showed the bar inset with square
   corners (margin of the first frame kept, radius from the loaded value).
   Insetting the pill also means a floating/sticky toggle never reconfigures
-  the layer surface at all. `PopupBase.margins.top` adds
+  the layer surface at all. `Bar.exclusiveZone` = `barHeight + (floating ?
+  barTopGap : 0)`: the strut must cover the pill's top gap too, otherwise a
+  gapless niri layout starts the window at `barHeight` and the pill's bottom
+  pixels sit on top of the window's first row. `PopupBase.margins.top` adds
   `Settings.barTopGap` itself for the same reason (`bar.margins` is 0 now).
   `PopupBase.seatShiftFor()` must also map the anchor item through the
   SURFACE `contentItem`, not through `anchorContentItem` (the pill): base-local
@@ -323,14 +472,13 @@ and only its own QML module/plugin is ever loaded.
 
 - Shape + borders are global: `Settings.roundness` (0..1) multiplies every
   radius through `services/Radii.qml` (`Radii.pill` / `Radii.fixed`), and the
-  bar/panel border widths come from `Settings.barBorderWidth` /
-  `panelBorderWidth` with the shared `Settings.borderColor` (translucent
-  `outline_variant`). PopupBase consumes them as defaults
-  (`radius: Radii.fixed(32)`, `contentBorderWidth: Settings.panelBorderWidth`,
+  bar/panel/niri border width comes from the single `Settings.border` with the
+  shared `Settings.borderColor` (translucent
+  matugen `primary`, see above). PopupBase consumes them as defaults
+  (`radius: Radii.fixed(32)`, `contentBorderWidth: Settings.border`,
   `contentBorderColor: Settings.borderColor`) so a derived popup can still
-  override its own shape. BarPopup's pill reads `Radii.pill(barHeight)` while
-  floating and 0 while sticky (sticky = the square look the decoration profile
-  asks for).
+  override its own shape. BarPopup's pill reads `Radii.pill(barHeight)` in BOTH
+  states (see the bar bullet for the sticky border).
 
 - Startup staging (`services/Startup.qml`): the bar + wallpaper come FIRST.
   Anything not needed for the first frames must hang off `Startup.warm`

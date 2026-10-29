@@ -18,6 +18,8 @@ singleton Lock 1.0 Lock.qml
 singleton KeyboardLayout 1.0 KeyboardLayout.qml
 singleton Fonts 1.0 Fonts.qml
 singleton Radii 1.0 Radii.qml
+singleton BarWidgets 1.0 BarWidgets.qml
+singleton NiriLook 1.0 NiriLook.qml
 singleton Settings 1.0 Settings.qml
 singleton Displays 1.0 Displays.qml
 singleton MimeApps 1.0 MimeApps.qml

@@ -8,47 +8,36 @@ import qs.services
 
 // One power-mode switch with three effects:
 //
-//  1. power-profiles-daemon, via PowerProfiles (maps to the ACPI
-//     platform_profile on this machine).
-//  2. niri: rewrite `<niri>/power/active.kdl` and
-//     `<niri>/decorations/active.kdl` (one-line includes). niri watches the
-//     files it loaded and config.kdl includes both, so the compositor reloads
-//     BY ITSELF — no IPC from here. The three power/*.kdl and the two
-//     decorations/{rounded,square}.kdl stay the content; the active.kdl files
-//     only pick one.
-//  3. quickshell itself: power-saver flips the same two switches the settings
-//     window uses (Settings.shadowsEnabled / animationsEnabled) off, restoring
-//     the previous values when leaving the mode; the square decoration pins the
-//     bar to the top edge (Settings.floatLocked) and unlocks it again on
-//     rounded.
+//  1. power-profiles-daemon, via PowerProfiles (the ACPI platform_profile).
+//     The daemon persists the profile itself, so it is also where `mode` is
+//     restored from at boot — there is no mode file here.
+//  2. niri: through services/NiriLook.qml, which owns the 8 look toggles in
+//     ~/.config/niri/<folder>/active.kdl. The `decor` profile writes a SET of
+//     them (square = flush layout, rounded = gapped + rounded windows), and the
+//     "lite" state additionally zeroes shadows and animations —
+//     Settings.shadowsEnabled / animationsEnabled each cover the shell AND niri.
+//  3. quickshell itself: lite flips the same switches the settings window uses
+//     (Settings.shadowsEnabled and animationsEnabled — both cover niri too)
+//     animation toggles) off, restoring the captured values on the way out; the
+//     square profile pins the bar to the top edge (Settings.floatLocked) and
+//     unlocks it again on rounded.
 //
 // Two independent selections:
-//   mode    power-saver | balanced | performance   (ACPI + power/*.kdl)
-//   decor   square | rounded                       (decorations/*.kdl + bar)
+//   mode    power-saver | balanced | performance   (p-p-d)
+//   decor   square | rounded                       (niri look preset + bar)
 // The panel labels the decor choice per mode:
 //   power-saver  ultra power saver (square) / moderate (rounded)
 //   balanced     productivity (square) / normal (rounded)
-//   performance  hard gaming (square) / smooth (rounded)
-//  Hard gaming also runs niri's POWER-SAVER config (`PowerMode.niriMode` =
-//  `power-saver` when mode is performance AND decor is square): compositor
-//  animations/shadow burn GPU for no gameplay value, while p-p-d stays in
-//  performance. So the include written to power/active.kdl is `niriMode`, not
-//  `mode` — every other combination uses the mode word.
-//
-// Both are persisted as one word, in ~/.cache/power-mode (the file the session
-// script reads at login) and ~/.cache/power-decor. Nothing here polls: state is
-// read once (FileView, first-frame friendly) and written only on a change.
+//   performance  ultra performance (square) / smooth (rounded)
+// ULTRA PERFORMANCE (performance + square) runs the "lite" state: compositor and
+// shell animations/shadows cost GPU for no gameplay value, while p-p-d still
+// gets performance, so the hardware is not held back.
 Singleton {
     id: root
 
     readonly property string home: Quickshell.env("HOME") || ""
     readonly property string cacheDir: Quickshell.env("XDG_CACHE_HOME") || root.home + "/.cache"
-    readonly property string statePath: root.cacheDir + "/power-mode"
     readonly property string decorPath: root.cacheDir + "/power-decor"
-    readonly property string niriPowerDir: root.home + "/.config/niri/power"
-    readonly property string niriDecorDir: root.home + "/.config/niri/decorations"
-    readonly property string activeConfigPath: root.niriPowerDir + "/active.kdl"
-    readonly property string activeDecorPath: root.niriDecorDir + "/active.kdl"
 
     readonly property var modes: ["power-saver", "balanced", "performance"]
 
@@ -56,25 +45,18 @@ Singleton {
     property string mode: "balanced"
     readonly property bool saver: root.mode === "power-saver"
 
-    // Square = zero gaps + square window corners, so the bar must hug the top
-    // edge too.
+    // Square = flush layout + square windows, so the bar must hug the top edge.
     property string decor: "rounded"
     readonly property bool square: root.decor === "square"
 
-    // The two profile labels of a mode: [square/decor-heavy, rounded].
-    // Hard gaming (performance + square) runs the POWER-SAVER settings on BOTH
-    // sides: niri's config (compositor animations/shadow cost GPU for zero
-    // gameplay value) and the shell's own shadow/animation switches. p-p-d still
-    // gets performance, so the hardware is not held back.
-    readonly property bool hardGaming: root.mode === "performance" && root.square
-    readonly property string niriMode: root.hardGaming ? "power-saver" : root.mode
+    readonly property bool ultraPerformance: root.mode === "performance" && root.square
     // "Lite" = everything except the platform profile is minimised.
-    readonly property bool lite: root.saver || root.hardGaming
+    readonly property bool lite: root.saver || root.ultraPerformance
 
     function profileNames(m: string): var {
         switch (m) {
         case "power-saver": return ["ultra power saver", "moderate"];
-        case "performance": return ["hard gaming", "smooth"];
+        case "performance": return ["ultra performance", "smooth"];
         default: return ["productivity", "normal"];
         }
     }
@@ -84,15 +66,18 @@ Singleton {
     // the flags already in settings.json were written by that same state and
     // carry no user intent. Ceiling: deliberately disabled shadows/animations
     // and a deliberately sticky bar survive a power-saver/square round trip
-    // only when the switch happens in this session. Upgrade: persist the
-    // captured values next to the mode.
-    property bool _savedShadows: true
+    // only when the switch happens in this session.
     property bool _savedAnimations: true
+    // Border opacity IS restored (unlike shadows): the user's choice in the
+    // settings window survives a power-saver / ultra-performance round trip.
+    property bool _savedBorderOpacity: true
     property bool _overridden: false
+    // Square profiles untick the SAME "rounded corners" checkbox the settings
+    // window owns (Settings.cornersEnabled), which is shell Radii.* AND niri's
+    // geometry-corner-radius at once. No radius lock, no separate radius path.
+    property bool _savedCorners: true
     property bool _savedFloating: true
     property bool _floatingLocked: false
-    // A write is queued behind the running writer.
-    property bool _pending: false
 
     function profileOf(m: string): int {
         switch (m) {
@@ -128,41 +113,65 @@ Singleton {
         root.applySelf(false);
         if (PowerProfiles.profile !== root.profileOf(m))
             PowerProfiles.profile = root.profileOf(m);
-        root.persist();
     }
 
     function setDecor(d: string): void {
         if ((d !== "square" && d !== "rounded") || d === root.decor)
             return;
         root.decor = d;
+        // Presets rewrite the niri toggles; at boot they are NOT applied so a
+        // hand-tuned settings.json is never overwritten by a stale preset.
+        NiriLook.applyPreset(d);
         root.applySelf(false);
-        root.persist();
+        decorWriter.command = ["sh", "-c",
+            "printf '%s\\n' '" + root.decor + "' > " + root.decorPath];
+        decorWriter.running = true;
     }
 
-    // ── quickshell side ──────────────────────────────────────────────────
+    // ── applied state ────────────────────────────────────────────────────
+    // SHADOWS ARE NEVER RESTORED. A profile may switch them OFF (lite) and that
+    // is final: leaving the profile does not bring them back, because the
+    // captured value was usually "on" only because an earlier profile had
+    // already zeroed it — restoring it made the bar/panels pop a
+    // RectangularShadow on every profile change. BORDER OPACITY *is*
+    // captured/restored (see _savedBorderOpacity): it is a deliberate user
+    // choice, so balanced -> saver -> balanced returns to what the user had.
     function applySelf(boot: bool): void {
         if (root.lite) {
             if (!root._overridden) {
                 if (!boot) {
-                    root._savedShadows = Settings.shadowsEnabled;
                     root._savedAnimations = Settings.animationsEnabled;
+                    root._savedBorderOpacity = Settings.borderOpacity;
                 }
                 root._overridden = true;
             }
             Settings.setShadowsEnabled(false);
             Settings.setAnimationsEnabled(false);
+            // Solid borders instead of the translucent hairline (shell +
+            // niri, see NiriLook.alphaOf). Captured above and restored below.
+            Settings.borderOpacity = false;
+            Settings.schedulePersist();
         } else if (root._overridden) {
-            Settings.setShadowsEnabled(root._savedShadows);
             Settings.setAnimationsEnabled(root._savedAnimations);
+            Settings.borderOpacity = root._savedBorderOpacity;
+            Settings.schedulePersist();
             root._overridden = false;
         }
 
         if (root.square) {
             if (!root._floatingLocked) {
-                if (!boot)
+                if (!boot) {
                     root._savedFloating = Settings.barFloating;
+                    root._savedCorners = Settings.cornersEnabled;
+                }
                 root._floatingLocked = true;
             }
+            // Sharp everywhere: flipping cornersEnabled is exactly what the
+            // settings checkbox does (Radii.* AND niri's radius read
+            // effectiveRoundness, which is 0 while it is off). The stored
+            // roundness survives, so leaving the profile returns the old shape.
+            Settings.cornersEnabled = false;
+            Settings.schedulePersist();
             // Force sticky BEFORE locking: setBarFloating() ignores calls
             // while floatLocked is true (that guard is for the user's toggles).
             Settings.setBarFloating(false);
@@ -170,6 +179,8 @@ Singleton {
         } else if (root._floatingLocked) {
             Settings.floatLocked = false;
             Settings.setBarFloating(root._savedFloating);
+            Settings.cornersEnabled = root._savedCorners;
+            Settings.schedulePersist();
             root._floatingLocked = false;
         }
     }
@@ -188,28 +199,32 @@ Singleton {
         }
     }
 
-    // The settings file and these state files load concurrently, so a boot in
+    // settings.json and the decor file load concurrently, so a boot in
     // power-saver/square can be overwritten by settings.json's stored values.
     // Idempotent re-apply once the first frames are up.
     Connections {
         target: Startup
 
         function onWarmChanged() {
-            if (Startup.warm)
+            if (Startup.warm) {
+                root.syncMode();
                 root.applySelf(true);
+            }
         }
     }
 
-    // ── persisted state ──────────────────────────────────────────────────
-    FileView {
-        id: stateView
-
-        path: root.statePath
-        onLoaded: root.gotMode(this.text())
-        // Missing file (fresh cache): treat as the default mode.
-        onLoadFailed: root.gotMode("")
+    // p-p-d may already be in power-saver when the shell starts, and it emits
+    // nothing for a value it never changed: adopt the profile once the first
+    // frames are up.
+    function syncMode(): void {
+        const m = root.modeOfProfile(PowerProfiles.profile);
+        if (m !== root.mode)
+            root.mode = m;
     }
 
+    // The decor profile is the only thing here that settings.json cannot
+    // reconstruct (it stores the individual niri toggles, not which preset
+    // produced them).
     FileView {
         id: decorView
 
@@ -218,57 +233,15 @@ Singleton {
         onLoadFailed: root.gotDecor("")
     }
 
-    function gotMode(text: string): void {
-        const m = String(text).trim();
-        root.mode = root.modes.indexOf(m) < 0 ? "balanced" : m;
-        root.ready();
-    }
-
     function gotDecor(text: string): void {
         const d = String(text).trim();
         root.decor = (d === "square" || d === "rounded") ? d : "rounded";
-        root.ready();
-    }
-
-    // Both files land asynchronously; apply + rewrite only once both are known,
-    // so neither default can clobber the other's stored value.
-    property int _loaded: 0
-    function ready(): void {
-        root._loaded++;
-        if (root._loaded < 2)
-            return;
         root.applySelf(true);
-        if (PowerProfiles.profile !== root.profileOf(root.mode))
-            PowerProfiles.profile = root.profileOf(root.mode);
-        // Reconcile the include files with the state (they drift if any of them
-        // was edited by hand); niri's config watcher applies the result.
-        root.persist();
-    }
-
-    function persist(): void {
-        if (writer.running) {
-            root._pending = true;
-            return;
-        }
-        // Both words come from whitelists above: no quoting hazards.
-        writer.command = ["sh", "-c",
-            "printf '%s\\n' '" + root.mode + "' > " + root.statePath
-            + " && mkdir -p " + root.niriPowerDir + " " + root.niriDecorDir
-            + " && printf 'include \"%s.kdl\"\\n' '" + root.niriMode + "' > " + root.activeConfigPath
-            + " && printf '%s\\n' '" + root.decor + "' > " + root.decorPath
-            + " && printf 'include \"%s.kdl\"\\n' '" + root.decor + "' > " + root.activeDecorPath];
-        writer.running = true;
     }
 
     Process {
-        id: writer
+        id: decorWriter
 
         running: false
-        onExited: {
-            if (root._pending) {
-                root._pending = false;
-                root.persist();
-            }
-        }
     }
 }

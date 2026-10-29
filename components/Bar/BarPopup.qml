@@ -22,14 +22,16 @@ Item {
     default property alias content: foreground.data
 
     property int barHeight: 36
-    // Floating = pill, sticky = square full-width bar. Animated: the corner
-    // radius is the most visible half of a floating/sticky switch.
-    property real radius: Settings.barFloating ? Radii.pill(root.barHeight) : 0
+    // BOTH states are round pills; floating only adds the top gap, sticky is
+    // flush to the screen edge. (Kept as a property + Behavior so the corners
+    // still ease if a future state ever changes the radius.)
+    property real radius: Radii.pill(root.barHeight)
 
     // Floating geometry lives HERE, inside the (always full-width, top-flush)
     // bar surface — never in layer-shell margins, which are not reliably
-    // re-applied to a mapped surface (see Bar.qml).
-    readonly property real sideInset: Settings.barFloating ? Settings.barSideMargin : 0
+    // re-applied to a mapped surface (see Bar.qml). The side inset applies to
+    // BOTH states; only the top gap is floating-only.
+    readonly property real sideInset: Settings.barSideMargin
     readonly property real topInset: Settings.barFloating ? Settings.barTopGap : 0
 
     // Eased so the corners round/unround during a floating <-> sticky switch
@@ -94,7 +96,9 @@ Item {
         height: root.settledHeight
         color: Colors.surface
         radius: root.radius
-        border.width: Settings.barBorderWidth
+        // Floating gets the all-round Rectangle border; sticky is drawn by
+        // BarBorder below (bottom edge + sides only, never across the top).
+        border.width: Settings.barFloating ? Settings.barBorder : 0
         border.color: Settings.borderColor
 
         // Floating/sticky + bar-height changes ease the pill instead of
@@ -137,6 +141,17 @@ Item {
                     Panels.toggleAt("controlcenter", mouse.x);
             }
         }
+    }
+
+    // Sticky border: bottom edge + both bottom corner arcs, plus the straight
+    // sides when the bar is inset from the screen edges. Floating keeps the
+    // pill's own all-round border above.
+    BarBorder {
+        anchors.fill: pill
+        radius: root.radius
+        thickness: Settings.barFloating ? 0 : Settings.barBorder
+        color: Settings.borderColor
+        sides: root.sideInset > 0
     }
 
     // Content overlays the pill exactly.

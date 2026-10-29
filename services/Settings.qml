@@ -50,30 +50,71 @@ Singleton {
     // panel) instead of silently flipped back by the user. Not persisted — the
     // profile file owns it.
     property bool floatLocked: false
-    // Side inset (px) applied left/right when the bar floats. Sticky ignores it.
+    // Side inset (px) applied left/right in BOTH states; only the top gap is
+    // floating-only (sticky stays flush to the top edge and square).
     property int barSideMargin: root.barMarginDefault
+    // ── bar layout ───────────────────────────────────────────────────────
+    // Ordered widget ids per zone, plus everything registered in
+    // services/BarWidgets.qml that is NOT listed here = disabled (never
+    // instantiated). The right zone is listed LEFT-to-RIGHT visually, so the
+    // default list starts at the tray and ends at the clock.
+    property var barLeft: ["workspaces", "media"]
+    property var barCenter: ["taskbar"]
+    property var barRight: ["tray", "keyboard", "notifications", "bluetooth",
+        "network", "battery", "clock"]
     property real fontScale: 1.0
     property real iconScale: 1.0
     property string fontRegular: "Iosevka"
     property string fontFixed: "Iosevka Fixed"
     property string fontIcons: "IosevkaTerm Nerd Font"
-    // Master kill-switch for every shell animation/transition/fade
-    // (Behavior.enabled gates + transition/animation durations). Off = every
-    // state change applies instantly. Compositor (Hyprland) animations are
-    // NOT touched by this.
+    // Master kill-switch for EVERY animation on the desktop: every shell
+    // Behavior/fade/spinner AND niri's own animations (NiriLook maps the
+    // `animations` folder onto this flag). Off = instant state changes
+    // everywhere, no niri-only twin switch.
     property bool animationsEnabled: true
-    // Kill-switch for every drop shadow (bar + all popups). Off = flat
-    // surfaces, no RectangularShadow rendered.
+    // Kill-switch for EVERY drop shadow in the desktop: the bar pill, every
+    // popup (RectangularShadow) and niri's window shadow (NiriLook writes
+    // shadow/active.kdl from this same flag). One switch, no niri-only twin.
     property bool shadowsEnabled: true
-    // Global corner-roundness multiplier (Radii.pill/fixed read it).
+    // ONE rounding control for the whole desktop: `cornersEnabled` is the
+    // on/off switch (sharp vs round everywhere) and `roundness` how round.
+    // Radii.* in the shell and niri's geometry-corner-radius both read
+    // `effectiveRoundness` — never `roundness` directly. There is no
+    // niri-only corner toggle.
+    property bool cornersEnabled: true
     property real roundness: 1.0
-    // Hairline borders: bar pill and popup panels.
-    property int barBorderWidth: 0
-    property int panelBorderWidth: 0
-    // One hairline colour for every shell border (bar + panels): a translucent
-    // outline_variant reads as an edge without drawing attention.
-    readonly property color borderColor: Qt.rgba(Colors.outline_variant.r,
-        Colors.outline_variant.g, Colors.outline_variant.b, 0.4)
+    readonly property real effectiveRoundness:
+        root.cornersEnabled ? root.roundness : 0
+    // ONE border setting for the whole desktop: bar pill, every panel AND niri's
+    // window border read the same tuple (toggle + width + opacity). There is no
+    // separate niri border knob on purpose — shell and compositor are one look.
+    //   bordersEnabled = master switch (off => width 0 everywhere, slider inert)
+    //   borderWidth    = stored thickness (survives a toggle-off)
+    //   borderOpacity  = translucent accent vs solid
+    property bool bordersEnabled: true
+    property int borderWidth: 1
+    // The bar pill gets its own thickness (it usually wants a fatter hairline
+    // than the panels), everything else — every panel AND the niri window
+    // border — uses borderWidth.
+    property int barBorderWidth: 1
+    // Effective widths — the ONLY thing components and niri may read.
+    readonly property int border: root.bordersEnabled ? root.borderWidth : 0
+    readonly property int barBorder: root.bordersEnabled ? root.barBorderWidth : 0
+    // Borders drawn with opacity (40%) or solid. Drives BOTH sides: the shell's
+    // hairline below and every niri border colour (services/NiriLook.qml).
+    property bool borderOpacity: true
+    // One hairline colour for every shell border (bar + panels): matugen's
+    // PRIMARY, translucent unless Settings.borderOpacity is off.
+    readonly property color borderColor: Qt.rgba(Colors.primary.r,
+        Colors.primary.g, Colors.primary.b, root.borderOpacity ? 0.4 : 1.0)
+
+    // ── niri look toggles ────────────────────────────────────────────────
+    // Quickshell OWNS these: each boolean rewrites
+    // ~/.config/niri/<folder>/active.kdl through services/NiriLook.qml, and
+    // niri's config watcher reloads by itself. Defaults mirror the variant
+    // files, so a fresh settings.json reproduces the current desktop.
+    property bool niriGaps: false
+    property bool niriBlur: true
 
     // Settings app window visibility (normal OS window, NOT Panels/host).
     property bool visible: false
@@ -209,6 +250,13 @@ Singleton {
         root.roundness = c;
         root.schedulePersist();
     }
+    function setBorderWidth(w) {
+        const c = root.clampInt(w, root.borderMin, root.borderMax);
+        if (c === root.borderWidth)
+            return;
+        root.borderWidth = c;
+        root.schedulePersist();
+    }
     function setBarBorderWidth(w) {
         const c = root.clampInt(w, root.borderMin, root.borderMax);
         if (c === root.barBorderWidth)
@@ -216,17 +264,84 @@ Singleton {
         root.barBorderWidth = c;
         root.schedulePersist();
     }
-    function setPanelBorderWidth(w) {
-        const c = root.clampInt(w, root.borderMin, root.borderMax);
-        if (c === root.panelBorderWidth)
+
+    // ── bar layout helpers ───────────────────────────────────────────────
+    function barIds(zone) {
+        if (zone === "left")
+            return root.barLeft;
+        if (zone === "center")
+            return root.barCenter;
+        if (zone === "right")
+            return root.barRight;
+        return [];
+    }
+
+    function barZoneOf(id) {
+        if (root.barLeft.indexOf(id) >= 0)
+            return "left";
+        if (root.barCenter.indexOf(id) >= 0)
+            return "center";
+        if (root.barRight.indexOf(id) >= 0)
+            return "right";
+        return "";
+    }
+
+    function barEnabled(id) { return root.barZoneOf(id) !== ""; }
+
+    // Move a widget into `zone` at `index` (-1/undefined = append), or
+    // disable it with zone === "". Always removes it from the other zones, so a
+    // widget can never be duplicated (BarWidgets is the same Repeater model the
+    // bar renders from).
+    function barMove(id, zone, index) {
+        if (!BarWidgets.isKnown(id))
             return;
-        root.panelBorderWidth = c;
+        let left = root.barLeft.filter(x => x !== id);
+        let center = root.barCenter.filter(x => x !== id);
+        let right = root.barRight.filter(x => x !== id);
+        const target = zone === "left" ? left
+            : zone === "center" ? center
+            : zone === "right" ? right : null;
+        if (target) {
+            const i = (index === undefined || index < 0 || index > target.length)
+                ? target.length : index;
+            target.splice(i, 0, id);
+        }
+        root.barLeft = left;
+        root.barCenter = center;
+        root.barRight = right;
         root.schedulePersist();
+    }
+
+    // settings.json -> zones, keeping only known ids and drops duplicates.
+    function applyBarLayout(data) {
+        if (!data || (data.barLeft === undefined && data.barCenter === undefined
+                && data.barRight === undefined))
+            return;
+        const seen = [];
+        const take = (list) => {
+            const out = [];
+            if (Array.isArray(list)) {
+                for (const id of list) {
+                    if (BarWidgets.isKnown(id) && seen.indexOf(id) < 0) {
+                        seen.push(id);
+                        out.push(id);
+                    }
+                }
+            }
+            return out;
+        };
+        root.barLeft = take(data.barLeft);
+        root.barCenter = take(data.barCenter);
+        root.barRight = take(data.barRight);
     }
 
     function resetDefaults(): void {
         root.barHeight = root.barDefault;
         root.barSideMargin = root.barMarginDefault;
+        root.barLeft = ["workspaces", "media"];
+        root.barCenter = ["taskbar"];
+        root.barRight = ["tray", "keyboard", "notifications", "bluetooth",
+            "network", "battery", "clock"];
         root.fontScale = 1.0;
         root.iconScale = 1.0;
         root.fontRegular = "Iosevka";
@@ -235,9 +350,14 @@ Singleton {
         root.animationsEnabled = true;
         root.shadowsEnabled = true;
         root.barFloating = true;
+        root.cornersEnabled = true;
         root.roundness = 1.0;
-        root.barBorderWidth = 0;
-        root.panelBorderWidth = 0;
+        root.bordersEnabled = true;
+        root.borderWidth = 1;
+        root.barBorderWidth = 1;
+        root.borderOpacity = true;
+        root.niriGaps = false;
+        root.niriBlur = true;
         root.schedulePersist();
     }
 
@@ -245,6 +365,9 @@ Singleton {
         return JSON.stringify({
             barHeight: root.barHeight,
             barSideMargin: root.barSideMargin,
+            barLeft: root.barLeft,
+            barCenter: root.barCenter,
+            barRight: root.barRight,
             fontScale: root.fontScale,
             iconScale: root.iconScale,
             fontRegular: root.fontRegular,
@@ -253,9 +376,14 @@ Singleton {
             animationsEnabled: root.animationsEnabled,
             shadowsEnabled: root.shadowsEnabled,
             barFloating: root.barFloating,
+            cornersEnabled: root.cornersEnabled,
             roundness: root.roundness,
+            bordersEnabled: root.bordersEnabled,
+            borderWidth: root.borderWidth,
             barBorderWidth: root.barBorderWidth,
-            panelBorderWidth: root.panelBorderWidth
+            borderOpacity: root.borderOpacity,
+            niriGaps: root.niriGaps,
+            niriBlur: root.niriBlur,
         });
     }
 
@@ -272,6 +400,7 @@ Singleton {
             return;
         if (typeof data.barHeight === "number")
             root.barHeight = root.clampInt(data.barHeight, root.barMin, root.barMax);
+        root.applyBarLayout(data);
         if (typeof data.barSideMargin === "number")
             root.barSideMargin = root.clampInt(data.barSideMargin, root.barMarginMin, root.barMarginMax);
         if (typeof data.fontScale === "number")
@@ -292,10 +421,27 @@ Singleton {
             root.barFloating = data.barFloating;
         if (typeof data.roundness === "number")
             root.roundness = root.clampReal(data.roundness, root.roundnessMin, root.roundnessMax);
+        if (typeof data.bordersEnabled === "boolean")
+            root.bordersEnabled = data.bordersEnabled;
+        // Migration: very old settings.json only had panelBorderWidth for the
+        // panel/niri width (barBorderWidth keeps its old meaning: the bar's).
+        if (typeof data.borderWidth === "number")
+            root.borderWidth = root.clampInt(data.borderWidth, root.borderMin, root.borderMax);
+        else if (typeof data.panelBorderWidth === "number" && data.panelBorderWidth > 0)
+            root.borderWidth = root.clampInt(data.panelBorderWidth, root.borderMin, root.borderMax);
         if (typeof data.barBorderWidth === "number")
             root.barBorderWidth = root.clampInt(data.barBorderWidth, root.borderMin, root.borderMax);
-        if (typeof data.panelBorderWidth === "number")
-            root.panelBorderWidth = root.clampInt(data.panelBorderWidth, root.borderMin, root.borderMax);
+        if (typeof data.borderOpacity === "boolean")
+            root.borderOpacity = data.borderOpacity;
+        if (typeof data.niriGaps === "boolean")
+            root.niriGaps = data.niriGaps;
+        // Migration: rounding used to have a niri-only toggle.
+        if (typeof data.cornersEnabled === "boolean")
+            root.cornersEnabled = data.cornersEnabled;
+        else if (typeof data.niriCorners === "boolean")
+            root.cornersEnabled = data.niriCorners;
+        if (typeof data.niriBlur === "boolean")
+            root.niriBlur = data.niriBlur;
     }
 
     function schedulePersist() {

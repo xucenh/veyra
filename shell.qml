@@ -93,10 +93,14 @@ ShellRoot {
     // push (`settings update`) always lands.
     readonly property var settingsService: Settings
 
-    // Power mode: instantiate at boot so the mode file is read (and its
-    // shadow/animation rule applied) before the first bar frame, and niri's
-    // power/active.kdl is reconciled even if no panel is ever opened.
+    // Power mode: instantiate at boot so the profile is adopted (and its
+    // shadow/animation rule applied) before the first bar frame.
     readonly property var powerModeService: PowerMode
+
+    // niri look toggles: instantiate at boot so its `Startup.warm` push
+    // reconciles every ~/.config/niri/<folder>/active.kdl with settings.json
+    // even if the settings window is never opened.
+    readonly property var niriLookService: NiriLook
 
     // Launcher service: instantiate at boot so its `Startup.warm` terminal
     // lookup runs even if the panel is never opened — the taskbar tooltip's

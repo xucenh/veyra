@@ -47,6 +47,9 @@ PopupBase {
     barGap: 2
     radius: shownMode === "menu" ? Radii.fixed(20) : Radii.pill(settledHeight)
     contentColor: shownMode === "menu" ? Colors.surface : Colors.surface_container_highest
+    // The attached tooltip pill never draws a hairline (a seam against the bar);
+    // expanding into the MENU gives it a real panel border, like any other panel.
+    contentBorderWidth: shownMode === "menu" ? Settings.border : 0
     // No focus theft for a hover tooltip; the menu grabs (outside-click/Esc).
     focusGrab: shownMode === "menu"
 
@@ -61,6 +64,13 @@ PopupBase {
         NumberAnimation {
             duration: 260
             easing.type: Easing.OutCubic
+        }
+    }
+    // Hairline fades in with the menu morph instead of popping at the switch.
+    Behavior on contentBorderWidth {
+        enabled: root.isOpen && Settings.animationsEnabled
+        NumberAnimation {
+            duration: 200
         }
     }
     Behavior on contentColor {

@@ -36,10 +36,13 @@ PanelWindow {
     // which is why the pill lives here and not in a PopupWindow), so the bar
     // stays visible there too.
     aboveWindows: true
-    // Reserve exactly the visible bar height: the surface is taller (shadow
-    // frame), so implicitHeight would over-reserve. A floating pill's top gap
-    // stays inside the same reservation.
-    exclusiveZone: Settings.barHeight
+    // Reserve exactly the visible bar: the surface is taller (shadow frame), so
+    // implicitHeight would over-reserve. A floating pill's top gap is INSIDE the
+    // reservation (windows must start below the pill's bottom edge, otherwise a
+    // gapless niri layout puts the window's top row under the pill). This only
+    // changes when the toggle flips — the pill itself still eases inside the
+    // fixed surface, so the layer surface is never resized.
+    exclusiveZone: Settings.barHeight + (Settings.barFloating ? Settings.barTopGap : 0)
 
     // Limit input to the pill so the transparent shadow frame is
     // click-through.
@@ -63,6 +66,19 @@ PanelWindow {
         return Math.round((h - Math.round(h * 0.56)) / 2);
     }
 
+    // Loaded widget instances, keyed by kind, merged from the three zones. Used
+    // by the popup host anchors and the taskbar tip (both need the REAL item,
+    // which now only exists while its widget is enabled).
+    readonly property var widgetsById: Object.assign({}, zoneLeft.widgetMap,
+        zoneCenter.widgetMap, zoneRight.widgetMap)
+
+    readonly property var taskbarItem: bar.widgetsById.taskbar || null
+
+    readonly property bool holdActive: Session.isNiri && bar.monitorName !== ""
+        && Session.focusedOutputName === bar.monitorName
+        && (Panels.anyOpen || Polkit.active
+            || (bar.taskbarItem !== null && bar.taskbarItem.menuKey !== ""))
+
     // The bar pill, drawn directly in this panel surface (NOT a PopupWindow:
     // the overview skips xdg-popups, so a popup pill vanished there). Hosts
     // all bar content; its geometry is panel-local, which is what PopupBase
@@ -73,112 +89,55 @@ PanelWindow {
         barHeight: Settings.barHeight
         panelWidth: bar.width
 
-        Row {
-            id: leftZone
+        // The three zones render Settings.barLeft/barCenter/barRight in order.
+        // Widgets not listed there do not exist at all (BarWidget is a Loader),
+        // so hiding one frees its whole QML object.
+        BarZone {
+            id: zoneLeft
+            zone: "left"
             anchors.left: parent.left
             anchors.leftMargin: bar.contentInset
             anchors.verticalCenter: parent.verticalCenter
             spacing: 8
-
-            Workspaces {
-                id: workspaces
-                anchors.verticalCenter: parent.verticalCenter
-                barHeight: Settings.barHeight
-                screen: bar.screen
-            }
-
-            MediaTray {
-                id: mediaTray
-                anchors.verticalCenter: parent.verticalCenter
-                barHeight: Settings.barHeight
-                open: popupHost.isOpen && popupHost.activeName === "media"
-                onClicked: popupHost.togglePanel("media")
-            }
+            barHeight: Settings.barHeight
+            screen: bar.screen
+            panelOpen: popupHost.isOpen
+            activePanel: popupHost.activeName
+            onActivated: (id) => popupHost.togglePanel(BarWidgets.panelOf(id))
         }
 
-        Row {
-            id: centerZone
+        BarZone {
+            id: zoneCenter
+            zone: "center"
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.verticalCenter: parent.verticalCenter
             spacing: 1
-
-            Taskbar {
-                id: taskbar
-                anchors.verticalCenter: parent.verticalCenter
-                barHeight: Settings.barHeight
-                screen: bar.screen
-                // niri: niri reports no focused window while a popup owns the
-                // keyboard, so the focus circle would vanish under an open
-                // panel. Hold it on the last focused window while any of the
-                // shell's popups is up (shared host, polkit prompt, this
-                // taskbar's own menu). All of them take exclusive keyboard
-                // focus on niri. Only THIS bar holds when its monitor is the
-                // focused one — otherwise every bar would resurrect its own
-                // stale focus window while a panel was open somewhere else.
-                // Hyprland keeps its active window through the grab, so the
-                // hold stays off there.
-                holdActive: Session.isNiri && bar.monitorName !== "" && Session.focusedOutputName === bar.monitorName && (Panels.anyOpen || Polkit.active || taskbar.menuKey !== "")
-            }
+            barHeight: Settings.barHeight
+            screen: bar.screen
+            panelOpen: popupHost.isOpen
+            activePanel: popupHost.activeName
+            // niri: niri reports no focused window while a popup owns the
+            // keyboard, so the focus circle would vanish under an open panel.
+            // Hold it on the last focused window while any of the shell's
+            // popups is up, only on the focused monitor (otherwise every bar
+            // resurrects its own stale focus window). Hyprland keeps its active
+            // window through the grab, so the hold stays off there.
+            holdActive: bar.holdActive
+            onActivated: (id) => popupHost.togglePanel(BarWidgets.panelOf(id))
         }
 
-        Row {
-            id: rightZone
+        BarZone {
+            id: zoneRight
+            zone: "right"
             anchors.right: parent.right
             anchors.rightMargin: 10
             anchors.verticalCenter: parent.verticalCenter
-            layoutDirection: Qt.RightToLeft
             spacing: 1
-
-            Clock {
-                id: clock
-                anchors.verticalCenter: parent.verticalCenter
-                barHeight: Settings.barHeight
-                onClicked: popupHost.togglePanel("calendar")
-            }
-
-            Battery {
-                id: battery
-                anchors.verticalCenter: parent.verticalCenter
-                barHeight: Settings.barHeight
-                open: popupHost.isOpen && popupHost.activeName === "power"
-                onClicked: popupHost.togglePanel("power")
-            }
-
-            NetworkTray {
-                id: networkTray
-                anchors.verticalCenter: parent.verticalCenter
-                barHeight: Settings.barHeight
-                onClicked: popupHost.togglePanel("network")
-            }
-
-            BluetoothTray {
-                id: bluetoothTray
-                anchors.verticalCenter: parent.verticalCenter
-                barHeight: Settings.barHeight
-                onClicked: popupHost.togglePanel("bluetooth")
-            }
-
-            NotificationIcon {
-                id: notificationIcon
-                anchors.verticalCenter: parent.verticalCenter
-                barHeight: Settings.barHeight
-                open: popupHost.isOpen && popupHost.activeName === "notifications"
-                onClicked: popupHost.togglePanel("notifications")
-            }
-
-            KeyboardTray {
-                id: keyboardTray
-                anchors.verticalCenter: parent.verticalCenter
-                barHeight: Settings.barHeight
-            }
-
-            TrayIcon {
-                id: trayIcon
-                anchors.verticalCenter: parent.verticalCenter
-                barHeight: Settings.barHeight
-                open: popupHost.isOpen && popupHost.activeName === "tray"
-                onClicked: popupHost.togglePanel("tray")
-            }
+            barHeight: Settings.barHeight
+            screen: bar.screen
+            panelOpen: popupHost.isOpen
+            activePanel: popupHost.activeName
+            onActivated: (id) => popupHost.togglePanel(BarWidgets.panelOf(id))
         }
     }
 
@@ -196,17 +155,17 @@ PanelWindow {
         anchorContentItem: barPopup.contentBase
         barHeight: Settings.barHeight
         anchorMap: {
-            "media": mediaTray,
-            "network": networkTray,
-            "bluetooth": bluetoothTray,
-            "tray": trayIcon,
-            "calendar": clock,
+            "media": widgetsById.media || null,
+            "network": widgetsById.network || null,
+            "bluetooth": widgetsById.bluetooth || null,
+            "tray": widgetsById.tray || null,
+            "calendar": widgetsById.clock || null,
             "launcher": null,
             "wallpapers": null,
-            "notifications": notificationIcon,
-            "power": battery,
+            "notifications": widgetsById.notifications || null,
+            "power": widgetsById.battery || null,
             "controlcenter": null,
-            "nightlight": clock,
+            "nightlight": widgetsById.clock || null,
             "clipboard": null,
             "display": null
         }
@@ -232,15 +191,15 @@ PanelWindow {
         anchorWindow: bar
         anchorContentItem: barPopup.contentBase
         barHeight: Settings.barHeight
-        taskbar: taskbar
+        taskbar: bar.taskbarItem
         onCloseSettled: {
-            if (taskbar.menuKey !== "")
-                taskbar.menuKey = "";
+            if (bar.taskbarItem !== null && bar.taskbarItem.menuKey !== "")
+                bar.taskbarItem.menuKey = "";
         }
     }
 
     Connections {
-        target: taskbar
+        target: bar.taskbarItem
         function onMenuKeyChanged() {
             taskbarTip.sync();
         }

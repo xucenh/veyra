@@ -76,7 +76,7 @@ PanelWindow {
 
     property color contentColor: Colors.surface
     property color contentBorderColor: Settings.borderColor
-    property real contentBorderWidth: Settings.panelBorderWidth
+    property real contentBorderWidth: Settings.border
 
     property real contentWidth: 0
     property real contentHeight: 0

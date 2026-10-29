@@ -11,9 +11,11 @@ import qs.components.Popups
 // the window (fresh wl_surface per open — see the Qt 6.12 note in AGENTS.md);
 // per-window UI state like the selected tab therefore resets on each open.
 //
-// Two vertical tabs share the window: `appearance` (today's bar/text/icons/
-// effects sections) and `mime` (system MIME database + default apps, owned by
-// services/MimeApps.qml). The rail is fully rounded pills per the design rule.
+// Three vertical tabs share the window: `appearance` (bar/text/icons/effects
+// sections), `bar` (which widgets live in which bar zone, drag & drop, owned by
+// components/Settings/BarEditor.qml) and `mime` (system MIME database + default
+// apps, owned by services/MimeApps.qml). The rail is fully rounded pills per the
+// design rule.
 FloatingWindow {
     id: root
 
@@ -123,6 +125,7 @@ FloatingWindow {
                     Repeater {
                         model: [
                             { key: "appearance", label: "appearance" },
+                            { key: "bar", label: "bar widgets" },
                             { key: "mime", label: "default apps" }
                         ]
 
@@ -210,19 +213,18 @@ FloatingWindow {
                                 SliderRow {
                                     width: parent.width
                                     barHeight: Settings.barHeight
-                                    label: "floating side inset"
+                                    label: "side inset"
                                     valueText: Settings.barSideMargin + " px"
                                     from: Settings.barMarginMin
                                     to: Settings.barMarginMax
                                     stepSize: 1
                                     value: Settings.barSideMargin
-                                    enabled: Settings.barFloating
                                     onMoved: (v) => Settings.setBarSideMargin(v)
                                 }
 
                                 Text {
                                     width: parent.width
-                                    text: "off = bar spans the full width, stuck to the top edge"
+                                    text: "left/right inset in both states; floating also keeps a small gap to the top edge, sticky stays flush to it"
                                     color: Colors.on_surface_variant
                                     font.family: Fonts.regular
                                     font.pixelSize: Math.round(Settings.barHeight * 0.32 * Settings.fontScale)
@@ -234,54 +236,137 @@ FloatingWindow {
                                 width: parent.width
                                 title: "shape"
 
-                                // One knob for EVERY corner in the shell: bar
-                                // pill, panels, rows, buttons, chips (see
-                                // services/Radii.qml).
+                                // ONE rounding control for shell AND niri: the
+                                // checkbox is the on/off, the slider the amount.
+                                CheckRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    label: "rounded corners"
+                                    checked: Settings.cornersEnabled
+                                    onToggled: {
+                                        Settings.cornersEnabled = !Settings.cornersEnabled;
+                                        Settings.schedulePersist();
+                                    }
+                                }
+
                                 SliderRow {
                                     width: parent.width
                                     barHeight: Settings.barHeight
                                     label: "corner roundness"
-                                    valueText: Math.round(Settings.roundness * 100) + "%"
+                                    // Same knob drives the niri window corners
+                                    // (services/NiriLook.qml) — shown here so
+                                    // the two can never disagree.
+                                    valueText: Math.round(Settings.roundness * 100) + "% · niri "
+                                        + NiriLook.niriCornerRadius + "px"
                                     from: Settings.roundnessMin
                                     to: Settings.roundnessMax
                                     stepSize: 0.05
                                     value: Settings.roundness
+                                    enabled: Settings.cornersEnabled
                                     onMoved: (v) => Settings.setRoundness(v)
                                 }
 
                                 Text {
                                     width: parent.width
-                                    text: "0% = sharp corners everywhere, 100% = fully round pills and 32 px panels"
+                                    text: "0% = sharp corners everywhere, 100% = fully round pills, 32 px panels and 18 px niri windows"
                                     color: Colors.on_surface_variant
                                     font.family: Fonts.regular
                                     font.pixelSize: Math.round(Settings.barHeight * 0.32 * Settings.fontScale)
                                     wrapMode: Text.WordWrap
                                 }
 
-                                SliderRow {
+                                CheckRow {
                                     width: parent.width
                                     barHeight: Settings.barHeight
-                                    label: "bar border"
-                                    valueText: Settings.barBorderWidth === 0
-                                        ? "off" : Settings.barBorderWidth + " px"
-                                    from: Settings.borderMin
-                                    to: Settings.borderMax
-                                    stepSize: 1
-                                    value: Settings.barBorderWidth
-                                    onMoved: (v) => Settings.setBarBorderWidth(v)
+                                    label: "borders"
+                                    checked: Settings.bordersEnabled
+                                    onToggled: {
+                                        Settings.bordersEnabled = !Settings.bordersEnabled;
+                                        Settings.schedulePersist();
+                                    }
                                 }
 
                                 SliderRow {
                                     width: parent.width
                                     barHeight: Settings.barHeight
-                                    label: "panel border"
-                                    valueText: Settings.panelBorderWidth === 0
-                                        ? "off" : Settings.panelBorderWidth + " px"
+                                    // ONE width: bar pill, every panel and
+                                    // the niri window border.
+                                    label: "border width"
+                                    valueText: Settings.border === 0
+                                        ? "off" : Settings.border + " px"
                                     from: Settings.borderMin
                                     to: Settings.borderMax
                                     stepSize: 1
-                                    value: Settings.panelBorderWidth
-                                    onMoved: (v) => Settings.setPanelBorderWidth(v)
+                                    value: Settings.borderWidth
+                                    enabled: Settings.bordersEnabled
+                                    onMoved: (v) => Settings.setBorderWidth(v)
+                                }
+
+                                SliderRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    // The bar pill only; panels + niri windows
+                                    // keep the width above.
+                                    label: "bar border width"
+                                    valueText: Settings.barBorder === 0
+                                        ? "off" : Settings.barBorder + " px"
+                                    from: Settings.borderMin
+                                    to: Settings.borderMax
+                                    stepSize: 1
+                                    value: Settings.barBorderWidth
+                                    enabled: Settings.bordersEnabled
+                                    onMoved: (v) => Settings.setBarBorderWidth(v)
+                                }
+
+                                CheckRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    label: "border opacity"
+                                    checked: Settings.borderOpacity
+                                    onToggled: {
+                                        Settings.borderOpacity = !Settings.borderOpacity;
+                                        Settings.schedulePersist();
+                                    }
+                                }
+                            }
+
+                            SettingsSection {
+                                width: parent.width
+                                title: "niri"
+
+                                // Quickshell owns every look toggle in
+                                // ~/.config/niri: each row rewrites that
+                                // folder's active.kdl (services/NiriLook.qml)
+                                // and niri reloads by itself.
+                                CheckRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    label: "window gaps"
+                                    checked: Settings.niriGaps
+                                    onToggled: {
+                                        Settings.niriGaps = !Settings.niriGaps;
+                                        Settings.schedulePersist();
+                                    }
+                                }
+
+                                CheckRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    label: "background blur"
+                                    checked: Settings.niriBlur
+                                    onToggled: {
+                                        Settings.niriBlur = !Settings.niriBlur;
+                                        Settings.schedulePersist();
+                                    }
+                                }
+
+                                Text {
+                                    width: parent.width
+                                    text: "each switch rewrites ~/.config/niri/<name>/active.kdl; niri reloads by itself. shadow and animations follow the effects section, corners and border follow the shape section — there are no niri-only twins. focus ring and tab indicator are no longer managed here: edit their active.kdl by hand if you need them"
+                                    color: Colors.on_surface_variant
+                                    font.family: Fonts.regular
+                                    font.pixelSize: Math.round(Settings.barHeight * 0.32 * Settings.fontScale)
+                                    wrapMode: Text.WordWrap
                                 }
                             }
 
@@ -418,6 +503,20 @@ FloatingWindow {
                                 font.pixelSize: Math.round(Settings.barHeight * 0.32 * Settings.fontScale)
                                 wrapMode: Text.WordWrap
                             }
+                        }
+                    }
+
+                    Flickable {
+                        anchors.fill: parent
+                        visible: root.tab === "bar"
+                        contentWidth: width
+                        contentHeight: barEditor.implicitHeight
+                        clip: true
+                        flickableDirection: Flickable.VerticalFlick
+
+                        BarEditor {
+                            id: barEditor
+                            width: parent.width
                         }
                     }
 
