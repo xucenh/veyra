@@ -196,17 +196,19 @@ Item {
         height: root.height
 
         // Focus circle behind the focused button. It FADES IN where it belongs
-        // and SLIDES only while it is already up (window-to-window focus moves):
-        // `slideX` is false for the first frame of an appearance, so the new x
-        // lands instantly instead of sliding in from the slot it rested on while
-        // hidden. Declared before the icons so they paint above it.
+        // and SLIDES only while it is already up (window-to-window focus moves,
+        // and workspace switches): `slideX` is false only for the first frame
+        // of an appearance out of an EMPTY strip, so that x lands instantly
+        // instead of sliding in from the slot it rested on while hidden.
+        // Declared before the icons so they paint above it.
         Rectangle {
             id: indicator
 
             readonly property bool shown: root.focusIndex >= 0
 
-            // Armed one loop iteration after the circle appears; false while it
-            // is hidden, so the appearance assignment can never animate.
+            // Armed one loop iteration after the circle appears. Disarmed only
+            // when the strip EMPTIES, so an appearance out of nothing still
+            // lands instantly — but a transient hide keeps sliding.
             property bool slideX: false
 
             // Slot the circle rests on (written by the root's
@@ -222,12 +224,22 @@ Item {
             y: (slots.height - height) / 2
             x: root.slotX(indicator.restingIndex)
 
+            // A hide is a REAL disappearance only when the strip is empty. On
+            // Hyprland a workspace switch reports "no focused window" for one
+            // event roundtrip: the new workspace's windows are already listed
+            // (count/x already the new ones) while the new focus lands a frame
+            // later. Disarming there wrote that x with the Behavior off, so
+            // moving to a workspace with a different window count JUMPED,
+            // while niri — which never reports that gap — slid. Keep the slide
+            // armed through the gap.
             onShownChanged: {
                 if (!shown) {
-                    slideX = false;
+                    if (root.count === 0)
+                        slideX = false;
                     return;
                 }
-                slideX = false;
+                if (indicator.slideX)
+                    return;
                 Qt.callLater(function () { indicator.slideX = true; });
             }
 
