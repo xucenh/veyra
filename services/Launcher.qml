@@ -382,7 +382,10 @@ Singleton {
     function bypassFor(target) {
         if (!target || !Mullvad.available)
             return false;
-        return root.bypassOnce || root.isBypassed(target);
+        // The one-shot (ctrl+enter) is NOT gated by Settings.mullvadBypassEnabled:
+        // that switch turns off the persistent app RULES only.
+        return root.bypassOnce
+            || (Settings.mullvadBypassEnabled && root.isBypassed(target));
     }
 
     function spawn(target) {

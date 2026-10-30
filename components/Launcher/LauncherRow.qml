@@ -49,7 +49,8 @@ Item {
         anchors.rightMargin: 10
         anchors.verticalCenter: parent.verticalCenter
         visible: Mullvad.connected
-            && (Launcher.ctrlHeld || Launcher.isBypassed(root.entry))
+            && (Launcher.ctrlHeld
+                || (Settings.mullvadBypassEnabled && Launcher.isBypassed(root.entry)))
         text: "\udb80\udcfb"
         color: root.selected ? Colors.on_primary
             : Launcher.ctrlHeld ? Colors.primary : Colors.tertiary

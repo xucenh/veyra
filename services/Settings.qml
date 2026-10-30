@@ -122,6 +122,11 @@ Singleton {
     // Desktop-entry ids the launcher starts through `mullvad-exclude`. Only
     // rules live here; the daemon owns the actual exclusion (per PID, volatile).
     property var mullvadBypass: []
+    // Master switch for the PERSISTENT app rules only. The daemon's live
+    // per-PID list is a different mechanism and is never affected: one-shot
+    // ctrl+enter in the launcher, the taskbar toggle and the niri window
+    // picker all bypass regardless of this flag.
+    property bool mullvadBypassEnabled: true
 
     // Settings app window visibility (normal OS window, NOT Panels/host).
     property bool visible: false
@@ -266,6 +271,13 @@ Singleton {
     }
     // Add/remove one bypass rule (idempotent, persists). Read back through
     // `Settings.mullvadBypass` by the launcher and the mullvad bypass page.
+    function setMullvadBypassEnabled(on) {
+        if (root.mullvadBypassEnabled === !!on)
+            return;
+        root.mullvadBypassEnabled = !!on;
+        root.schedulePersist();
+    }
+
     function mullvadBypassSet(id, on) {
         const has = root.mullvadBypass.indexOf(id) !== -1;
         if (id === "" || !!on === has)
@@ -407,6 +419,7 @@ Singleton {
             niriGaps: root.niriGaps,
             niriBlur: root.niriBlur,
             mullvadBypass: root.mullvadBypass,
+            mullvadBypassEnabled: root.mullvadBypassEnabled,
         });
     }
 
@@ -467,6 +480,8 @@ Singleton {
             root.niriBlur = data.niriBlur;
         if (Array.isArray(data.mullvadBypass))
             root.mullvadBypass = data.mullvadBypass.filter(v => typeof v === "string");
+        if (typeof data.mullvadBypassEnabled === "boolean")
+            root.mullvadBypassEnabled = data.mullvadBypassEnabled;
     }
 
     function schedulePersist() {

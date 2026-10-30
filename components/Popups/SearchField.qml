@@ -15,6 +15,10 @@ Rectangle {
     property string activePlaceholder: "type to search…"
     property bool active: true
     property string countText: ""
+    // True once the compositor really granted the field the keyboard focus.
+    // Panels retry focusInput() until then: the layer surface receives focus
+    // a tick after opening, and an input without activeFocus shows no cursor.
+    readonly property alias inputActive: input.activeFocus
 
     signal edited(string query)
     signal keyPressed(var event)

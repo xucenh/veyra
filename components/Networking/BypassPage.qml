@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Widgets
 import qs.services
 import qs.components.Popups
 
@@ -38,10 +39,24 @@ Column {
             if (q !== "" && name.toLowerCase().indexOf(q) < 0
                     && String(e.id).toLowerCase().indexOf(q) < 0)
                 continue;
-            out.push({ id: e.id, name: name, icon: e.icon || "" });
+            out.push({
+                id: e.id,
+                name: name,
+                icon: e.icon || "",
+                // Rules already set are listed FIRST (see the sort below).
+                on: Settings.mullvadBypass.indexOf(e.id) !== -1
+            });
         }
-        out.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+        out.sort((a, b) => (b.on ? 1 : 0) - (a.on ? 1 : 0)
+            || a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
         return out.slice(0, 60);
+    }
+
+    // Live exclusions carry only the process name (`comm`), so the icon comes
+    // from a heuristic desktop-entry lookup — missing is normal, not an error.
+    function iconFor(name) {
+        const entry = DesktopEntries.heuristicLookup(String(name || ""));
+        return entry && entry.icon ? String(entry.icon) : "";
     }
 
     readonly property var excludedRowsModel: Mullvad.excluded
@@ -51,9 +66,16 @@ Column {
     signal pickRequested()
 
     Component.onCompleted: Mullvad.refreshExcluded()
+    // Opening the tab refreshes the live list AND forces focus into the search
+    // field: the field inherits `visible`, so its own onVisibleChanged never
+    // fires and the cursor stayed hidden until the first keystroke. The layer
+    // surface only receives the keyboard a tick after the panel opens, which is
+    // what the retry Timer below is for.
     onVisibleChanged: {
-        if (root.visible)
-            Mullvad.refreshExcluded();
+        if (!root.visible)
+            return;
+        Mullvad.refreshExcluded();
+        Qt.callLater(() => field.focusInput());
     }
 
     // niri: the picker needs the pointer for itself and this panel holds the
@@ -144,8 +166,22 @@ Column {
             radius: Radii.pill(height)
             color: "transparent"
 
-            Text {
+            IconImage {
+                id: exIcon
                 anchors.left: parent.left
+                anchors.leftMargin: 10
+                anchors.verticalCenter: parent.verticalCenter
+                implicitSize: Math.round(root.barHeight * 0.5)
+                smooth: true
+                source: {
+                    const ic = root.iconFor(exRow.modelData.name);
+                    return ic !== "" ? Quickshell.iconPath(ic, true) : "";
+                }
+                visible: source !== "" && status !== Image.Error
+            }
+
+            Text {
+                anchors.left: exIcon.visible ? exIcon.right : parent.left
                 anchors.leftMargin: 10
                 anchors.right: removeButton.left
                 anchors.rightMargin: 8
@@ -169,6 +205,34 @@ Column {
         }
     }
 
+    // Master switch for the PERSISTENT app rules ONLY. The daemon's live
+    // per-PID exclusions (taskbar toggle, niri window picker) and the launcher's
+    // ctrl+enter one-shot are separate mechanisms and stay available: turning
+    // this off just stops wrapping these apps in `mullvad-exclude` at launch.
+    Row {
+        width: parent.width
+        height: implicitHeight
+        spacing: 8
+
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width - rulesSwitch.width - 8
+            text: "bypass these apps at launch"
+            color: Colors.on_surface_variant
+            font.family: Fonts.regular
+            font.pixelSize: Math.round(root.barHeight * 0.32 * Settings.fontScale)
+            elide: Text.ElideRight
+        }
+
+        ToggleSwitch {
+            id: rulesSwitch
+            anchors.verticalCenter: parent.verticalCenter
+            barHeight: root.barHeight
+            checked: Settings.mullvadBypassEnabled
+            onToggled: Settings.setMullvadBypassEnabled(!Settings.mullvadBypassEnabled)
+        }
+    }
+
     SearchField {
         id: field
         width: parent.width
@@ -178,12 +242,15 @@ Column {
         active: root.visible
         idlePlaceholder: "search applications to bypass\u2026"
         activePlaceholder: "search applications to bypass\u2026"
-        countText: Settings.mullvadBypass.length + " bypassing"
+        countText: Settings.mullvadBypass.length + " app rules"
         onEdited: q => root.query = q
-        onVisibleChanged: {
-            if (root.visible)
-                Qt.callLater(() => field.focusInput());
-        }
+    }
+
+    Timer {
+        interval: 40
+        repeat: true
+        running: root.visible && !field.inputActive
+        onTriggered: field.focusInput()
     }
 
     ListView {
@@ -194,6 +261,9 @@ Column {
         clip: true
         model: appModel
         interactive: contentHeight > height
+        // Rules still editable while the master switch is off — dimmed so it is
+        // obvious they are not being applied at launch.
+        opacity: Settings.mullvadBypassEnabled ? 1 : 0.5
 
         ScriptModel {
             id: appModel
@@ -219,8 +289,20 @@ Column {
                 onClicked: Settings.mullvadBypassSet(appRow.modelData.id, !appRow.on)
             }
 
-            Text {
+            IconImage {
+                id: appIcon
                 anchors.left: parent.left
+                anchors.leftMargin: 10
+                anchors.verticalCenter: parent.verticalCenter
+                implicitSize: Math.round(root.barHeight * 0.5)
+                smooth: true
+                source: appRow.modelData.icon !== ""
+                    ? Quickshell.iconPath(appRow.modelData.icon, true) : ""
+                visible: source !== "" && status !== Image.Error
+            }
+
+            Text {
+                anchors.left: appIcon.visible ? appIcon.right : parent.left
                 anchors.leftMargin: 10
                 anchors.right: tick.left
                 anchors.rightMargin: 8
