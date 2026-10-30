@@ -174,6 +174,37 @@ and only its own QML module/plugin is ever loaded.
   Consequence, not a bug: while a layer-shell surface (our panels, popups)
   holds the keyboard, niri reports no `is-focused` window, so the focused
   window momentarily shows the `secondary` colour.
+- HYPRLAND LOOK (`services/HyprLook.qml`) — the twin of `NiriLook`, same
+  Settings knobs, ZERO file writes: `~/.config/hypr` is the user's, so every
+  value goes out as ONE `hyprctl eval` of a single `hl.config({...})`. Keep the
+  table in `script` (its change signal is the trigger, like NiriLook.snapshot).
+  `hyprctl keyword` is DEAD on this Hyprland (0.55+ Lua config): it answers
+  "keyword can't work with non-legacy parsers. Use eval." — verified on the
+  host. `hyprctl eval` exits non-zero and prints the Lua error for a bad table,
+  which is why HyprLook logs `stderr` instead of failing silently; colours are
+  `rgba(RRGGBBAA)` (alpha LAST).
+  Runtime config is memory only: re-reading `hyprland.lua` (boot, `hyprctl
+  reload`) throws every pushed value away, so a full push runs at
+  `Startup.warm` AND on Hyprland's `configreloaded` event
+  (`SessionHyprland` → `HyprLook.schedule()`). Inert on niri (`active:
+  !Session.isNiri`); `NiriLook.push()` likewise returns early off-niri, so a
+  Hyprland session no longer forks `sh` to rewrite `~/.config/niri`.
+  Mapping: `Settings.niriGaps` → `general.gaps_in/gaps_out` (on = 5, the value
+  in the user's `appearance.lua`; off = 0), `Settings.shadowsEnabled` →
+  `decoration.shadow.enabled`, `Settings.niriBlur` → `decoration.blur.enabled`,
+  `Settings.animationsEnabled` → `animations.enabled`, `Settings.windowCorner`
+  → `decoration.rounding`, `Settings.border` → `general.border_size`, palette →
+  `general.col.active_border`(primary)/`inactive_border`(outline),
+  `group.col.*` (secondary/outline/error) and `decoration.shadow.color`
+  (shadow @ `a0`), all through the same `alphaOf` (borderOpacity on/off).
+  The window corner radius base (18 px) lives in `Settings`
+  (`windowCornerBase`/`windowCorner`) and both compositors read that derived
+  value, so niri's `geometry-corner-radius` and Hyprland's `decoration:rounding`
+  can never disagree with `radii` or with each other.
+  Consequences of one shared switch per concept, not bugs: borders on (default)
+  gives Hyprland windows a `border_size` hairline even though `appearance.lua`
+  says 0, and power-saver (blur/shadow/animations forced off) turns the same
+  three off in Hyprland through the profile apply.
 - Power modes (`services/PowerMode.qml`) own the PLATFORM switch only:
   power-profiles-daemon (ACPI platform_profile) via `PowerProfiles`.
   `PowerMode.mode` is the UI source of truth (power panel + control center) and

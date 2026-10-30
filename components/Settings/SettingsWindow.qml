@@ -256,11 +256,12 @@ FloatingWindow {
                                     width: parent.width
                                     barHeight: Settings.barHeight
                                     label: "corner roundness"
-                                    // Same knob drives the niri window corners
-                                    // (services/NiriLook.qml) — shown here so
-                                    // the two can never disagree.
-                                    valueText: Math.round(Settings.roundness * 100) + "% · niri "
-                                        + NiriLook.niriCornerRadius + "px"
+                                    // Same knob drives the window corners of
+                                    // BOTH compositors (services/NiriLook.qml,
+                                    // services/HyprLook.qml) — shown here so
+                                    // they can never disagree.
+                                    valueText: Math.round(Settings.roundness * 100) + "% · windows "
+                                        + Settings.windowCorner + "px"
                                     from: Settings.roundnessMin
                                     to: Settings.roundnessMax
                                     stepSize: 0.05
@@ -271,7 +272,7 @@ FloatingWindow {
 
                                 Text {
                                     width: parent.width
-                                    text: "0% = sharp corners everywhere, 100% = fully round pills, 32 px panels and 18 px niri windows"
+                                    text: "0% = sharp corners everywhere, 100% = fully round pills, 32 px panels and 18 px windows"
                                     color: Colors.on_surface_variant
                                     font.family: Fonts.regular
                                     font.pixelSize: Math.round(Settings.barHeight * 0.32 * Settings.fontScale)
@@ -335,12 +336,13 @@ FloatingWindow {
 
                             SettingsSection {
                                 width: parent.width
-                                title: "niri"
+                                title: "compositor"
 
-                                // Quickshell owns every look toggle in
-                                // ~/.config/niri: each row rewrites that
-                                // folder's active.kdl (services/NiriLook.qml)
-                                // and niri reloads by itself.
+                                // Quickshell owns these two toggles on BOTH
+                                // compositors: niri gets a file rewrite
+                                // (services/NiriLook.qml), Hyprland gets the
+                                // same values pushed with hyprctl
+                                // (services/HyprLook.qml).
                                 CheckRow {
                                     width: parent.width
                                     barHeight: Settings.barHeight
@@ -366,7 +368,7 @@ FloatingWindow {
 
                                 Text {
                                     width: parent.width
-                                    text: "each switch rewrites ~/.config/niri/<name>/active.kdl; niri reloads by itself. shadow and animations follow the effects section, corners and border follow the shape section — there are no niri-only twins. focus ring and tab indicator are no longer managed here: edit their active.kdl by hand if you need them"
+                                    text: "one switch per concept for whichever compositor is running: niri rewrites ~/.config/niri/<name>/active.kdl and reloads by itself, Hyprland gets the same value from hyprctl. shadow and animations follow the effects section, corners and border follow the shape section — there are no compositor-only twins. focus ring and tab indicator are not managed: edit their active.kdl by hand if you need them"
                                     color: Colors.on_surface_variant
                                     font.family: Fonts.regular
                                     font.pixelSize: Math.round(Settings.barHeight * 0.32 * Settings.fontScale)

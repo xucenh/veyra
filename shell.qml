@@ -102,6 +102,12 @@ ShellRoot {
     // even if the settings window is never opened.
     readonly property var niriLookService: NiriLook
 
+    // Hyprland twin: the same Settings knobs, pushed with one `hyprctl eval`
+    // because Hyprland keeps runtime config in memory only and re-reads
+    // hyprland.lua at boot. Instantiated at boot for its `Startup.warm` push;
+    // inert (no fork, no timer) when the session is niri.
+    readonly property var hyprLookService: HyprLook
+
     // Launcher service: instantiate at boot so its `Startup.warm` terminal
     // lookup runs even if the panel is never opened — the taskbar tooltip's
     // "open in terminal" action reads Launcher.terminal. The app index and

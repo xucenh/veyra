@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
+import qs.services
 
 // Hyprland session backend for `Session.ops`. Loaded ONLY under a Hyprland
 // session (Session.qml's string-URL Loader), so `Quickshell.Hyprland` — the
@@ -71,6 +72,11 @@ Item {
                     kbProc.running = true;
             } else if (event.name === "monitoradded" || event.name === "monitorremoved") {
                 root.monitorsChanged(event.name === "monitoradded");
+            } else if (event.name === "configreloaded") {
+                // Every runtime value HyprLook pushes through `hyprctl eval` is
+                // forgotten when Hyprland re-reads hyprland.lua (`hyprctl
+                // reload`, a config edit). Re-push immediately.
+                HyprLook.schedule();
             }
         }
     }

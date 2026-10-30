@@ -79,6 +79,14 @@ Singleton {
     property real roundness: 1.0
     readonly property real effectiveRoundness:
         root.cornersEnabled ? root.roundness : 0
+    // Window corner radius for the COMPOSITOR, not the shell: niri writes it as
+    // `geometry-corner-radius` (NiriLook) and Hyprland as `decoration:rounding`
+    // (HyprLook). 18 px at full roundness matches the bar pill at the default
+    // 36 px height, so shell and windows share one shape. Derived here so the
+    // two compositors can never drift apart.
+    readonly property real windowCornerBase: 18
+    readonly property int windowCorner:
+        Math.round(root.windowCornerBase * root.effectiveRoundness)
     // ONE border setting for the whole desktop: bar pill, every panel AND niri's
     // window border read the same tuple (toggle + width + opacity). There is no
     // separate niri border knob on purpose — shell and compositor are one look.
