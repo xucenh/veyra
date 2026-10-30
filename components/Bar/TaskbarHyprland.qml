@@ -111,6 +111,12 @@ QtObject {
                 icon: root.iconOf(tl),
                 active: !!tl.activated,
                 urgent: !!tl.urgent,
+                // Quickshell's toplevel wrapper has no pid property, but its
+                // raw client object does: `hyprctl clients -j` ships
+                // `pid` per client and `lastIpcObject` is that same object
+                // untouched. Zero when the field is missing (old Hyprland), and
+                // then the split-tunnel row hides itself.
+                pid: +(o.pid ?? 0) || 0,
                 title: title,
                 initial: (title !== "" ? title : "?").charAt(0).toUpperCase(),
                 winClass: String(o.class || o.initialClass || ""),

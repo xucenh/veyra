@@ -79,6 +79,50 @@ Item {
         : root.view === "mullvad" ? mullvadLoader.item : null
     property real contentHeight: (root.pageItem ? root.pageItem.implicitHeight : layout.implicitHeight) + root.padding * 2
 
+    // The niri window picker takes the pointer for itself, and this panel holds
+    // the pointer grab while it is up (clicks went to the panel, the picker
+    // never saw them). So the pick runs with the panel CLOSED: close, start
+    // `niri msg pick-window` once the surface is really gone, and reopen the
+    // mullvad bypass tab when the pick finishes or is cancelled.
+    property bool pickReturn: false
+    property string pendingTab: ""
+
+    function startPick(): void {
+        root.pickReturn = true;
+        root.pendingTab = "bypass";
+        if (root.host)
+            root.host.close();
+        pickStart.restart();
+    }
+
+    Timer {
+        id: pickStart
+        interval: 220
+        onTriggered: {
+            Mullvad.pickWindow();
+            // Refused (no niri/daemon): never leave the user with no panel.
+            if (!Mullvad.picking) {
+                root.pickReturn = false;
+                root.view = "mullvad";
+                if (root.host)
+                    root.host.openPanel("network", -1);
+            }
+        }
+    }
+
+    Connections {
+        target: Mullvad
+        function onPickingChanged() {
+            if (Mullvad.picking || !root.pickReturn)
+                return;
+            root.pickReturn = false;
+            if (!root.host)
+                return;
+            root.view = "mullvad";
+            root.host.openPanel("network", -1);
+        }
+    }
+
     // Opening the panel never refreshes the list: NetStatus keeps the results
     // of the background scan that runs when the shell starts (or when wifi is
     // turned on), so the networks are already there. ensureDiscovery() only
@@ -390,9 +434,19 @@ Item {
         active: root.view === "mullvad"
         visible: active
 
+        // The pick flow reopens straight on the bypass tab; every other open
+        // starts on the relays (see onActiveChanged).
+        onLoaded: {
+            if (root.pendingTab !== "") {
+                item.tab = root.pendingTab;
+                root.pendingTab = "";
+            }
+        }
+
         sourceComponent: MullvadPage {
             barHeight: root.barHeight
             onClosed: root.closeEditor()
+            onPickRequested: root.startPick()
         }
     }
 }

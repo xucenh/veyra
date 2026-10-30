@@ -6,8 +6,8 @@ import qs.services
 // Hyprland workspace data for one bar: reads Hyprland's live workspace model
 // and projects it into plain `entries` for the compositor-agnostic
 // WorkspaceStrip. Every Hyprland-specific rule lives HERE (10-blocks, the
-// magic special workspace, roman numerals, spare slots) — the strip knows
-// none of it. Loaded only under a Hyprland session (see Workspaces.qml).
+// magic special workspace, roman numerals) — the strip knows none of it.
+// Loaded only under a Hyprland session (see Workspaces.qml).
 Item {
     id: root
 
@@ -19,7 +19,6 @@ Item {
 
     readonly property int magicId: -98
     readonly property int blockSize: 10
-    readonly property int minAlive: 2
 
     implicitWidth: strip.implicitWidth
     implicitHeight: strip.implicitHeight
@@ -51,35 +50,30 @@ Item {
         return Math.floor((minId - 1) / blockSize) * blockSize + 1;
     }
 
-    readonly property int occupiedCount: {
-        stateRevision;
-        let n = 0;
-        for (let l = 1; l <= blockSize; l++) {
-            const s = root.snapshot[String(root.rangeBase + l - 1)];
-            if (s && s.toplevels > 0)
-                n++;
-        }
-        return n;
-    }
-
-    // Live slots: occupied + 1 spare, minimum 2. Focused slot included so
-    // the bar never hides the workspace the user sits on.
-    readonly property int liveCount: {
-        stateRevision;
-        let live = Math.max(root.minAlive, root.occupiedCount + 1);
-        const fw = root.focusedId;
-        if (fw >= root.rangeBase && fw < root.rangeBase + root.blockSize)
-            live = Math.max(live, fw - root.rangeBase + 1);
-        return Math.min(live, root.blockSize);
-    }
-
-    // Logical ids 1..liveCount for this monitor, plus magic.
+    // Logical ids rendered on THIS bar's monitor: occupied workspaces plus
+    // the monitor-active one (whether empty or not), so the visible workspace
+    // always has a pill. `belongs` drops ids that live on another monitor
+    // (a 10-block can span outputs, e.g. base 1 covers 1-10 while workspaces
+    // 6-10 sit on HDMI).
     readonly property var allIds: {
         stateRevision;
-        root.rangeBase; root.liveCount;
         const ids = [magicId];
-        for (let l = 1; l <= root.liveCount; l++)
-            ids.push(l);
+        let active = -1;
+        for (const key in root.snapshot) {
+            const s = root.snapshot[key];
+            if (!s.active || !root.belongs(s))
+                continue;
+            const id = Number(key);
+            if (id >= root.rangeBase && id < root.rangeBase + root.blockSize)
+                active = id - root.rangeBase + 1;
+        }
+        for (let l = 1; l <= root.blockSize; l++) {
+            const s = root.snapshot[String(root.rangeBase + l - 1)];
+            if (!s || !root.belongs(s))
+                continue;
+            if (s.toplevels > 0 || l === active)
+                ids.push(l);
+        }
         return ids;
     }
 
@@ -139,8 +133,8 @@ Item {
         return s.monitor !== "" && s.monitor === root.monitorName;
     }
 
-    // Every live logical slot renders: occupied + 1 spare, min 2.
-    // 3 occupied -> 4 pills. Nonexistent spares render empty.
+    // Only occupied logical slots render, plus this monitor's active slot
+    // (empty or not) and an existing magic workspace.
     function slotVisible(id: int): bool {
         if (id === root.magicId) {
             const s = root.entry(id);

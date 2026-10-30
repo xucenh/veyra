@@ -61,6 +61,7 @@ Singleton {
     property bool daemonUp: false
     property var excluded: []       // [{ pid, name }]
     property string notice: ""      // one-line result of the last bypass action
+    property bool picking: false    // `niri msg pick-window` is waiting for a click
 
     // ── relay tree (from `mullvad relay list`) ──
     property var relays: []         // [{ code, name, cities: [{ code, name, hosts: [] }] }]
@@ -184,32 +185,55 @@ Singleton {
         splitProc.running = true;
     }
 
+    // Exclude every process of one window. The pid always comes from the
+    // taskbar row (niri's window model, Hyprland's raw client JSON); name
+    // matching is NOT an option: `comm` is rarely the app id, which is why
+    // `pgrep` found nothing for most apps.
     function excludePid(pid) {
-        root.splitAction(["add", String(pid)]);
+        const p = Number(pid) || 0;
+        if (p <= 0 || !root.available)
+            return;
+        root.splitAction(["add", String(p)]);
+    }
+
+    // `niri msg pick-window` blocks until a window is clicked, then prints its
+    // PID — the exact one. Cancelling (Esc) prints nothing.
+    function pickWindow() {
+        if (!root.available || pickProc.running)
+            return;
+        root.notice = "";
+        root.picking = true;
+        pickProc.running = true;
     }
 
     function unexcludePid(pid) {
         root.splitAction(["delete", String(pid)]);
     }
 
-    function clearExcluded() {
-        root.splitAction(["clear"]);
+    // `excluded` is the daemon's live list (refreshed on every surface open), so
+    // a pid is either bypassing or not — the bypass affordances are TOGGLES, not
+    // "add" only. Compares as strings: the list holds the CLI's text output.
+    function isExcluded(pid) {
+        const p = String(Number(pid) || 0);
+        for (const e of root.excluded) {
+            if (String(e.pid) === p)
+                return true;
+        }
+        return false;
     }
 
-    // Exclude every process whose `comm` matches one of `tokens` (a window
-    // class / app id). Neither session backend exposes a per-window PID, so the
-    // taskbar menu resolves by name: one `sh` fork, exact case-insensitive
-    // comm match. Application ids with dots match their own comm only, which is
-    // why the caller also passes the last dotted segment.
-    function excludeClass(tokens) {
-        if (!root.available || !tokens || tokens.length === 0)
+    function togglePid(pid) {
+        const p = Number(pid) || 0;
+        if (p <= 0)
             return;
-        root.notice = "";
-        classProc.command = ["sh", "-c",
-            "n=0; for c in \"$@\"; do for p in $(pgrep -ix \"$c\" 2>/dev/null); do "
-            + "mullvad split-tunnel add \"$p\" >/dev/null 2>&1 && n=$((n+1)); done; done; echo \"$n\"",
-            "_"].concat(tokens);
-        classProc.running = true;
+        if (root.isExcluded(p))
+            root.unexcludePid(p);
+        else
+            root.excludePid(p);
+    }
+
+    function clearExcluded() {
+        root.splitAction(["clear"]);
     }
 
     // Settings change rarely, so they are read on open + after a write, never
@@ -424,18 +448,25 @@ Singleton {
         onExited: () => root.refreshExcluded()
     }
 
+    // `niri msg pick-window` blocks until the user clicks a window; its stdout
+    // carries `PID: <n>`. Cancelling exits with no PID and nothing happens.
     Process {
-        id: classProc
+        id: pickProc
         running: false
-        command: ["true"]
+        command: ["niri", "msg", "pick-window"]
         stdout: StdioCollector {
             onStreamFinished: {
-                const n = parseInt(this.text.trim(), 10);
-                root.notice = isNaN(n) || n === 0 ? "no matching process"
-                    : n + (n === 1 ? " process" : " processes") + " bypassing vpn";
+                // A picked window is a TOGGLE: picking an already bypassed
+                // window stops bypassing it.
+                const m = /^\s*PID:\s*(\d+)/m.exec(this.text);
+                if (m)
+                    root.togglePid(m[1]);
             }
         }
-        onExited: () => root.refreshExcluded()
+        onExited: () => {
+            root.picking = false;
+            root.refreshExcluded();
+        }
     }
 
     // `mullvad split-tunnel list` prints "Excluded PIDs:" then one bare pid per

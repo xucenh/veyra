@@ -11,6 +11,8 @@ Column {
     required property int barHeight
 
     signal closed
+    // "pick a window" from the bypass tab: the panel closes, picks, reopens.
+    signal pickRequested
 
     // "relays" (location + protocol) or "bypass" (split tunneling). Only the
     // header is shared; everything else belongs to one tab.
@@ -200,5 +202,6 @@ Column {
         width: parent.width
         visible: root.tab === "bypass"
         barHeight: root.barHeight
+        onPickRequested: root.pickRequested()
     }
 }

@@ -134,6 +134,9 @@ Item {
                 icon: root.iconOf(appId, w.iconPath),
                 active: !!w.isFocused,
                 urgent: !!w.isUrgent,
+                // niri's window model carries the owning process: the split
+                // tunnel needs the PID, and `comm` never equals the app id.
+                pid: +w.pid || 0,
                 title: title,
                 initial: (title !== "" ? title : "?").charAt(0).toUpperCase(),
                 winClass: appId,

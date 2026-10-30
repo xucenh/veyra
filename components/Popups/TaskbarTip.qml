@@ -37,6 +37,8 @@ PopupBase {
     property string shownKey: ""
     property string shownTitle: ""
     property string shownClass: ""
+    // Owning process of the shown window (0 = backend cannot tell).
+    property int shownPid: 0
     property bool shownFloating: false
     property bool shownPinned: false
     property var shownActions: []
@@ -103,6 +105,7 @@ PopupBase {
         root.shownKey = "";
         root.shownTitle = "";
         root.shownClass = "";
+        root.shownPid = 0;
         root.shownFloating = false;
         root.shownPinned = false;
         root.shownActions = [];
@@ -110,6 +113,10 @@ PopupBase {
         root.shownWorkDir = "";
         root.shownMode = "";
     }
+
+    // Live split-tunnel membership of the shown window. `Mullvad.excluded` is
+    // read here so the menu row flips as soon as the daemon's list changes.
+    readonly property bool bypassed: root.shownPid > 0 && Mullvad.isExcluded(root.shownPid)
 
     readonly property var menuRows: {
         const acts = root.shownActions || [];
@@ -142,14 +149,18 @@ PopupBase {
                 state: root.shownPinned ? "on" : "off",
                 danger: false
             });
-        // Split tunneling for a RUNNING window: the daemon excludes by PID, so
-        // the menu resolves the window's process by name (no session backend
-        // exposes a per-window PID). Only while the tunnel is actually up.
-        if (Mullvad.available && Mullvad.connected)
+        // Split tunneling for a RUNNING window: `mullvad split-tunnel add <pid>`
+        // takes the window's own pid (niri's window model and Hyprland's raw
+        // client JSON both carry it; pid 0 = unknown, and then the row simply
+        // does not exist). Only while the tunnel is up.
+        // `Mullvad.excluded` is referenced here on purpose: the row is a
+        // TOGGLE, so its label has to flip the moment the list changes.
+        if (Mullvad.available && Mullvad.connected && root.shownPid > 0)
             rows.push({
                 kind: "bypass",
-                label: "bypass vpn",
-                state: "",
+                // Already bypassed -> the row turns into its undo.
+                label: root.bypassed ? "stop bypassing vpn" : "bypass vpn",
+                state: root.bypassed ? "on" : "off",
                 danger: false
             });
         rows.push({
@@ -185,6 +196,7 @@ PopupBase {
         root.shownKey = w.key || "";
         root.shownTitle = w.title || "";
         root.shownClass = w.winClass || "";
+        root.shownPid = +w.pid || 0;
         root.shownFloating = !!w.floating;
         root.shownPinned = !!w.pinned;
         root.shownActions = w.actions || [];
@@ -197,28 +209,19 @@ PopupBase {
         root.open();
         // One status read per right-click: the bypass row must never act on a
         // stale `connected`, and nothing polls while no surface is open.
-        if (m === "menu")
+        if (m === "menu") {
             Mullvad.refresh();
+            // The bypass row toggles, so the pid list must be current before the
+            // label is decided (one small fork, only while the daemon answers).
+            if (Mullvad.available && Mullvad.daemonUp)
+                Mullvad.refreshExcluded();
+        }
     }
 
-    // Split tunneling for an already running window. Neither session backend
-    // exposes a per-window PID, so the process is resolved by NAME: the app id
-    // (or WM class) and its last dotted segment, which is what `comm` usually
-    // is (org.telegram.desktop -> Telegram).
-    function classTokens() {
-        const out = [];
-        const push = s => {
-            const t = String(s || "").trim().toLowerCase();
-            if (t !== "" && out.indexOf(t) === -1)
-                out.push(t);
-        };
-        push(root.shownClass);
-        push(String(root.shownClass || "").split(".").pop());
-        return out;
-    }
-
+    // Split tunneling for an already running window: the pid is the window's
+    // own, so the exclusion is exact (an app id is NOT a process name).
     function bypassWin() {
-        Mullvad.excludeClass(root.classTokens());
+        Mullvad.togglePid(root.shownPid);
     }
 
     // Session verbs live on the taskbar (TaskbarHyprland / TaskbarNiri);

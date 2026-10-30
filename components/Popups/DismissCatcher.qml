@@ -54,7 +54,11 @@ PanelWindow {
     // Capture only while a panel is open on a DIFFERENT output. The owner's own
     // screen is already handled by the panel surface, and the bar there must
     // stay interactive (clicking another tray item swaps the panel in place).
-    readonly property bool capturing: Panels.anyOpen && Panels.openScreen !== (root.screen ? String(root.screen.name) : "")
+    // Not while the region-select overlay is armed: it is the topmost surface
+    // then, and this catcher must never eat the drag (or close the panel the
+    // user asked to keep) just because it lives on another output.
+    readonly property bool capturing: Panels.anyOpen && !Screenshot.regionActive
+        && Panels.openScreen !== (root.screen ? String(root.screen.name) : "")
 
     mask: root.capturing ? null : emptyMask
 

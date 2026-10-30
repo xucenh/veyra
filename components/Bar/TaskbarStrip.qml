@@ -19,6 +19,9 @@ import qs.services
 //   urgent           urgency hint
 //   title, winClass  for the shared tooltip/menu snapshot
 //   floating, pinned state shown in the menu
+//   pid              owning process (niri window model / Hyprland client JSON),
+//                    0 when the backend cannot tell (used by
+//                    the mullvad split-tunnel menu row)
 //   actions          plain [{name,execString,icon}] from the app's .desktop
 //   runInTerminal, workingDirectory  for action launches
 //

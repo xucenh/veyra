@@ -177,12 +177,6 @@ ShellRoot {
     }
 
     Variants {
-        id: regionSelects
-        model: Quickshell.screens
-        RegionSelect {}
-    }
-
-    Variants {
         id: bars
         model: Quickshell.screens
         Bar {}
@@ -197,6 +191,24 @@ ShellRoot {
         // surface) never exists at all on Hyprland.
         model: Session.isNiri ? Quickshell.screens : []
         DismissCatcher {}
+    }
+
+    // Region-select overlay LAST on purpose. It shares the Overlay layer with
+    // every popup (PopupBase/DismissCatcher are Overlay too), and niri (like
+    // wlroots) stacks surfaces of the SAME layer in map order — the newest
+    // surface is on top. Declared before the bars it mapped under the open
+    // panel, so the freeze image was drawn below it: the panel stayed visible
+    // on top of the "frozen" screen and swallowed the drag until it was
+    // dismissed. Mapping last puts the overlay above every boot-time surface
+    // (bar popups, OSD, taskbar tip, dismiss catchers) while they stay OPEN
+    // underneath — they are just frozen into the picture. Transient xdg
+    // popups (tray menus) are ungrabbed by the keyboard-focus change anyway.
+    // Do not move this back above the bars, and do not "fix" it by closing
+    // panels on screenshot.
+    Variants {
+        id: regionSelects
+        model: Quickshell.screens
+        RegionSelect {}
     }
 
     // Swap/move dispatches on some compositors (Hyprland) emit no event, so

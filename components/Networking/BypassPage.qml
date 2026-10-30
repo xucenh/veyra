@@ -48,10 +48,41 @@ Column {
 
     spacing: root.gap
 
+    signal pickRequested()
+
     Component.onCompleted: Mullvad.refreshExcluded()
     onVisibleChanged: {
         if (root.visible)
             Mullvad.refreshExcluded();
+    }
+
+    // niri: the picker needs the pointer for itself and this panel holds the
+    // grab, so the panel closes, the user clicks a window, the panel reopens
+    // (see NetworkPanel.startPick). Only the request is raised here.
+    Row {
+        width: parent.width
+        height: visible ? implicitHeight : 0
+        spacing: 8
+        visible: Session.isNiri && Mullvad.available
+
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width - pick.width - 8
+            text: "bypass a running window"
+            color: Colors.on_surface_variant
+            font.family: Fonts.regular
+            font.pixelSize: Math.round(root.barHeight * 0.32 * Settings.fontScale)
+            elide: Text.ElideRight
+        }
+
+        IconButton {
+            id: pick
+            anchors.verticalCenter: parent.verticalCenter
+            barHeight: root.barHeight
+            sizeFactor: 1.1
+            glyph: "\udb81\udcfe"
+            onActivated: root.pickRequested()
+        }
     }
 
     // ── live exclusions ──
