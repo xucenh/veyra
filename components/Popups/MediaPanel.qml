@@ -93,6 +93,9 @@ Item {
                     source: Media.artUrl
                     fillMode: Image.PreserveAspectCrop
                     smooth: true
+                    // Same as the bar tile: never decode album art natively.
+                    sourceSize.width: Math.max(1, Math.round(width))
+                    sourceSize.height: Math.max(1, Math.round(height))
                 }
             }
 

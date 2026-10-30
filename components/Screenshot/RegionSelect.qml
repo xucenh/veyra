@@ -118,6 +118,8 @@ PanelWindow {
             // Not even loaded while idle: the freeze is a full-output texture.
             source: root.selecting ? Screenshot.freezeUrlFor(Screenshot.monitorName(root.screen)) : ""
             fillMode: Image.PreserveAspectCrop
+            sourceSize.width: Math.max(1, Math.round(width))
+            sourceSize.height: Math.max(1, Math.round(height))
             cache: false
         }
 

@@ -429,7 +429,10 @@ PanelWindow {
             horizontalCenter: parent.horizontalCenter
             topMargin: root.elevationMargin
         }
-        visible: Settings.shadowsEnabled
+        // Shadow at opacity 0 is invisible anyway; hiding the item lets Qt
+        // drop its layer texture instead of keeping a blurred FBO per popup
+        // surface for the whole session.
+        visible: Settings.shadowsEnabled && root.shellOpacity > 0.001
         width: shell.width
         height: shell.height
         opacity: root.shellOpacity

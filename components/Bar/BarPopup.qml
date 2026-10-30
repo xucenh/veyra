@@ -22,10 +22,13 @@ Item {
     default property alias content: foreground.data
 
     property int barHeight: 36
-    // BOTH states are round pills; floating only adds the top gap, sticky is
-    // flush to the screen edge. (Kept as a property + Behavior so the corners
-    // still ease if a future state ever changes the radius.)
-    property real radius: Radii.pill(root.barHeight)
+    // Round when floating, or when sticky but still inset from the screen edges
+    // (then the side hairline needs its corner arcs). Sticky + zero side inset
+    // is a full-width bar flush to the edge: nothing left to round, so the
+    // pill goes square. `sideInset` is declared below; the binding stays
+    // reactive to it.
+    property real radius: (Settings.barFloating || Settings.barSideMargin > 0)
+        ? Radii.pill(root.barHeight) : 0
 
     // Floating geometry lives HERE, inside the (always full-width, top-flush)
     // bar surface — never in layer-shell margins, which are not reliably

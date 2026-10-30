@@ -29,6 +29,9 @@ WlSessionLockSurface {
         source: Wallpapers.fileUrl(Wallpapers.current)
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
+        // A 4K wallpaper would otherwise decode to 33 MB for a 1080p screen.
+        sourceSize.width: Math.max(1, Math.round(width))
+        sourceSize.height: Math.max(1, Math.round(height))
     }
 
     // Two chained passes: blurMax 64 is the MultiEffect ceiling, and gaussian

@@ -27,6 +27,12 @@ Singleton {
     // True while the panel is on screen. Results are only computed then;
     // see release().
     property bool panelOpen: false
+    // One-shot Mullvad bypass, armed by ctrl+enter in the panel and consumed by
+    // that launch. Persistent per-app rules live in Settings.mullvadBypass.
+    property bool bypassOnce: false
+    // True while ctrl is held in the open panel: the rows show the bypass
+    // marker then, because ctrl+enter launches outside the tunnel.
+    property bool ctrlHeld: false
     property int selectedIndex: 0
 
     readonly property int count: results.length
@@ -163,6 +169,7 @@ Singleton {
         root.dirty = false;
         root.results = [];
         root.selectedIndex = 0;
+        root.ctrlHeld = false;
     }
 
     function setQuery(text) {
@@ -177,6 +184,8 @@ Singleton {
     function reset() {
         root.query = "";
         root.selectedIndex = 0;
+        root.bypassOnce = false;
+        root.ctrlHeld = false;
         root.refilter();
     }
 
@@ -360,19 +369,37 @@ Singleton {
             root.focusKey(p.before[0]);
     }
 
+    // ── split tunneling ──
+    // A bypassed app is started as `mullvad-exclude <Exec>`: the process (and
+    // everything it spawns) is placed outside the tunnel by the setuid helper.
+    // The daemon only remembers PIDs, so the rule itself has to live here.
+    function isBypassed(entry) {
+        return !!entry && Settings.mullvadBypass.indexOf(entry.id) !== -1;
+    }
+
+    // Only wrap when the CLI exists: a removed mullvad must never make an app
+    // fail to launch.
+    function bypassFor(target) {
+        if (!target || !Mullvad.available)
+            return false;
+        return root.bypassOnce || root.isBypassed(target);
+    }
+
     function spawn(target) {
+        const wrap = root.bypassFor(target) ? ["mullvad-exclude"] : [];
         if (target.runInTerminal && target.command && target.command.length > 0) {
             const term = root.terminal || "xterm";
             Quickshell.execDetached({
-                command: [term, "-e"].concat(target.command),
+                command: wrap.concat([term, "-e"]).concat(target.command),
                 workingDirectory: target.workingDirectory
             });
         } else if (target.command && target.command.length > 0) {
             Quickshell.execDetached({
-                command: target.command,
+                command: wrap.concat(target.command),
                 workingDirectory: target.workingDirectory
             });
         } else {
+            // No argv to wrap (DesktopEntry.execute spawns internally).
             target.execute();
         }
     }
@@ -392,6 +419,7 @@ Singleton {
         // the decision always happens after this timer, once the panel is gone.
         const before = root.matchingKeys(target);
         root.spawn(target);
+        root.bypassOnce = false;
         root.pendingLaunch = {
             entry: target,
             before: before,

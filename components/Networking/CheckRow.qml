@@ -19,6 +19,9 @@ Rectangle {
     implicitHeight: Math.round(barHeight * 0.86)
     radius: Radii.pill(height)
     color: hover.containsMouse ? Colors.surface_container_high : "transparent"
+    // Item.enabled is used as-is: a locked row (e.g. effects in power-saver, an
+    // inherited profile key) dims and ignores clicks.
+    opacity: root.enabled ? 1 : 0.4
 
     Row {
         anchors.fill: parent
@@ -62,7 +65,8 @@ Rectangle {
         id: hover
         anchors.fill: parent
         hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
+        enabled: root.enabled
+        cursorShape: root.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
         onClicked: {
             const now = Date.now();
             if (now - root.lastToggleMs < 250)

@@ -174,66 +174,73 @@ and only its own QML module/plugin is ever loaded.
   Consequence, not a bug: while a layer-shell surface (our panels, popups)
   holds the keyboard, niri reports no `is-focused` window, so the focused
   window momentarily shows the `secondary` colour.
-- Power modes (`services/PowerMode.qml`). ONE switch, three effects:
-  power-profiles-daemon (ACPI platform_profile) via `PowerProfiles`, the niri
-  look toggles, and the shell's own appearance. `PowerMode.mode` is the UI
-  source of truth (power panel + control center) and is ADOPTED from
-  `PowerProfiles.profile` at boot + on external change (daemon,
+- Power modes (`services/PowerMode.qml`) own the PLATFORM switch only:
+  power-profiles-daemon (ACPI platform_profile) via `PowerProfiles`.
+  `PowerMode.mode` is the UI source of truth (power panel + control center) and
+  is ADOPTED from `PowerProfiles.profile` at boot + on external change (daemon,
   `powerprofilesctl`), so the panel never lies and there is no mode file — the
-  daemon persists the profile itself.
-- Profiles = a SECOND, independent selection in the power panel's right column
-  (`PowerMode.decor`, persisted in `~/.cache/power-decor`, one word `square` |
-  `rounded`). A profile is a PRESET over the niri toggles, not a file of its
-  own: `NiriLook.applyPreset()` writes square = gaps off, rounded = gaps on.
-  It touches NOTHING else — no border, no focus ring/tabs (unmanaged now), and
-  CORNERS ARE NOT PART OF THE PRESET: the radius is
-  `Settings.roundness` (0 already = square), so leaving it in the preset made
-  the shape slider dead for niri windows — the shell and the compositor must
-  stay one knob. Presets are applied ONLY on an explicit
-  profile click, never at boot (settings.json's individual toggles win, so a
-  hand-tuned desktop is never clobbered by a stale preset). Panel labels are per
-  mode: power-saver = ultra power saver (square) / moderate; balanced =
-  productivity (square) / normal; performance = ultra performance (square) / smooth —
-  the label is `PowerMode.profileNames(mode)[index]` while `selected` always
-  compares the decoration (`index === 0` ⇔ square), so the choice survives a
-  mode switch.
-  ULTRA PERFORMANCE (performance + square) sets `PowerMode.lite` (saver || ultraPerformance)
-  which minimises BOTH sides: `Settings.shadowsEnabled` and
-  `Settings.animationsEnabled` off (each covers shell AND niri).
-  They are disabled by the PROFILE
-  (power-saver, ultra performance) but the knob and its code stay, so the
-  settings window can still switch them back on.
-  Lite also switches `Settings.borderOpacity` off (solid hairline in the shell
-  AND in niri, see `NiriLook.alphaOf`) — and that one IS captured/restored
-  (`_savedBorderOpacity`): balanced -> power-saver -> balanced returns to
-  whatever the user had chosen. No capture when the shell BOOTS in lite (the
-  stored value was written by that state, not by the user).
-  SHADOWS ARE NEVER RESTORED when leaving lite: only animations and border
-  opacity are captured/restored (`_savedAnimations`, `_savedBorderOpacity`).
-  There is deliberately no `_savedShadows`/
-  `_savedNiriShadow` — the captured value was usually `true` only because the
-  previous profile had already zeroed it, so restoring it made the bar and
-  every panel pop a `RectangularShadow` on every profile switch. Turning
-  shadows back on is the settings window's job alone.
-  square ALSO pins the bar: it sets `Settings.floatLocked = true` (setBarFloating
-  ignores calls while locked, settings window + power panel toggle go dim) and
-  `setBarFloating(false)`; rounded unlocks and restores the captured value.
-  square UNTICKS the rounding checkbox: it sets `Settings.cornersEnabled = false`
-  (captured in `_savedCorners`, restored on the way out) — the same switch the
-  settings window flips, so a profile never has its own radius path. Radius is
-  `Settings.effectiveRoundness` (0 while corners are off) which is the shell's
-  `Radii.*` AND niri's `geometry-corner-radius` (`NiriLook.niriCornerRadius`), so
-  "ultra power saver" / "productivity" / "ultra performance" are sharp on both
-  sides with no second setting. There is NO radius lock: `roundnessLocked` and
-  the `setRoundness()` early-return were removed once the checkbox existed —
-  the stored roundness survives untouched, so leaving square returns the old
-  shape, and the slider is simply dimmed while `cornersEnabled` is off.
-  Same boot caveat as power-saver: no capture when the shell STARTS in
-  square/at the saver, plus the `Startup.warm` re-apply.
+  daemon persists the profile itself. A mode switch ALSO applies that mode's
+  first appearance profile (below). Boot applies nothing: `_ready` only flips
+  at `Startup.warm`, so an early p-p-d emission cannot overwrite settings.json.
+- Appearance profiles (`services/Profiles.qml`) are the ONLY appearance path.
+  The old `square`/`rounded` decor pair, `PowerMode.lite`/
+  `ultraPerformance`, `Settings.floatLocked`, `NiriLook.applyPreset()` and all
+  capture/restore bookkeeping are GONE — do not reintroduce a second knob or a
+  profile layer above Settings.
+  Storage = `~/.config/quickshell/quickshell.db` (profiles are shell state, not
+  app data): `profiles(id, mode, name, position, payload JSON, updated_at)`
+  (`values` is an SQL keyword — a column with that name makes every
+  CREATE/INSERT/SELECT fail with a parse error and the whole schema silently
+  disappears),
+  `profile_selection(mode, profile_id)` and `profile_meta` (the `seeded` row —
+  deleting every profile must not re-seed them). Reads use one `sqlite3 -json`
+  fork whose ONLY row-emitting statement is a `UNION ALL` over the three tables
+  (a second SELECT would emit a second array and break `JSON.parse`; see the
+  PRAGMA note below). Writes are serialized `sqlite3` forks behind a 250 ms
+  debounce (`flushTimer`), then the rows are re-read from the DB, so the DB is
+  the truth and no write path only mutates memory.
+  A profile belongs to ONE mode and stores SPARSE overrides of these keys:
+  `animations`, `shadows`, `blur`, `gaps`, `corners`, `roundness`, `borders`,
+  `borderWidth`, `barBorderWidth`, `borderOpacity`, `barFloating`, `barHeight`,
+  `barSideMargin`, and `barLayout` (`{left,center,right}` as ONE key). An
+  absent key is INHERITED = left exactly as it is; inherit means "don't touch",
+  NOT "restore the value that was live before" (that is the bookkeeping this
+  replaced). APPLY writes the overrides into Settings and therefore into
+  settings.json — no overlay, no lock; a manual settings-window edit simply
+  survives until the profile is applied again. Mode switch = the mode's FIRST
+  row (position 0); clicking a row selects + applies it; the selected row is
+  never deletable; a mode with zero profiles applies the built-in mode defaults
+  (every editable key at its default, plus the saver rule).
+  POWER-SAVER is hard-locked: animations, shadows and niri blur are forced off
+  for EVERY power-saver profile (`Profiles.isLocked`), their profile-editor
+  rows show "forced off", and the settings window's rows for them go inert
+  while the mode is active. Nothing else is locked — gaps, shape and the bar
+  cost no continuous GPU.
+  `rows` holds NAMES ONLY (id/mode/name/position) and is loaded at
+  `Startup.warm`; the sparse payload is fetched per profile into a `payloads`
+  cache the moment it is selected or opened in the editor (`ensureValues`,
+  one `sqlite3` fork, then kept). NEVER read the payload JSON into the list:
+  the power panel renders straight from `rows` and used to stall on the first
+  open while every payload was parsed. A rename therefore writes name/position
+  ONLY (the `!hasValues` branch of `upsertSql`) — writing the empty cache back
+  would erase a payload the panel never loaded.
+  Editor = settings window tab `profiles`
+  (`components/Settings/ProfileEditor.qml` + `ProfileField.qml`): mode chips,
+  profile list (new profile = capture of the current desktop, delete, play =
+  apply, click = edit), a per-key inherit/custom chip, and the SAME `BarEditor`
+  drag canvas pointed at the profile's `barLayout` (`BarEditor.layout` +
+  `moveRequested`; the bar tab handles it with `Settings.barMove`). Editing the
+  ACTIVE profile applies live per change; editing any other profile only
+  writes the DB row.
+  First run seeds two profiles per mode from the old presets (power-saver:
+  ultra power saver/moderate, balanced: productivity/normal, performance:
+  ultra performance/smooth), ordered by the old `~/.cache/power-decor` word and
+  selecting the matching profile, then deletes that file and writes
+  `profile_meta.seeded` in the same SQL.
   The panel's floating toggle reuses `components/Networking/IconButton.qml`
-  (it grew `baseColor` for the selected fill and dims/ignores clicks when
-  disabled) with the Nerd Font glyphs `\u{f10ac}` md-dock_window (floating) and
-  `\u{f1513}` md-dock_top (sticky).
+  (`baseColor` for the selected fill) with the Nerd Font glyphs
+  `\u{f10ac}` md-dock_window (floating) and `\u{f1513}` md-dock_top (sticky).
+  It has NO lock any more.
 - Memory reality check (measured, niri 1920x1080, 1 window): ~660 MB RSS with
   only `libNiri` loaded; forcing the inactive-path (`Niri` backends removed)
   changes nothing measurable; `QT_QUICK_BACKEND=software` drops it to ~370 MB.
@@ -252,6 +259,92 @@ and only its own QML module/plugin is ever loaded.
   the cache is empty; the refresh button is the only update path. A tapped
   cached row stores `pendingConnect` (SSID), starts a scan and connects when
   the network reappears (secured + unknown goes through the editor first).
+- Mullvad VPN (`services/Mullvad.qml` + `components/Networking/MullvadRow|MullvadPage|RelayTree.qml`):
+  the `mullvad` CLI is the only backend — the daemon owns every setting, so
+  NOTHING is persisted in settings.json and each value is read back from the
+  CLI after a write. There is no JSON output in the installed CLI build
+  (`status --json` is rejected), so all parsing is on the text output:
+  `mullvad status` (first line = state: connected/connecting/disconnecting/
+  disconnected/blocked/error, then `Relay:`, `Visible location:`),
+  `mullvad relay get` (`Location: city hel, fi, hostname fi-hel-wg-101` —
+  comma-separated, the country is a BARE two-letter token, so do not match
+  `country xx` only), `mullvad anti-censorship get` (`mode: …`) and
+  `mullvad relay list` (723-line tab-indented tree: country `Albania (al)`,
+  city `\tTirana (tia) @ …`, host `\t\tal-tia-wg-001 (…) - hosted by …`).
+  PROTOCOL = the anti-censorship mode (`auto|off|wireguard-port|udp2tcp|
+  shadowsocks|quic|lwo`) — that is the only protocol knob left in 2026.x, there
+  is no WireGuard/OpenVPN switch. Location writes go through
+  `mullvad relay set location <cc> [<city>] [<hostname>]` (bare `any` clears).
+  A settings write re-reads state and issues `mullvad reconnect` only if the
+  tunnel still reports connected (daemon normally reconnects itself; reconnect
+  while disconnected is a documented no-op). Forks are gated: nothing at boot,
+  probe + first reads on the first network-panel open, and the status poll
+  (1.5 s) runs only while `Mullvad.active` (network panel open). The relay tree
+  is cached for the shell's lifetime; only the refresh button runs
+  `mullvad relay update` and then re-lists. `relay update` and `relay list` are
+  TWO `Process` objects on purpose: StdioCollector's `onStreamFinished` can
+  fire after `onExited`, so a shared "which command is this" flag parsed the
+  update output as a relay list and wiped the tree. `RelayTree` flattens
+  `relays` + an `expanded` key set into a plain row array (country/city rows
+  carry a chevron that only expands; clicking the row selects that level), and
+  auto-reveals the branch of the current constraint. `MullvadRow` in the
+  network panel shows state + connect/disconnect and opens the page ONLY when
+  `available && daemonUp` (binary present AND daemon answering) — no dead
+  controls: a missing binary or a stopped daemon removes every Mullvad surface
+  (row, page, launcher chips, taskbar row) instead of greying them out.
+  `NetworkPanel.contentHeight` follows the active view through `pageItem`.
+  PER-RELAY PROTOCOL SUPPORT: `mullvad relay list` prints none, and the
+  `Features:` line of `mullvad status` is the ACTIVE connection's feature set
+  (LAN sharing + whatever obfuscator is in use), NOT relay capability — do not
+  filter on it. The daemon's cached API copy does carry it (world-readable,
+  root-owned, rewritten by `mullvad relay update`, which is why `loadFeatures`
+  runs again after an update): `/var/cache/mullvad-vpn/relays.json`,
+  `wireguard.relays[].features.{daita,quic,lwo,lwo_v2}` where an absent/null
+  key means UNSUPPORTED and `{}` (or a `{addr_in,token,domain}` object for quic)
+  means supported; Shadowsocks support = non-empty `shadowsocks_extra_addr_in`.
+  It is read with one `cat` on first page open and parsed once into three
+  hostname sets (`lwoHosts`/`quicHosts`/`ssHosts`), the 1 MB text is dropped.
+  `Mullvad.filteredRelays`= `relays` minus hosts not in the set of the current
+  `modeFeature` (only `lwo`, `quic`, `shadowsocks` filter — `udp2tcp` and
+  `wireguard-port` are port-level and work everywhere, `auto`/`off` impose
+  nothing), then empty cities/countries are dropped. Nothing is filtered until
+  the cache is parsed, and a failed read just disables filtering. The page
+  binds the tree to `filteredRelays` and prints "only relays that support
+  <mode>" under it whenever a mode filter is active (Turkey, for example, has
+  zero LWO relays).
+  SPLIT TUNNELING has TWO mechanisms and the UI must never mix them:
+  - APP RULES are the persistent one: `Settings.mullvadBypass` is a list of
+    desktop-entry ids (persisted like every other setting). The daemon cannot
+    store a rule — it only knows PIDs — so the LAUNCHER applies it by prefixing
+    the entry's argv with `mullvad-exclude` (`Launcher.bypassFor`). Rules are
+    edited ONLY in the mullvad panel's bypass tab (no launcher chip, no
+    keybinding): `Settings.mullvadBypassSet(id, on)`.
+    Ctrl+ENTER in the launcher is the one-shot: `Launcher.bypassOnce` is set by
+    the panel, then consumed by that launch. The launcher has no chip for it —
+    while ctrl is held every row shows the bypass glyph (`Launcher.ctrlHeld`,
+    cleared on the control key's release and on reset/release, since a modifier
+    alone raises no key event; the Keys handler sits on the launcher's content
+    COLUMN, an ancestor of both focusables, because unhandled keys bubble to
+    parents and never to siblings). The marker is hidden unless
+    `Mullvad.connected` — an icon without a tunnel is noise.
+    BYPASS GLYPH = `\udb80\udcfb` (U+F00FB), in the launcher row and the bypass
+    page header. It is a SURROGATE PAIR: U+F0CFB, which reads almost the same in
+    escaped form, is a different icon — verify against the font cmap (or reuse
+    this pair) before changing it. Entries with no argv (`DesktopEntry.execute` spawns
+    internally) are NOT wrapped: never let a missing `mullvad-exclude` break
+    launching.
+  - LIVE EXCLUSIONS are per PID and VOLATILE: `mullvad split-tunnel add <pid>`
+    is forgotten when the process exits. `split-tunnel list` prints bare pids
+    only, so names are read from `/proc/<pid>/comm` inside the same `sh` fork;
+    every action goes through `splitProc` and then re-reads the list. The bypass
+    page (`BypassPage.qml`, second tab of the mullvad page) lists them and
+    offers `clear all` as the escape hatch.
+  The taskbar's "bypass vpn" row (menu only, only while connected) excludes an
+  ALREADY RUNNING window: neither session backend exposes a per-window PID, so
+  the class is resolved by name with one `pgrep -ix` fork per token (the app id
+  plus its last dotted segment, because `org.telegram.desktop`'s `comm` is
+  `Telegram`). Children inherit the cgroup, so excluding a terminal excludes
+  everything typed in it — prefer app rules.
 - Colors source of truth = `matugen.colors`, regenerated by matugen.
 - Colors singleton in QML, updated over IPC, drives entire UI theme.
 - `qsnative` = persistent Rust helper (`watch`) + one-shot modes (`read`, `send`).
@@ -401,8 +494,11 @@ and only its own QML module/plugin is ever loaded.
   margins: `Bar.qml` is always full-width and flush to the top edge, and
   `BarPopup` insets the pill (`sideInset` = `Settings.barSideMargin` in BOTH
   states — sticky is inset but flush to the top edge, `topInset` =
-  `Settings.barTopGap` floating-only). BOTH states are round
-  (`radius = Radii.pill(barHeight)`); what differs is the border: floating
+  `Settings.barTopGap` floating-only). The pill is round
+  (`radius = Radii.pill(barHeight)`) when floating OR sticky-with-a-side-inset;
+  sticky with `barSideMargin == 0` is a full-width bar flush to the screen edge,
+  so `radius` is 0 there (nothing left to round, and `BarBorder` degenerates to
+  a straight bottom line). What differs is the border: floating
   uses the pill's all-round `Rectangle.border`, sticky uses
   `components/Bar/BarBorder.qml`, an SVG-stroked path that draws only the
   bottom edge + bottom corner arcs, plus the straight sides when
@@ -480,6 +576,33 @@ and only its own QML module/plugin is ever loaded.
   override its own shape. BarPopup's pill reads `Radii.pill(barHeight)` in BOTH
   states (see the bar bullet for the sticky border).
 
+- RAM budget (measured: 637 MB RSS / 463 MB PSS before the fixes below on
+  niri 1920x1080, one window, AMD radeonsi). Breakdown that matters:
+  private anon ~381 MB = Qt scene graph + Mesa driver heap (9 QQuickWindows =
+  9 GL contexts, one per layer surface; Qt RHI cannot share contexts), shared
+  file pages ~178 MB (libLLVM 165 MB mapped, NVIDIA userspace ~150 MB,
+  Iosevka TTC 55 MB x5-6). QML JS heap is only ~12 MB — do not "optimise" the
+  services for RAM, the cost is graphics.
+  Levers that are IN PLACE and must stay:
+  - `~/.config/niri/shared.kdl` spawns
+    `env __EGL_VENDOR_LIBRARY_FILTER=mesa QSG_NO_DEPTH_BUFFER=1
+    QSG_NO_STENCIL_BUFFER=1 qs`. The filter stops glvnd from mapping
+    `10_nvidia.json`'s userspace into a shell that renders on the AMD iGPU
+    (~150 MB of dead weight); the QSG flags drop the per-surface depth+stencil
+    attachment (~8 MB per 1080p surface). The shell clips with scissor
+    (rectangular `clip: true`) and shader masks, never stencil.
+    `QT_QPA_PLATFORMTHEME` is INTENTIONALLY kept (user needs qt6ct): it maps
+    QtWidgets + KF6 icon themes + 34 image plugins, ~20 MB, accepted.
+  - Every `Image` must carry `sourceSize` sized to the item. Album art, the
+    lock wallpaper and the screenshot freeze were the only ones decoding at
+    native resolution (one 3000x3000 cover = 36 MB). Wallpaper decodes at
+    exactly one screen, not 1.2x.
+  - `PopupBase`'s `RectangularShadow` is `visible: shadowsEnabled &&
+    shellOpacity > 0.001`: at opacity 0 it is invisible anyway and Qt frees
+    the blurred layer texture instead of holding it for the session.
+  Remaining known costs, not bugs: distance-field glyph textures (many Text
+  sizes + Nerd Font), Mesa per-context heaps, and the 13 PopupHost panels that
+  stay instantiated after their first open (deliberate: state survives close).
 - Startup staging (`services/Startup.qml`): the bar + wallpaper come FIRST.
   Anything not needed for the first frames must hang off `Startup.warm`
   (~0.8 s) or `Startup.settled` (~3 s, chained 2.2 s after warm so a slow

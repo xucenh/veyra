@@ -18,9 +18,9 @@ import Quickshell.Io
 // watcher sees the include change and reloads by itself — no `niri msg`, no
 // session restart, no state file to drift.
 //
-// Shadow behaves like every other knob; the POWER MODES are what turn it off
-// (power-saver and ultra performance set Settings.shadowsEnabled false, and
-// never restore it) — not this service.
+// Shadow behaves like every other knob; appearance PROFILES are what turn it
+// off (the power-saver mode forces it off, an "ultra performance" profile
+// overrides it to false) — not this service.
 //
 // Writes are debounced and batched into ONE `sh` fork (one redirect per knob
 // plus the border width and the palette), and
@@ -124,7 +124,7 @@ Singleton {
         "",
         "    shadow {",
         "        color \"" + root.hexOf(Colors.shadow, root.alphaOf("a0")) + "\"",
-        "        inactive-color \"" + root.hexOf(Colors.shadow, root.alphaOf("10")) + "\"",
+        "        inactive-color \"" + root.hexOf(Colors.shadow, root.alphaOf("a0")) + "\"",
         "    }",
         "",
         "    // niri has no shadow for tabs, so the elevation is faked with a",
@@ -175,19 +175,6 @@ Singleton {
             if (Startup.warm)
                 root.schedule();
         }
-    }
-
-    // ── presets ──────────────────────────────────────────────────────────
-    // "square" = the flush look the decoration profile asks for: no gaps, sticky
-    // tabs, border only. "rounded" = gapped with floating tabs.
-    // Corners are NOT part of the preset: the RADIUS is Settings.roundness (the
-    // shell's shape slider) and 0 already means square, so keeping the toggle
-    // here would make the slider dead for niri windows — the shell and the
-    // compositor must stay one knob.
-    function applyPreset(name: string): void {
-        const square = name === "square";
-        Settings.niriGaps = !square;
-        Settings.schedulePersist();
     }
 
     // ── write path ───────────────────────────────────────────────────────

@@ -88,10 +88,12 @@ Item {
     }
 
     onActiveChanged: {
-        if (active)
+        if (active) {
             Power.startWatch();
-        else
+            Profiles.ensureLoaded();
+        } else {
             Power.stopWatch();
+        }
     }
 
     function focusFirst() {
@@ -212,11 +214,10 @@ Item {
         }
 
         // ── Power mode + profile ─────────────────────────────────────────
-        // Left column = mode (ACPI + power/*.kdl), right column = the mode's
-        // two profiles. "Profile" only picks the DECORATION set: the first
-        // entry of every mode is the square one (zero gaps, square windows,
-        // bar pinned to the top edge), the second is rounded. They are two
-        // independent selections; see services/PowerMode.qml.
+        // Left column = mode (ACPI platform_profile), right column = the
+        // mode's appearance profiles (services/Profiles.qml). Clicking one
+        // applies it; switching mode applies that mode's FIRST profile. Both
+        // selections are independent.
         Row {
             id: modeHeader
             width: layout.width
@@ -291,18 +292,27 @@ Item {
                 spacing: 2
 
                 Repeater {
-                    model: PowerMode.profileNames(PowerMode.mode)
+                    model: Profiles.rowsFor(PowerMode.mode)
 
                     OptionRow {
-                        required property int index
                         required property var modelData
 
                         width: modeBody.colWidth
                         barHeight: root.barHeight
-                        label: modelData
-                        selected: PowerMode.square === (index === 0)
-                        onActivated: PowerMode.setDecor(index === 0 ? "square" : "rounded")
+                        label: modelData.name !== "" ? modelData.name : "(unnamed)"
+                        selected: Profiles.isActive(modelData.id)
+                        onActivated: Profiles.select(modelData.id)
                     }
+                }
+
+                Text {
+                    width: modeBody.colWidth
+                    topPadding: 4
+                    visible: Profiles.rowsFor(PowerMode.mode).length === 0
+                    text: "no profile"
+                    color: Colors.on_surface_variant
+                    font.family: Fonts.regular
+                    font.pixelSize: Math.round(root.barHeight * 0.32 * Settings.fontScale)
                 }
             }
         }
@@ -352,10 +362,9 @@ Item {
                 }
             }
 
-            // Floating/sticky bar toggle (md-dock_window / md-dock_top). Locked
-            // while the square profile is active: that profile pins the bar to
-            // the top edge (zero gaps, square corners), so a floating pill would
-            // fight the decoration.
+            // Floating/sticky bar toggle (md-dock_window / md-dock_top). No
+            // lock: a profile that forces the sticky bar can be overridden by
+            // hand until the profile is applied again.
             IconButton {
                 id: floatingToggle
                 barHeight: root.barHeight
@@ -364,7 +373,6 @@ Item {
                 tint: Settings.barFloating ? Colors.on_primary : Colors.on_surface
                 baseColor: Settings.barFloating ? Colors.primary : "transparent"
                 hoverColor: Settings.barFloating ? Colors.primary : Colors.surface_container_high
-                enabled: !Settings.floatLocked
                 onActivated: Settings.setBarFloating(!Settings.barFloating)
             }
         }

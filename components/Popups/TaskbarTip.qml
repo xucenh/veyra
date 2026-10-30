@@ -142,6 +142,16 @@ PopupBase {
                 state: root.shownPinned ? "on" : "off",
                 danger: false
             });
+        // Split tunneling for a RUNNING window: the daemon excludes by PID, so
+        // the menu resolves the window's process by name (no session backend
+        // exposes a per-window PID). Only while the tunnel is actually up.
+        if (Mullvad.available && Mullvad.connected)
+            rows.push({
+                kind: "bypass",
+                label: "bypass vpn",
+                state: "",
+                danger: false
+            });
         rows.push({
             kind: "close",
             label: "Close",
@@ -185,6 +195,30 @@ PopupBase {
         root.shownMode = m;
         root.updateSeat();
         root.open();
+        // One status read per right-click: the bypass row must never act on a
+        // stale `connected`, and nothing polls while no surface is open.
+        if (m === "menu")
+            Mullvad.refresh();
+    }
+
+    // Split tunneling for an already running window. Neither session backend
+    // exposes a per-window PID, so the process is resolved by NAME: the app id
+    // (or WM class) and its last dotted segment, which is what `comm` usually
+    // is (org.telegram.desktop -> Telegram).
+    function classTokens() {
+        const out = [];
+        const push = s => {
+            const t = String(s || "").trim().toLowerCase();
+            if (t !== "" && out.indexOf(t) === -1)
+                out.push(t);
+        };
+        push(root.shownClass);
+        push(String(root.shownClass || "").split(".").pop());
+        return out;
+    }
+
+    function bypassWin() {
+        Mullvad.excludeClass(root.classTokens());
     }
 
     // Session verbs live on the taskbar (TaskbarHyprland / TaskbarNiri);
@@ -271,6 +305,8 @@ PopupBase {
             root.floatWin();
         else if (kind === "pin")
             root.pinWin();
+        else if (kind === "bypass")
+            root.bypassWin();
         else if (kind === "close")
             root.closeWin();
         else if (kind === "action" && index >= 0 && index < root.shownActions.length)

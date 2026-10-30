@@ -44,12 +44,6 @@ Singleton {
     // full-width and pinned to the top edge, so toggling this never resizes or
     // re-margins the surface.
     property bool barFloating: true
-    // Set by PowerMode while the square (gapped/squared) decoration profile is
-    // active: a square desktop with a floating pill looks wrong, so the bar is
-    // pinned to the top edge and the toggle is locked (settings window + power
-    // panel) instead of silently flipped back by the user. Not persisted — the
-    // profile file owns it.
-    property bool floatLocked: false
     // Side inset (px) applied left/right in BOTH states; only the top gap is
     // floating-only (sticky stays flush to the top edge and square).
     property int barSideMargin: root.barMarginDefault
@@ -115,6 +109,11 @@ Singleton {
     // files, so a fresh settings.json reproduces the current desktop.
     property bool niriGaps: false
     property bool niriBlur: true
+
+    // ── mullvad split tunneling ──────────────────────────────────────────
+    // Desktop-entry ids the launcher starts through `mullvad-exclude`. Only
+    // rules live here; the daemon owns the actual exclusion (per PID, volatile).
+    property var mullvadBypass: []
 
     // Settings app window visibility (normal OS window, NOT Panels/host).
     property bool visible: false
@@ -231,7 +230,7 @@ Singleton {
     }
     function setBarFloating(v) {
         const b = !!v;
-        if (root.floatLocked || b === root.barFloating)
+        if (b === root.barFloating)
             return;
         root.barFloating = b;
         root.schedulePersist();
@@ -257,6 +256,21 @@ Singleton {
         root.borderWidth = c;
         root.schedulePersist();
     }
+    // Add/remove one bypass rule (idempotent, persists). Read back through
+    // `Settings.mullvadBypass` by the launcher and the mullvad bypass page.
+    function mullvadBypassSet(id, on) {
+        const has = root.mullvadBypass.indexOf(id) !== -1;
+        if (id === "" || !!on === has)
+            return;
+        const next = root.mullvadBypass.slice();
+        if (on)
+            next.push(id);
+        else
+            next.splice(next.indexOf(id), 1);
+        root.mullvadBypass = next;
+        root.schedulePersist();
+    }
+
     function setBarBorderWidth(w) {
         const c = root.clampInt(w, root.borderMin, root.borderMax);
         if (c === root.barBorderWidth)
@@ -384,6 +398,7 @@ Singleton {
             borderOpacity: root.borderOpacity,
             niriGaps: root.niriGaps,
             niriBlur: root.niriBlur,
+            mullvadBypass: root.mullvadBypass,
         });
     }
 
@@ -442,6 +457,8 @@ Singleton {
             root.cornersEnabled = data.niriCorners;
         if (typeof data.niriBlur === "boolean")
             root.niriBlur = data.niriBlur;
+        if (Array.isArray(data.mullvadBypass))
+            root.mullvadBypass = data.mullvadBypass.filter(v => typeof v === "string");
     }
 
     function schedulePersist() {

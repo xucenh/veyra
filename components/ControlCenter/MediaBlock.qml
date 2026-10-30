@@ -54,6 +54,9 @@ Item {
             cache: false
             fillMode: Image.PreserveAspectCrop
             smooth: true
+            // Never decode album art at its native size.
+            sourceSize.width: Math.max(1, Math.round(width))
+            sourceSize.height: Math.max(1, Math.round(height))
         }
 
         MouseArea {

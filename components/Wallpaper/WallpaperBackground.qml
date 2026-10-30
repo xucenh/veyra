@@ -30,8 +30,10 @@ PanelWindow {
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
         cache: true
-        sourceSize.width: Math.round(root.width * 1.2)
-        sourceSize.height: Math.round(root.height * 1.2)
+        // Exactly one screen of pixels: 1.2x oversampling only added ~12 MB of
+        // decoded pixmap for detail no one can see on a 1:1 1080p panel.
+        sourceSize.width: Math.max(1, Math.round(root.width))
+        sourceSize.height: Math.max(1, Math.round(root.height))
 
         Behavior on opacity {
             enabled: Settings.animationsEnabled

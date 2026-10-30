@@ -56,6 +56,10 @@ Item {
                 source: Media.artUrl
                 fillMode: Image.PreserveAspectCrop
                 smooth: true
+                // Album art can be 3000x3000; decode at tile size or one cover
+                // costs tens of MB of pixmap memory for a 36 px thumbnail.
+                sourceSize.width: Math.max(1, Math.round(width))
+                sourceSize.height: Math.max(1, Math.round(height))
             }
         }
 

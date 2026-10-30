@@ -8,14 +8,25 @@ import qs.services
 // Settings.barLeft/barCenter/barRight, and a widget that is not in one of them
 // is never instantiated (see components/Bar/BarWidget.qml), so "hidden" really
 // means unloaded from memory.
+//
+// `layout` names the zone arrays it renders (null = Settings' own bar). The
+// settings window's bar tab leaves it null; a profile editor passes the
+// profile's stored layout and handles `moveRequested` (a widget that is not in
+// any zone is hidden).
 Item {
     id: root
 
     readonly property var zones: ["left", "center", "right"]
-    readonly property var hiddenIds: BarWidgets.ids.filter(id => !Settings.barEnabled(id))
+    // { left: [], center: [], right: [] } or null for the live bar.
+    property var layout: null
+    readonly property var hiddenIds: BarWidgets.ids.filter(id => !root.enabledId(id))
     readonly property int gap: 10
     readonly property int chipHeight: Math.round(Settings.barHeight * 1.1)
     readonly property real smallSize: Math.round(Settings.barHeight * 0.32 * Settings.fontScale)
+
+    // Emitted instead of writing the bar directly: the owner decides whether the
+    // move goes to Settings (bar tab) or to a profile row (profile editor).
+    signal moveRequested(string kind, string zone, int index)
 
     property string dragging: ""
     property string menuKind: ""
@@ -26,6 +37,25 @@ Item {
     property real menuY: 0
 
     implicitHeight: body.implicitHeight
+
+    function ids(zone) {
+        if (root.layout)
+            return root.layout[zone] || [];
+        return Settings.barIds(zone);
+    }
+
+    function zoneOf(id) {
+        for (const z of root.zones)
+            if (root.ids(z).indexOf(id) >= 0)
+                return z;
+        return "";
+    }
+
+    function enabledId(id) { return root.zoneOf(id) !== ""; }
+
+    function commit(kind, zone, index) {
+        root.moveRequested(kind, zone, index);
+    }
 
     function boxFor(zone) {
         return zone === "left" ? leftBox
@@ -74,7 +104,7 @@ Item {
         const raw = hit.zone === "" ? -1 : indexAt(hit.zone, hit.y);
         let index = raw;
         if (index >= 0) {
-            const from = Settings.barIds(hit.zone).indexOf(kind);
+            const from = root.ids(hit.zone).indexOf(kind);
             if (from >= 0 && from < index)
                 index--;
         }
@@ -112,7 +142,7 @@ Item {
             return;
         const target = root.resolveDrop(kind, x, y);
         if (target)
-            Settings.barMove(kind, target.zone, target.index);
+            root.commit(kind, target.zone, target.index);
     }
 
     function showMenu(kind, x, y) {
@@ -124,7 +154,7 @@ Item {
     function menuActions(kind) {
         if (kind === "")
             return [];
-        const zone = Settings.barZoneOf(kind);
+        const zone = root.zoneOf(kind);
         const out = [];
         for (const z of root.zones)
             if (z !== zone)
@@ -158,7 +188,7 @@ Item {
                 zone: "left"
                 title: "left"
                 width: (zoneRow.width - root.gap * 2) / 3
-                list: Settings.barLeft
+                list: root.ids("left")
                 editor: root
                 ghostItem: ghost
                 showDrop: root.dragging !== "" && root.dropZone === "left"
@@ -169,7 +199,7 @@ Item {
                 zone: "center"
                 title: "center"
                 width: (zoneRow.width - root.gap * 2) / 3
-                list: Settings.barCenter
+                list: root.ids("center")
                 editor: root
                 ghostItem: ghost
                 showDrop: root.dragging !== "" && root.dropZone === "center"
@@ -180,7 +210,7 @@ Item {
                 zone: "right"
                 title: "right"
                 width: (zoneRow.width - root.gap * 2) / 3
-                list: Settings.barRight
+                list: root.ids("right")
                 editor: root
                 ghostItem: ghost
                 showDrop: root.dragging !== "" && root.dropZone === "right"
@@ -277,7 +307,7 @@ Item {
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
-                            Settings.barMove(root.menuKind, parent.modelData.zone, -1);
+                            root.commit(root.menuKind, modelData.zone, -1);
                             root.menuKind = "";
                         }
                     }

@@ -30,7 +30,7 @@ Item {
     Text {
         anchors.left: icon.visible ? icon.right : parent.left
         anchors.leftMargin: icon.visible ? 10 : 8
-        anchors.right: parent.right
+        anchors.right: mark.visible ? mark.left : parent.right
         anchors.rightMargin: 8
         anchors.verticalCenter: parent.verticalCenter
         text: root.entry ? (root.entry.name || root.entry.id) : ""
@@ -38,5 +38,22 @@ Item {
         font.family: Fonts.regular
         font.pixelSize: Math.round(14 * Settings.fontScale)
         elide: Text.ElideRight
+    }
+
+    // Split-tunneling marker: this launch goes outside the tunnel — the app has
+    // a permanent rule, or ctrl is held (ctrl+enter bypasses for one launch).
+    // Hidden unless the tunnel is up; a bypass icon with no VPN is noise.
+    Text {
+        id: mark
+        anchors.right: parent.right
+        anchors.rightMargin: 10
+        anchors.verticalCenter: parent.verticalCenter
+        visible: Mullvad.connected
+            && (Launcher.ctrlHeld || Launcher.isBypassed(root.entry))
+        text: "\udb80\udcfb"
+        color: root.selected ? Colors.on_primary
+            : Launcher.ctrlHeld ? Colors.primary : Colors.tertiary
+        font.family: Fonts.icons
+        font.pixelSize: Math.round(14 * Settings.iconScale * Settings.fontScale)
     }
 }

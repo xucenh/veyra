@@ -11,11 +11,12 @@ import qs.components.Popups
 // the window (fresh wl_surface per open — see the Qt 6.12 note in AGENTS.md);
 // per-window UI state like the selected tab therefore resets on each open.
 //
-// Three vertical tabs share the window: `appearance` (bar/text/icons/effects
-// sections), `bar` (which widgets live in which bar zone, drag & drop, owned by
-// components/Settings/BarEditor.qml) and `mime` (system MIME database + default
-// apps, owned by services/MimeApps.qml). The rail is fully rounded pills per the
-// design rule.
+// Four vertical tabs share the window: `appearance` (bar/text/icons/effects
+// sections), `profiles` (per-power-mode appearance profiles, owned by
+// components/Settings/ProfileEditor.qml), `bar` (which widgets live in which bar
+// zone, drag & drop, owned by components/Settings/BarEditor.qml) and `mime`
+// (system MIME database + default apps, owned by services/MimeApps.qml). The rail
+// is fully rounded pills per the design rule.
 FloatingWindow {
     id: root
 
@@ -49,6 +50,8 @@ FloatingWindow {
         MimeApps.closeCombo();
         if (root.tab === "mime")
             root.showMime();
+        if (root.tab === "profiles")
+            Profiles.ensureLoaded();
     }
 
     // Wayland text-input-v3 bookkeeping: Qt only releases a window's
@@ -125,6 +128,7 @@ FloatingWindow {
                     Repeater {
                         model: [
                             { key: "appearance", label: "appearance" },
+                            { key: "profiles", label: "profiles" },
                             { key: "bar", label: "bar widgets" },
                             { key: "mime", label: "default apps" }
                         ]
@@ -206,7 +210,6 @@ FloatingWindow {
                                     barHeight: Settings.barHeight
                                     label: "floating bar"
                                     checked: Settings.barFloating
-                                    enabled: !Settings.floatLocked
                                     onToggled: Settings.setBarFloating(!Settings.barFloating)
                                 }
 
@@ -354,6 +357,7 @@ FloatingWindow {
                                     barHeight: Settings.barHeight
                                     label: "background blur"
                                     checked: Settings.niriBlur
+                                    enabled: !PowerMode.saver
                                     onToggled: {
                                         Settings.niriBlur = !Settings.niriBlur;
                                         Settings.schedulePersist();
@@ -440,6 +444,9 @@ FloatingWindow {
                                     barHeight: Settings.barHeight
                                     label: "enable animations"
                                     checked: Settings.animationsEnabled
+                                    // Power-saver forces it off: an editable row
+                                    // that does nothing reads as a bug.
+                                    enabled: !PowerMode.saver
                                     onToggled: Settings.setAnimationsEnabled(!Settings.animationsEnabled)
                                 }
 
@@ -462,6 +469,7 @@ FloatingWindow {
                                     barHeight: Settings.barHeight
                                     label: "enable shadows"
                                     checked: Settings.shadowsEnabled
+                                    enabled: !PowerMode.saver
                                     onToggled: Settings.setShadowsEnabled(!Settings.shadowsEnabled)
                                 }
 
@@ -517,6 +525,22 @@ FloatingWindow {
                         BarEditor {
                             id: barEditor
                             width: parent.width
+                            onMoveRequested: (kind, zone, index) => Settings.barMove(kind, zone, index)
+                        }
+                    }
+
+                    Flickable {
+                        anchors.fill: parent
+                        visible: root.tab === "profiles"
+                        contentWidth: width
+                        contentHeight: profileEditor.implicitHeight
+                        clip: true
+                        flickableDirection: Flickable.VerticalFlick
+
+                        ProfileEditor {
+                            id: profileEditor
+                            width: parent.width
+                            barHeight: Settings.barHeight
                         }
                     }
 

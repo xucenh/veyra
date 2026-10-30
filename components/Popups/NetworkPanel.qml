@@ -73,7 +73,11 @@ Item {
 
     // Height adapts to content, capped by maxListHeight (list scrolls past it).
     // PopupBase animates the shell height, so list/editor swaps ease in.
-    property real contentHeight: (root.view === "edit" && editLoader.item ? editLoader.item.implicitHeight : layout.implicitHeight) + root.padding * 2
+    // Height follows the active view: the list column, the network editor, or
+    // the mullvad page.
+    readonly property var pageItem: root.view === "edit" ? editLoader.item
+        : root.view === "mullvad" ? mullvadLoader.item : null
+    property real contentHeight: (root.pageItem ? root.pageItem.implicitHeight : layout.implicitHeight) + root.padding * 2
 
     // Opening the panel never refreshes the list: NetStatus keeps the results
     // of the background scan that runs when the shell starts (or when wifi is
@@ -83,6 +87,9 @@ Item {
     // update path after that. Closing stops a running scan and leaves the
     // editor, so the panel always reopens on the network list.
     onActiveChanged: {
+        // Mullvad status is polled only while the panel is open (one small
+        // fork per 1.5 s, none at boot).
+        Mullvad.active = root.active;
         if (active) {
             NetStatus.ensureNmcli();
             NetStatus.ensureDiscovery();
@@ -91,6 +98,10 @@ Item {
         root.pendingConnect = "";
         NetStatus.stopScan();
         root.closeEditor();
+        // A reopen always starts on the relay tab: the bypass tab holds a
+        // focused text field, which would swallow the panel's own keys.
+        if (mullvadLoader.item)
+            mullvadLoader.item.tab = "relays";
     }
 
     function focusFirst() {
@@ -99,6 +110,10 @@ Item {
     function openEditor(net) {
         editTarget = net;
         view = "edit";
+    }
+
+    function openMullvad() {
+        view = "mullvad";
     }
 
     function closeEditor() {
@@ -334,6 +349,15 @@ Item {
             font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.34 * Settings.fontScale)
         }
+
+        MullvadRow {
+            width: layout.width
+            barHeight: root.barHeight
+            // No daemon (or no CLI) = no Mullvad surface at all.
+            visible: Mullvad.available && Mullvad.daemonUp
+            onOpenRequested: root.openMullvad()
+            onToggleRequested: Mullvad.toggle()
+        }
     }
 
     Loader {
@@ -352,6 +376,23 @@ Item {
             network: root.editTarget
             onSaved: root.closeEditor()
             onCancelled: root.closeEditor()
+        }
+    }
+
+    Loader {
+        id: mullvadLoader
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.margins: root.padding
+        // Destroyed on close like the editor: the Mullvad singleton holds all
+        // state, so the page re-reads it on the next open.
+        active: root.view === "mullvad"
+        visible: active
+
+        sourceComponent: MullvadPage {
+            barHeight: root.barHeight
+            onClosed: root.closeEditor()
         }
     }
 }

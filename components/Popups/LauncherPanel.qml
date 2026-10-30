@@ -44,6 +44,10 @@ Item {
         // before the list is reset, so the opening list is already ranked.
         Launcher.ensureReady();
         Launcher.panelOpen = true;
+        // One status read per open: the bypass chips and row markers only exist
+        // while the tunnel is up, and nothing re-reads state while the panel is
+        // closed.
+        Mullvad.refresh();
         // Fresh query + first item selected every time it opens.
         Launcher.reset();
         searchField.text = "";
@@ -67,7 +71,9 @@ Item {
         Launcher.move(delta);
     }
 
-    function launchCurrent() {
+    function launchCurrent(bypass) {
+        if (bypass)
+            Launcher.bypassOnce = true;
         Launcher.launch();
         root.host.close();
     }
@@ -79,6 +85,11 @@ Item {
         const ctrl = (event.modifiers & Qt.ControlModifier) !== 0;
         const shift = (event.modifiers & Qt.ShiftModifier) !== 0;
 
+        // The rows show the bypass marker while ctrl is down: ctrl+enter is the
+        // "start this one outside the tunnel" gesture.
+        if (ctrl !== Launcher.ctrlHeld)
+            Launcher.ctrlHeld = ctrl;
+
         if (ctrl && shift && event.key === Qt.Key_C) {
             // Ctrl+Shift+C -> paste the clipboard into the search box.
             const text = Quickshell.clipboardText || "";
@@ -88,6 +99,11 @@ Item {
             event.accepted = true;
         } else if (ctrl && event.key === Qt.Key_C) {
             root.host.close();
+            event.accepted = true;
+        } else if (ctrl && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+            // Ctrl+Enter: launch the selection outside the VPN (one launch only;
+            // permanent rules live in the mullvad panel's bypass tab).
+            root.launchCurrent(true);
             event.accepted = true;
         } else if (event.key === Qt.Key_Escape) {
             if (root.searching) {
@@ -127,6 +143,15 @@ Item {
         anchors.margins: root.padding
         spacing: root.gap
         height: Math.max(implicitHeight, 0)
+
+        // Mullvad split tunneling: a modifier alone raises no key event of its
+        // own, so the "ctrl held" hint is cleared from the release of the
+        // control key. Attached here (an ANCESTOR of both focusables) because
+        // unhandled keys bubble up the parents, never to siblings.
+        Keys.onReleased: event => {
+            if (event.key === Qt.Key_Control)
+                Launcher.ctrlHeld = false;
+        }
 
         // Key handling lives on a zero-height item so it works no matter which
         // child currently owns focus.

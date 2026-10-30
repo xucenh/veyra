@@ -10,6 +10,7 @@ singleton Screenshot 1.0 Screenshot.qml
 singleton Osd 1.0 Osd.qml
 singleton Power 1.0 Power.qml
 singleton PowerMode 1.0 PowerMode.qml
+singleton Profiles 1.0 Profiles.qml
 singleton NightLight 1.0 NightLight.qml
 singleton Clipboard 1.0 Clipboard.qml
 singleton Media 1.0 Media.qml
@@ -24,4 +25,5 @@ singleton Settings 1.0 Settings.qml
 singleton Displays 1.0 Displays.qml
 singleton MimeApps 1.0 MimeApps.qml
 singleton Session 1.0 Session.qml
+singleton Mullvad 1.0 Mullvad.qml
 singleton Startup 1.0 Startup.qml
