@@ -43,10 +43,15 @@ ShellRoot {
     // the QML clients retry. The sockets live in a per-pid runtime dir, so a
     // second quickshell process (another project) gets its own daemon and its
     // own sockets instead of fighting over the global ones.
+    // The daemon is pure prep work (file watch, clipboard history, gamma), so
+    // it starts after the first frames: its exec + wayland connect + socket
+    // setup used to compete with the bar's own QML build on battery. The two
+    // socket clients (Clipboard/NightLight) retry every 1.5 s, so nothing is
+    // lost — they just connect on their first retry instead of at t=0.
     Process {
         id: qsnativeDaemon
         command: [qsnative, "ensure-daemon", "" + Quickshell.processId]
-        running: true
+        running: Startup.warm
     }
 
     // Keep the singletons (and their socket clients) instantiated from startup.
@@ -183,8 +188,9 @@ ShellRoot {
     }
 
     // niri-only: one click-catcher per screen, so a click on any OTHER monitor
-    // dismisses the open panel. Mapped once at boot (never unmapped/resized —
-    // see the file), fully click-through unless a foreign panel is open.
+    // dismisses the open panel. Mapped the first time it has something to
+    // catch, never unmapped afterwards (see the file); fully click-through
+    // unless a foreign panel is open.
     Variants {
         id: dismissCatchers
         // niri-only surface: an empty model means the object (and its layer
@@ -199,10 +205,16 @@ ShellRoot {
     // surface is on top. Declared before the bars it mapped under the open
     // panel, so the freeze image was drawn below it: the panel stayed visible
     // on top of the "frozen" screen and swallowed the drag until it was
-    // dismissed. Mapping last puts the overlay above every boot-time surface
-    // (bar popups, OSD, taskbar tip, dismiss catchers) while they stay OPEN
-    // underneath — they are just frozen into the picture. Transient xdg
-    // popups (tray menus) are ungrabbed by the keyboard-focus change anyway.
+    // dismissed. Mapping last puts the overlay above every surface mapped
+    // before it (bar popups, OSD, taskbar tip, dismiss catchers) while they
+    // stay OPEN underneath — they are just frozen into the picture. Every
+    // overlay arms lazily now, so a surface CAN map after this one; map order
+    // no longer matters because `PopupBase.frozenOut`, `ToastHost` and
+    // `DismissCatcher.capturing` all shut themselves off while
+    // `Screenshot.regionActive` (see AGENTS.md). That is also why this overlay
+    // is armed on first use: boot maps only the bar + wallpaper.
+    // Transient xdg popups (tray menus) are ungrabbed by the keyboard-focus
+    // change anyway.
     // Do not move this back above the bars, and do not "fix" it by closing
     // panels on screenshot.
     Variants {

@@ -21,12 +21,14 @@ import qs.services
 //   - `margins.top` moves the whole layer surface BELOW the bar;
 //   - `mask` limits the input region to the toast column.
 //
-// The surface is mapped ONCE at boot and never unmapped or resized: a surface
-// map/unmap cycle (and a layer-surface resize, which reconfigures it) is what
-// triggers the Qt 6.12 `QPlatformScreen::screen()` crash — and toasts are the
-// most frequent surface cycle this shell would otherwise have. Idle = empty
-// input mask + transparent buffer; the toast column still slides/fades inside
-// the fixed surface.
+// The surface is mapped on the first toast and never unmapped or resized
+// afterwards: a surface map/unmap cycle (and a layer-surface resize, which
+// reconfigures it) is what triggers the Qt 6.12 `QPlatformScreen::screen()`
+// crash — and toasts are the most frequent surface cycle this shell would
+// otherwise have. Idle = empty input mask; the toast column still slides/fades
+// inside the fixed surface. It is NOT mapped at boot: an always-empty overlay
+// surface is a whole QQuickWindow + GL context, which the first frames should
+// not pay for.
 PanelWindow {
     id: root
 
@@ -88,7 +90,13 @@ PanelWindow {
     // Queue non-empty (newest first). Only gates the MASK — see above.
     readonly property bool showing: Notifications.toastModel.length > 0
 
-    visible: true
+    // Mapped on the FIRST toast, then never unmapped (crash rule: cycles are
+    // the hazard, the first map is not). A strip that is empty for hours must
+    // not add a QQuickWindow + GL context to the boot surface set.
+    property bool armed: false
+    onShownChanged: if (shown.length > 0) armed = true
+
+    visible: root.armed
 
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
@@ -115,7 +123,11 @@ PanelWindow {
 
     // Only the toast column is interactive; the rest of the strip is
     // click-through. Explicit geometry so the region follows the dynamic column.
-    mask: root.showing ? toastMask : emptyMask
+    // Nothing above the zone-select freeze may take input: this surface maps
+    // after that overlay, so during a freeze the mask goes empty and the live
+    // column hides (the toast is not in the frozen image, and the drag belongs
+    // to the overlay).
+    mask: (root.showing && !Screenshot.regionActive) ? toastMask : emptyMask
 
     Region {
         id: toastMask
@@ -134,6 +146,7 @@ PanelWindow {
     Item {
         id: column
         width: 400
+        visible: !Screenshot.regionActive
         anchors.top: parent.top
         anchors.horizontalCenter: parent.horizontalCenter
         height: root.contentHeight

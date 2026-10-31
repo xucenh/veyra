@@ -12,10 +12,15 @@ import qs.services
 // The area OUTSIDE the selection is dimmed with four rectangles so the chosen
 // region stays at full brightness.
 //
-// The overlay is mapped ONCE at boot and never unmapped: a surface map/unmap
-// cycle is what triggers the Qt 6.12 `QPlatformScreen::screen()` crash (same
-// rule as PopupBase/DismissCatcher). While idle the mask is empty (fully
-// click-through), keyboard focus is None and no freeze texture is loaded.
+// The overlay is mapped the FIRST time a region is selected and never
+// unmapped after that: a surface map/unmap cycle is what triggers the Qt 6.12
+// `QPlatformScreen::screen()` crash (same rule as PopupBase/DismissCatcher).
+// While idle the mask is empty (fully click-through), keyboard focus is None
+// and no freeze texture is loaded. It does NOT need to be boot-mapped even
+// though same-layer surfaces stack by MAP ORDER: everything that can map after
+// it (PopupBase, ToastHost, DismissCatcher) is disabled while
+// `Screenshot.regionActive`, so nothing can draw over the freeze or eat the
+// drag regardless of stacking.
 PanelWindow {
     id: root
 
@@ -30,8 +35,13 @@ PanelWindow {
     // SAME wlr-layer-shell keyboard_interactivity as WlrLayershell.keyboardFocus
     // (setFocusable(true) => OnDemand), so binding both made the last write win and
     // the surface ended up OnDemand — which niri only focuses when it MAPS a surface.
-    // This overlay is mapped at boot with None, so it needs the real Exclusive.
-    visible: true
+    // Keeping ONLY keyboardFocus means Exclusive is a real focus request: the
+    // first map (while selecting) grants the keyboard, later ones just toggle it.
+
+    // Mapped on the first region select, then never unmapped (see the header).
+    property bool armed: false
+
+    visible: root.armed
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
 
@@ -73,10 +83,12 @@ PanelWindow {
     // Focus as soon as the overlay activates. Doing it synchronously happens
     // before the compositor has granted the keyboard focus, so defer.
     onSelectingChanged: {
-        if (selecting)
+        if (selecting) {
+            armed = true;
             Qt.callLater(bg.forceActiveFocus);
-        else
+        } else {
             reset();
+        }
     }
 
     // Focus lands late: the compositor grants the layer keyboard focus a tick

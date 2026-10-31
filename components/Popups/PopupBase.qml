@@ -70,6 +70,15 @@ PanelWindow {
     property bool grabSuspended: false
     property bool isOpen: false
 
+    // The zone-select overlay owns the screen while its freeze image is up.
+    // This surface was mapped LATER than that overlay (map order == stacking
+    // order inside the Overlay layer), so during a freeze it must draw nothing
+    // (the frozen image already contains the panel), take no input (the drag
+    // belongs to the overlay) and hold no keyboard/grab (Esc belongs to the
+    // overlay). Without this a panel opened after a screenshot would sit on
+    // top of the freeze and swallow the selection.
+    readonly property bool frozenOut: Screenshot.regionActive
+
     // Emitted when the close animation finished (the surface stays mapped, so
     // there is no `visibleChanged` for consumers to hang cleanup off).
     signal closeSettled()
@@ -81,7 +90,14 @@ PanelWindow {
     property real contentWidth: 0
     property real contentHeight: 0
 
-    visible: true
+    // Mapped on the FIRST open, then never unmapped. The Qt 6.12 crash rule is
+    // about map/unmap CYCLES, not about the first map: this surface still maps
+    // exactly once per shell lifetime, but no longer while the shell boots.
+    // Every PanelWindow is its own QQuickWindow = its own GL context plus that
+    // context's shader compiles, and the idle popup surfaces per screen were a
+    // large part of the boot cost on power-saver clocks.
+    property bool armed: false
+    visible: root.armed
 
     screen: root.anchorWindow ? root.anchorWindow.screen : null
 
@@ -106,8 +122,8 @@ PanelWindow {
     // NEVER bind `focusable` here: quickshell maps PanelWindow.focusable onto the
     // SAME wlr-layer-shell keyboard_interactivity as WlrLayershell.keyboardFocus
     // (setFocusable(true) => OnDemand). Two writers on one property meant the
-    // last evaluation won, so a CLOSED popup surface (all of them stay mapped
-    // for the shell's life) could end up on-demand — and niri focuses an
+    // last evaluation won, so a CLOSED popup surface (they stay mapped once
+    // armed) could end up on-demand — and niri focuses an
     // on-demand layer surface the moment it MAPS, which stole keyboard focus at
     // shell startup (niri then reports no focused window: no taskbar pill, keys
     // going nowhere). The OSD must never steal typing focus (focusGrab: false).
@@ -117,7 +133,8 @@ PanelWindow {
     // (a tray menu owns focus while open). Drives the Hyprland grab and the
     // niri click-catcher below. Deliberately NOT the niri keyboard focus —
     // see niriKeyboardHeld.
-    readonly property bool grabbing: root.isOpen && root.focusGrab && !root.grabSuspended
+    readonly property bool grabbing: root.isOpen && root.focusGrab
+        && !root.grabSuspended && !root.frozenOut
 
     // niri keyboard focus ignores grabSuspended. niri ungrabs ALL popups of a
     // surface whenever the keyboard-focus surface changes (update_keyboard_focus
@@ -128,6 +145,7 @@ PanelWindow {
     // survives. Hyprland still needs the suspend (its grab clears on the menu's
     // focus steal), so only niri gets this variant.
     readonly property bool niriKeyboardHeld: root.isOpen && root.focusGrab
+        && !root.frozenOut
     // Hyprland gets keyboard focus from HyprlandFocusGrab (loaded below); its
     // layer interactivity is only what the compositor uses for the click path.
     // niri has no grab protocol, so the surface itself asks for exclusive
@@ -283,6 +301,7 @@ PanelWindow {
         // (isOpen false, still visible) still fall through and reopen.
         if (root.isOpen && root.visible)
             return;
+        root.armed = true;
         closeTimer.stop();
         // Size the surface, then MAP the window before measuring. A hidden
         // window is not polished by Qt, so `contentHeight` (and the implicit
@@ -344,8 +363,8 @@ PanelWindow {
     Timer {
         id: closeTimer
         interval: Settings.animationsEnabled ? 320 : 0
-        // The surface is NEVER unmapped (see `visible: true` above): closing
-        // only fades the shell out and shrinks the input region. Consumers that
+        // The surface is NEVER unmapped (see `visible: root.armed` above):
+        // closing only fades the shell out and shrinks the input region. Consumers that
         // used to watch `visible` for their "fully closed" reset hook this
         // signal instead.
         onTriggered: root.closeSettled()
@@ -382,7 +401,7 @@ PanelWindow {
     //
     // While CLOSED the mask is empty: the surface stays mapped but must not
     // swallow clicks anywhere (bar, desktop, fullscreen windows).
-    mask: !root.isOpen ? emptyMask : ((Session.isNiri && root.grabbing) ? null : shellMask)
+    mask: (!root.isOpen || root.frozenOut) ? emptyMask : ((Session.isNiri && root.grabbing) ? null : shellMask)
 
     Region {
         id: shellMask
@@ -433,7 +452,7 @@ PanelWindow {
         // Shadow at opacity 0 is invisible anyway; hiding the item lets Qt
         // drop its layer texture instead of keeping a blurred FBO per popup
         // surface for the whole session.
-        visible: Settings.shadowsEnabled && root.shellOpacity > 0.001
+        visible: Settings.shadowsEnabled && root.shellOpacity > 0.001 && !root.frozenOut
         width: shell.width
         height: shell.height
         opacity: root.shellOpacity
@@ -450,6 +469,10 @@ PanelWindow {
 
     Rectangle {
         id: shell
+
+        // Hidden while the zone-select overlay is frozen (see frozenOut): the
+        // frozen frame already shows this panel.
+        visible: !root.frozenOut
 
         // Centered, not stretched: the shell is `settledWidth` wide inside a
         // full-screen-width surface, so the panel stays symmetric around the

@@ -431,6 +431,20 @@ and only its own QML module/plugin is ever loaded.
   `cargo build --release` before the shell restarts — a stale binary with new
   QML silently uses different socket paths (ServerNotFoundError) and looks like
   "qsnative is not running".
+- DISTRIBUTION of that binary (people with no Rust toolchain): the path in the
+  QML (`<repo>/qsnative/target/release/qsnative`) is the ONE contract, so
+  `install.sh` installs `~/.local/bin/qsnative` and then `ln -sfn`s it to that
+  path. A real `cargo build --release` replaces the symlink with a file and
+  wins — that is why no QML file gained a second candidate path, a runtime
+  existence probe or a PATH lookup (which would also make a stale binary
+  ambiguous). `.github/workflows/release.yml` builds on `ubuntu-22.04` (glibc
+  2.35 floor) for tags `v*`, strips, and publishes `qsnative-x86_64-linux` +
+  `.sha256`; `install.sh` fetches
+  `releases/latest/download/qsnative-<arch>-linux`, verifies the checksum when
+  published, and `--from-source` builds locally instead. wayland-client is
+  built pure-Rust (`default-features = false`): the binary links no
+  libwayland, so CI needs no apt packages. New architecture = new asset name
+  in the workflow + `install.sh`'s `uname -m` case, nothing else.
 - qsnative is bound ONE WAY to its shell: `ensure-daemon <pid>` (shell.qml
   passes `Quickshell.processId`) starts the detached daemon with that pid, the
   daemon polls `/proc/<pid>` and exits (all threads) when the shell is gone.
@@ -472,9 +486,16 @@ and only its own QML module/plugin is ever loaded.
   (measured: toggling one overlay crashed ~1 in 10–40 times; content swaps
   without unmap never did), and the stale pointer is planted by a monitor
   hotplug, so the crash lands on any later screen-change event. Mitigation for
-  long-lived surfaces: **map ONCE, never unmap, never resize** — `visible: true`
-  for the surface's whole lifetime, hide by hiding the content and shrinking
-  `mask` to a 0x0 `Region` (keyboard focus goes to `None`). New
+  long-lived surfaces: **map ONCE, never unmap, never resize** — after the
+  first `visible: true` the surface lives for the shell's lifetime, hide by
+  hiding the content and shrinking `mask` to a 0x0 `Region` (keyboard focus
+  goes to `None`). Boot maps only what the first frame needs: wallpaper and
+  bar. `PopupBase`, `ToastHost`, `DismissCatcher` and `RegionSelect` arm their
+  surface on FIRST use (`property bool armed`, `visible: root.armed`) and
+  never unmap it after that: every idle `PanelWindow` is its own QQuickWindow
+  + GL context (its own shader compiles), and the eight boot-mapped surfaces
+  were the bulk of the power-saver boot delay. Never arm on a signal that can
+  go false again — that is a map/unmap cycle. New
   `PanelWindow`/popup surfaces must follow the same rule, and
   `Displays.applyEntries()` diffs before applying for the same reason (an
   output reconfig churns surfaces/screens). That diff must also ignore
@@ -526,7 +547,11 @@ and only its own QML module/plugin is ever loaded.
   PopupBase now writes keyboardFocus only: closed => `None` on both sessions,
   niri open => `Exclusive` (niriKeyboardHeld), Hyprland open => `OnDemand`
   (its real focus comes from HyprlandFocusGrab). ToastHost/DismissCatcher
-  likewise dropped their redundant `focusable: false`.
+  likewise dropped their redundant `focusable: false`. None of these surfaces
+  is mapped at boot any more: `PopupBase` arms on first open, `ToastHost` on
+  the first toast, `DismissCatcher` on the first foreign-panel catch,
+  `RegionSelect` on the first region select. A closed popup owns no surface
+  and no GL context.
   SCREENSHOT OVERLAY STACKING: `RegionSelect` shares the Overlay layer with
   every popup, and same-layer surfaces stack in MAP ORDER (newest on top), so
   the overlay's Variants block in `shell.qml` is the LAST window declared —
@@ -539,6 +564,15 @@ and only its own QML module/plugin is ever loaded.
   Transient xdg popups (tray menus) are ungrabbed by the overlay's keyboard
   focus change anyway. Do not move the overlay block up, and never "fix" this
   by closing panels on screenshot.
+  BECAUSE every overlay arms lazily (see the crash bullet) a surface can map
+  AFTER the overlay, i.e. ABOVE the freeze. `PopupBase.frozenOut` (= `Screenshot.regionActive`)
+  is the compensator: while a freeze is up the popup empties its `mask`, draws
+  no shell/shadow, and releases grab + keyboard focus (`grabbing` and
+  `niriKeyboardHeld` both carry `!frozenOut`); `ToastHost` empties its mask and
+  hides its column the same way, and `DismissCatcher.capturing` is gated on
+  `!Screenshot.regionActive`. Those three gates are what let every surface be
+  lazy — never drop one of them without making the overlay the last-mapped
+  surface again (which would mean mapping every popup at boot).
 
   SEARCH FIELD FOCUS: a panel's `SearchField` needs focus FORCED when its view
   opens — the field inherits `visible`, so its own `onVisibleChanged` never
@@ -739,6 +773,14 @@ and only its own QML module/plugin is ever loaded.
     NotificationServer still registers at boot.
   - `Osd` backlight detection + `udevadm` wait for `Startup.warm`; the
     screencopy pre-warm waits for `Startup.settled` (heavy GPU capture).
+  - Overlay SURFACES are armed on first use, not at boot: `PopupBase` (panel
+    host, OSD, taskbar tip, polkit prompt), `ToastHost`, `DismissCatcher` and
+    `RegionSelect` map their `PanelWindow` the first time they are needed and
+    never unmap it again, so boot maps exactly wallpaper + bar.
+  - The `qsnative` daemon (`ensure-daemon`) starts at `Startup.warm`, not at
+    boot: it is prep work and its exec/wayland-connect competed with the QML
+    build. `Clipboard`/`NightLight` retry their socket every 1.5 s, so they
+    simply connect on the first retry.
   - First-frame file reads use `FileView`, not a process fork: colors
     (`matugen.colors`), settings, wallpaper state, night-light state. The
     greeter wallpaper republish is deferred 3 s.

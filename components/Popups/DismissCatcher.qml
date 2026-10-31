@@ -13,11 +13,11 @@ import qs.services
 // so the surface is only mapped on niri (the window is never visible there, so
 // it is never created at all).
 //
-// One per screen, mapped ONCE and never unmapped or resized (same rule as
+// One per screen, mapped once and never unmapped or resized (same rule as
 // PopupBase: a surface map/unmap cycle is what triggers the Qt 6.12 wayland
-// crash, and resizing a layer surface reconfigures it). While idle the mask is
-// empty, so the surface is fully click-through and costs only its transparent
-// buffer. It sits on Overlay, i.e. ABOVE the bar (Top), so while a foreign
+// crash, and resizing a layer surface reconfigures it). The first map waits
+// until the catcher is first needed, so boot does not pay for the idle
+// window; afterwards the mask alone decides whether it takes clicks. It sits on Overlay, i.e. ABOVE the bar (Top), so while a foreign
 // panel is open the whole output is a dismiss target — including the bar,
 // which must not open a second panel behind the open one.
 PanelWindow {
@@ -29,7 +29,13 @@ PanelWindow {
     screen: modelData
     // niri only. A Hyprland session drops the window before it is created
     // (never mapped, never allocated), so the grab stays the only mechanism.
-    visible: Session.isNiri
+    // Mapped the FIRST time it has something to catch, never unmapped (the
+    // crash rule forbids cycles, not the first map). Mapped at boot it was an
+    // idle fullscreen QQuickWindow + GL context for a surface that is only
+    // useful while a foreign panel is open.
+    property bool armed: false
+    onCapturingChanged: if (capturing) armed = true
+    visible: Session.isNiri && root.armed
 
     color: "transparent"
 
