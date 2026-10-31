@@ -68,8 +68,7 @@ Singleton {
         matugenProc.command = ["matugen", "image", path,
             "--source-color-index", "0", "--continue-on-error"];
         matugenProc.startDetached();
-        stateWrite.command = [qsnative, "wallpaper", "set", path];
-        stateWrite.startDetached();
+        root.persist(path);
         // Publish a world-readable copy for the greetd greeter (runs as user
         // `greeter`, no root involved): /tmp is sticky + world-readable, and
         // `install -m644` guarantees the greeter can read it. The greeter
@@ -92,6 +91,52 @@ Singleton {
     }
 
     readonly property string qsnative: Quickshell.shellDir + "/qsnative/target/release/qsnative"
+
+    // Daemon control socket (qsnative/src/control.rs): the state file is one
+    // `write()` on the connection the shell already has, not a process fork.
+    readonly property string controlSock: {
+        const runtime = Quickshell.env("XDG_RUNTIME_DIR") || "/tmp";
+        return runtime + "/qsnative-" + Quickshell.processId + "/qsnative-control.sock";
+    }
+
+    function persist(path) {
+        if (ctl.connected) {
+            ctl.write("wallpaper.set\t" + path + "\n");
+            ctl.flush();
+            return;
+        }
+        // Dead daemon (the shell does not revive it — see AGENTS.md): fall back
+        // to the one-shot CLI so a crash never loses the saved wallpaper.
+        stateWrite.command = [qsnative, "wallpaper", "set", path];
+        stateWrite.startDetached();
+    }
+
+    Socket {
+        id: ctl
+        path: root.controlSock
+        connected: false
+
+        parser: SplitParser {
+            onRead: line => {
+                if (line.startsWith("err\t"))
+                    console.warn("Wallpapers: control: " + line.slice(4));
+            }
+        }
+
+        onError: ctlRetry.restart()
+    }
+
+    // The daemon starts at Startup.warm; retry until the connection sticks.
+    Timer {
+        id: ctlRetry
+        interval: 1500
+        repeat: true
+        running: !ctl.connected && Startup.daemonReady
+        onTriggered: {
+            if (!ctl.connected)
+                ctl.connected = true;
+        }
+    }
 
     Process {
         id: scanProc
@@ -175,6 +220,7 @@ Singleton {
         running: false
     }
 
+    // Only a disconnected control socket uses this (see persist).
     Process {
         id: stateWrite
         command: ["true"]

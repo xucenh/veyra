@@ -8,8 +8,8 @@ import qs.services
 import qs.components.Notifications
 
 // The notification daemon. Owns the NotificationServer, the tracked record
-// list, the toast queue, and SQLite persistence (via the sqlite3 CLI so the DB
-// lives at an explicit path we control).
+// list, the toast queue, and persistence through the qsnative store (one owner
+// of the SQLite files; no SQL or path in QML).
 //
 // Semantics:
 //   - close toast  -> hide toast only, record stays in the panel + DB
@@ -24,7 +24,6 @@ Singleton {
 
     property var entries: []
     property var queue: []
-    property var writeQueue: []
 
     // Do Not Disturb: new notifications are recorded but never toast.
     property bool doNotDisturb: false
@@ -427,17 +426,7 @@ Singleton {
         }
     }
 
-    // ── SQLite (sqlite3 CLI; DB at an explicit path) ──
-    readonly property string dbPath: {
-        const home = Quickshell.env("HOME") || "";
-        return home + "/.config/quickshell/notifications.db";
-    }
-
-    function sqlQuote(value) {
-        const s = value === undefined || value === null ? "" : String(value);
-        return "'" + s.replace(/'/g, "''") + "'";
-    }
-
+    // ── persistence (qsnative store) ──
     // Only durable images are worth persisting. `image://qsimage/N` and other
     // provider URLs are transient (the client's data is gone after the
     // notification, and the DB is read back in a fresh process), so restored
@@ -449,41 +438,19 @@ Singleton {
         return s;
     }
 
-    function schemaSql() {
-        return "CREATE TABLE IF NOT EXISTS notifications ("
-             + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
-             + "nid TEXT NOT NULL DEFAULT '',"
-             + "app TEXT NOT NULL DEFAULT '',"
-             + "app_icon TEXT NOT NULL DEFAULT '',"
-             + "summary TEXT NOT NULL DEFAULT '',"
-             + "body TEXT NOT NULL DEFAULT '',"
-             + "urgency INTEGER NOT NULL DEFAULT 1,"
-             + "desktop TEXT NOT NULL DEFAULT '',"
-             + "image TEXT NOT NULL DEFAULT '',"
-             + "actions TEXT NOT NULL DEFAULT '[]',"
-             + "ts INTEGER NOT NULL DEFAULT 0,"
-             + "UNIQUE(app, nid));";
-    }
-
     // ── Deferred history bootstrap ──
-    // One sqlite3 fork for BOTH the schema and the history read (was two),
-    // started after the first frames (Startup.warm) or immediately when the
-    // notification panel is opened. The NotificationServer itself still
-    // registers at boot — only the history/database work is delayed, so
-    // incoming notifications are received (and queued for persistence) as
-    // before.
-    property bool dbReady: false
+    // One store call for BOTH the schema and the history read (both live in
+    // qsnative now), started after the first frames (Startup.warm) or
+    // immediately when the notification panel is opened. The NotificationServer
+    // itself still registers at boot — only the history read is delayed, and a
+    // notification arriving before it persists straight away.
     property bool _dbStarted: false
 
     function ensureLoaded() {
         if (root._dbStarted)
             return;
         root._dbStarted = true;
-        loadProc.command = ["sqlite3", "-json", root.dbPath,
-            root.schemaSql()
-            + "SELECT nid,app,app_icon,summary,body,urgency,desktop,image,actions,ts "
-            + "FROM notifications ORDER BY id DESC;"];
-        loadProc.running = true;
+        Store.call("notifications.page", {}, d => root.gotPage(d));
     }
 
     Connections {
@@ -494,119 +461,71 @@ Singleton {
         }
     }
 
-    // Writes are serialized: starting a Process that is already running would
-    // silently drop the command, so queue the SQL and pump one at a time.
-    function queueWrite(sql) {
-        root.writeQueue = [...root.writeQueue, sql];
-        pumpWrite();
-    }
-
-    function pumpWrite() {
-        // The table is created by the deferred bootstrap below; every write
-        // that arrived before it stays queued and is flushed right after.
-        if (!root.dbReady || root.writeQueue.length === 0 || writeProc.running)
-            return;
-        writeProc.command = ["sqlite3", root.dbPath, root.writeQueue[0]];
-        writeProc.running = true;
-    }
-
     function persist(entry) {
         if (!entry || entry.restored || entry.closed || entry.isTransient)
             return;
         if (entry.nid === "")
             return;
-        let actionsJson = "[]";
-        try { actionsJson = JSON.stringify(entry.actions); } catch (e) {}
+        let actions = "[]";
+        try { actions = JSON.stringify(entry.actions); } catch (e) {}
 
-        const sql = "INSERT INTO notifications "
-            + "(nid,app,app_icon,summary,body,urgency,desktop,image,actions,ts) VALUES ("
-            + [root.sqlQuote(entry.nid), root.sqlQuote(entry.app),
-               root.sqlQuote(entry.appIcon), root.sqlQuote(entry.summary),
-               root.sqlQuote(entry.body), Math.max(0, entry.urgency | 0),
-               root.sqlQuote(entry.desktop), root.sqlQuote(root.persistableImage(entry.image)),
-               root.sqlQuote(actionsJson), Math.round(entry.time)].join(",")
-            + ") ON CONFLICT(app,nid) DO UPDATE SET "
-            + "app_icon=excluded.app_icon,summary=excluded.summary,body=excluded.body,"
-            + "urgency=excluded.urgency,desktop=excluded.desktop,image=excluded.image,"
-            + "actions=excluded.actions,ts=excluded.ts;";
-
-        root.queueWrite(sql);
+        // The store owns the schema, so a notification that arrives before the
+        // history read still persists (it used to sit in a queue until boot).
+        Store.call("notifications.put", {
+            nid: entry.nid, app: entry.app, app_icon: entry.appIcon,
+            summary: entry.summary, body: entry.body,
+            urgency: Math.max(0, entry.urgency | 0),
+            desktop: entry.desktop,
+            image: root.persistableImage(entry.image),
+            actions: actions,
+            ts: Math.round(entry.time)
+        });
     }
 
     function dbDelete(app, nid) {
         if (nid === "")
             return;
-        root.queueWrite("DELETE FROM notifications WHERE nid="
-            + root.sqlQuote(nid) + " AND app=" + root.sqlQuote(app) + ";");
+        Store.call("notifications.remove", { nid: nid, app: app });
     }
 
     function dbClear() {
-        root.queueWrite("DELETE FROM notifications;");
+        Store.call("notifications.clear");
     }
 
-    Process {
-        id: loadProc
-        running: false
-        command: ["true"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                let rows = [];
-                try { rows = JSON.parse(this.text.trim() || "[]"); } catch (e) { rows = []; }
+    function gotPage(d) {
+        const rows = d.rows || [];
 
-                // Merge: a live notification that arrived while the schema/load
-                // ran already pushed an entry, so never clobber live state.
-                const have = new Set(root.entries.map(e => e.app + "\u0000" + e.nid));
-                const restored = [];
-                for (const row of rows.slice(0, 100)) {
-                    const nid = String(row.nid === undefined || row.nid === null ? "" : row.nid);
-                    const app = row.app || "";
-                    if (nid !== "" && have.has(app + "\u0000" + nid))
-                        continue;
-                    let actions = [];
-                    try { actions = JSON.parse(row.actions || "[]"); } catch (e) {}
-                    restored.push(entryComponent.createObject(root, {
-                        uid: root.nextUid(),
-                        restored: true,
-                        toastState: "gone",
-                        nid: nid,
-                        app: app,
-                        appIcon: row.app_icon || "",
-                        summary: row.summary || "",
-                        body: row.body || "",
-                        image: root.persistableImage(row.image || ""),
-                        desktop: row.desktop || "",
-                        urgency: typeof row.urgency === "number" ? row.urgency : 1,
-                        actions: actions,
-                        time: typeof row.ts === "number" ? row.ts : Date.now(),
-                        seen: true
-                    }));
-                }
-                if (restored.length > 0) {
-                    root.entries = [...restored, ...root.entries];
-                    root.revision++;
-                }
-                // Schema exists now: let anything queued during startup run.
-                root.dbReady = true;
-                // The DB used to grow forever (only the in-memory list was
-                // capped at 100): keep the newest 100 rows and drop the rest.
-                // Gated on the row count so a normal boot pays no extra fork.
-                if (rows.length > 100) {
-                    root.queueWrite("DELETE FROM notifications WHERE id NOT IN "
-                        + "(SELECT id FROM notifications ORDER BY id DESC LIMIT 100);");
-                }
-                root.pumpWrite();
-            }
+        // Merge: a live notification that arrived while the read ran already
+        // pushed an entry, so never clobber live state.
+        const have = new Set(root.entries.map(e => e.app + "\u0000" + e.nid));
+        const restored = [];
+        for (const row of rows.slice(0, 100)) {
+            const nid = String(row.nid === undefined || row.nid === null ? "" : row.nid);
+            const app = row.app || "";
+            if (nid !== "" && have.has(app + "\u0000" + nid))
+                continue;
+            let actions = [];
+            try { actions = JSON.parse(row.actions || "[]"); } catch (e) {}
+            restored.push(entryComponent.createObject(root, {
+                uid: root.nextUid(),
+                restored: true,
+                toastState: "gone",
+                nid: nid,
+                app: app,
+                appIcon: row.app_icon || "",
+                summary: row.summary || "",
+                body: row.body || "",
+                image: root.persistableImage(row.image || ""),
+                desktop: row.desktop || "",
+                urgency: typeof row.urgency === "number" ? row.urgency : 1,
+                actions: actions,
+                time: typeof row.ts === "number" ? row.ts : Date.now(),
+                seen: true
+            }));
         }
-    }
-
-    Process {
-        id: writeProc
-        running: false
-        command: ["true"]
-        onExited: {
-            if (root.writeQueue.length > 0)
-                root.writeQueue = root.writeQueue.slice(1);
-            root.pumpWrite();
+        if (restored.length > 0) {
+            root.entries = [...restored, ...root.entries];
+            root.revision++;
         }
     }
 

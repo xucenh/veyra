@@ -84,7 +84,11 @@ Singleton {
     // Push the current state to the daemon. kelvin 0 means "off".
     function apply() {
         if (!sock.connected) {
-            sock.connected = true;
+            // Never dial from here: a connect before the daemon binds is a
+            // ServerNotFoundError warning. `retryTimer` owns the first dial and
+            // `onConnectedChanged` calls this again to push the state.
+            if (Startup.daemonReady)
+                sock.connected = true;
             return;
         }
         sock.write((root.enabled ? root.temperature : 0) + "|100\n");
@@ -152,7 +156,7 @@ Singleton {
         id: retryTimer
         interval: 1500
         repeat: true
-        running: !sock.connected
+        running: !sock.connected && Startup.daemonReady
         onTriggered: {
             if (!sock.connected)
                 sock.connected = true;

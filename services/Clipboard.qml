@@ -174,7 +174,7 @@ Singleton {
         id: retryTimer
         interval: 1500
         repeat: true
-        running: !sock.connected
+        running: !sock.connected && Startup.daemonReady
         onTriggered: {
             if (!sock.connected)
                 sock.connected = true;

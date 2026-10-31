@@ -9,7 +9,10 @@ and only its own QML module/plugin is ever loaded.
 2. Component-based project. Build small reusable components; project must grow easily.
    No monolithic files. UI in `components/`, services in `services/`.
 3. `qsnative` (Rust) does low-level work (read/write files, watching files).
-   Communication `qsnative` <-> quickshell = Quickshell IPC (`qs ipc`).
+   Communication `qsnative` <-> quickshell = ONE unix socket per subsystem in
+   `$XDG_RUNTIME_DIR/qsnative-<pid>/`, line protocol. `qs ipc` is shell-internal
+   only (keybinds calling `panel toggle`, `settings toggle`), never the way the
+   daemon talks to the shell.
 4. BEFORE implementing any new feature, first check the Quickshell docs for a
    built-in class/type that already covers it. For tricky UI (popups, panels,
    layershell, focus/grab), read how it works in the docs FIRST, then implement.
@@ -54,11 +57,21 @@ and only its own QML module/plugin is ever loaded.
    colour-only change can never be lost to a refactored binding chain.
 
 ## Tasks
-- Rust program in `qsnative/` for low-level IO (read/write files).
-- `qsnative` <-> quickshell comms via Quickshell IPC (best fit for this stack).
-- Read colors from `~/.config/quickshell/matugen.colors` (matugen output).
-- `qsnative` watches `matugen.colors`; on change sends new colors to quickshell via `qs ipc`.
-- `qsnative` reads colors when quickshell starts and sends them to quickshell.
+- Rust program in `qsnative/` for low-level IO (read/write files, watch files,
+  SQLite, CLI parsing).
+- `qsnative` <-> quickshell comms via one unix socket per subsystem (see the
+  "control socket" concept bullet). No `qs ipc` from native code.
+- `matugen.colors` has exactly ONE watcher: the qsnative daemon —
+  `watch::file_changed` (the ONE inotify helper, `qsnative/src/watch.rs`, shared
+  with `settings.json`) watches the containing DIRECTORY (matugen may write a
+  temp file and rename it, which kills a watch on the old inode), filters by
+  file name, waits 5 ms for the write to finish and compares content; the push
+  reaches the shell ~5 ms after the write, never on a timer. `colors.rs` only
+  owns the path + parser and sends the whole palette as `colors\t<json>` over
+  the control socket. `Colors.qml`
+  reads the file ONCE with `FileView` for the first frame (the daemon is not up
+  yet) and takes every later palette from the push — its `FileView` has no
+  `watchChanges`, so there is never a second watcher. Do not add one.
 - First UI piece: blank bar at top of the screen. [DONE]
 
 ## Concepts
@@ -224,12 +237,12 @@ and only its own QML module/plugin is ever loaded.
   CREATE/INSERT/SELECT fail with a parse error and the whole schema silently
   disappears),
   `profile_selection(mode, profile_id)` and `profile_meta` (the `seeded` row —
-  deleting every profile must not re-seed them). Reads use one `sqlite3 -json`
-  fork whose ONLY row-emitting statement is a `UNION ALL` over the three tables
-  (a second SELECT would emit a second array and break `JSON.parse`; see the
-  PRAGMA note below). Writes are serialized `sqlite3` forks behind a 250 ms
-  debounce (`flushTimer`), then the rows are re-read from the DB, so the DB is
-  the truth and no write path only mutates memory.
+  deleting every profile must not re-seed them). Reads are ONE store call
+  (`profiles.load` returns rows + selection + seeded together), so the
+  `UNION ALL` trick and the whole `-json`/PRAGMA class of bugs belong to the
+  store, not to QML. Writes are debounced 250 ms (`flushTimer`), one
+  `profiles.put` per dirty row, and the reload fires when the LAST reply lands,
+  so the DB is the truth and no write path only mutates memory.
   A profile belongs to ONE mode and stores SPARSE overrides of these keys:
   `animations`, `shadows`, `blur`, `gaps`, `corners`, `roundness`, `borders`,
   `borderWidth`, `barBorderWidth`, `borderOpacity`, `barFloating`, `barHeight`,
@@ -250,11 +263,12 @@ and only its own QML module/plugin is ever loaded.
   `rows` holds NAMES ONLY (id/mode/name/position) and is loaded at
   `Startup.warm`; the sparse payload is fetched per profile into a `payloads`
   cache the moment it is selected or opened in the editor (`ensureValues`,
-  one `sqlite3` fork, then kept). NEVER read the payload JSON into the list:
-  the power panel renders straight from `rows` and used to stall on the first
-  open while every payload was parsed. A rename therefore writes name/position
-  ONLY (the `!hasValues` branch of `upsertSql`) — writing the empty cache back
-  would erase a payload the panel never loaded.
+  one `profiles.payload` call, then kept). NEVER read the payload JSON into the
+  list: the power panel renders straight from `rows` and used to stall on the
+  first open while every payload was parsed. A rename therefore sends NO
+  `payload` key (`Profiles.putArgs`) — writing the empty cache back would
+  erase a payload the panel never loaded (the store's `profiles_put` has two
+  statements for exactly this).
   Editor = settings window tab `profiles`
   (`components/Settings/ProfileEditor.qml` + `ProfileField.qml`): mode chips,
   profile list (new profile = capture of the current desktop, delete, play =
@@ -416,7 +430,8 @@ and only its own QML module/plugin is ever loaded.
   off, so moving between workspaces with DIFFERENT window counts jumped instead
   of sliding (niri never reports that gap, so both sessions now behave the same).
 - Colors source of truth = `matugen.colors`, regenerated by matugen.
-- Colors singleton in QML, updated over IPC, drives entire UI theme.
+- Colors singleton drives the entire UI theme; it is fed by the daemon push
+  (one boot read for the first frame, see the Tasks bullet above).
 - `.gitignore` groups: Rust `qsnative/target/`, machine-local runtime state
   (`settings.json`, `*.state`, `matugen.colors`), local DBs (`*.db` +
   `-journal`/`-wal`/`-shm`), editor/OS/caches. Nothing machine-local is tracked:
@@ -426,7 +441,9 @@ and only its own QML module/plugin is ever loaded.
   `.gitignore` alone never untracks. Inline comments (`pattern  # note`) are NOT
   supported by gitignore: the `#` and everything after it becomes part of the
   pattern, so every comment sits on its OWN line.
-- `qsnative` = persistent Rust helper (`watch`) + one-shot modes (`read`, `send`).
+- `qsnative` = persistent Rust daemon (control + clipboard + nightlight +
+  kblayout threads) + one-shot CLI modes (`settings get|set`, `wallpaper
+  get|set`, `nightlight`, `clipboard`, `kblayout`, `ensure-daemon`).
   QML always execs `qsnative/target/release/qsnative`, so ANY Rust change needs
   `cargo build --release` before the shell restarts — a stale binary with new
   QML silently uses different socket paths (ServerNotFoundError) and looks like
@@ -448,10 +465,11 @@ and only its own QML module/plugin is ever loaded.
 - qsnative is bound ONE WAY to its shell: `ensure-daemon <pid>` (shell.qml
   passes `Quickshell.processId`) starts the detached daemon with that pid, the
   daemon polls `/proc/<pid>` and exits (all threads) when the shell is gone.
-  Sockets live in `$XDG_RUNTIME_DIR/qsnative-<pid>/`, and daemon → shell pushes
-  use `qs ipc --pid <pid> call …`, so a second quickshell process (another
+  Sockets live in `$XDG_RUNTIME_DIR/qsnative-<pid>/`, and the daemon reaches the
+  shell only over the socket that shell opened (`qsnative-control.sock`), so a
+  second quickshell process (another
   config/project) gets its own daemon + sockets and never receives this one's
-  IPC. A `flock` on `daemon.lock` in that dir keeps it to ONE daemon per shell
+  messages. A `flock` on `daemon.lock` in that dir keeps it to ONE daemon per shell
   even when two `ensure-daemon` calls race. The shell does NOT watch/revive the
   daemon (deliberate, user decision): a dead daemon just leaves its clients
   retrying. Note: clipboard selection + gamma are compositor-global resources,
@@ -472,10 +490,20 @@ and only its own QML module/plugin is ever loaded.
   `QWaylandTextInputv3::leave()` does not clear Qt's stale `m_focusedSurface`,
   so a missing disable makes every later popup open log "Trying to enable
   <surface> but <surface> has focus" / "Trying to disable ... 0x0 is focused".
-- SNI watcher warning is silenced on purpose at the top of `shell.qml`
-  (`QT_LOGGING_RULES` pragma): Telegram re-registers a tray item from a bus
-  connection that is already gone at boot. Remove the rule when debugging the
-  tray; the other messages in that category are startup DBus failures.
+- SNI watcher warning is silenced on purpose, but NOT from QML: Telegram
+  re-registers a tray item from a bus connection that is already gone at boot,
+  so Quickshell's SNI watcher warns "Ignoring invalid StatusNotifierItem
+  registration" once per boot. `//@ pragma Env QT_LOGGING_RULES = ...` CANNOT
+  silence it — pragmas are applied inside `launch()`, while Quickshell reads
+  `QT_LOGGING_RULES` earlier (`LogManager::init`, right after CLI parsing), so a
+  logging-rule pragma is dead code (verified in quickshell's
+  `src/launch/launch.cpp` vs `src/core/logging.cpp`; the pragma used to sit in
+  `shell.qml` and the warning kept coming). The LAUNCH COMMAND owns the rule:
+  `qs --log-rules quickshell.service.sni.watcher.warning=false`, set in niri
+  `shared.kdl` (`spawn-sh-at-startup`) and Hyprland `autostart.lua`. A shell
+  restarted by hand with a bare `qs` gets the warning back — that is the only
+  reason it would reappear. Remove the flag when debugging the tray; the rest of
+  that category is real startup DBus failures.
 - Qt 6.12 Wayland crash (upstream, NOT this config): every crash dir under
   `~/.cache/quickshell/crashes/` carries the same stack —
   `QPlatformScreen::screen()` inside
@@ -678,16 +706,103 @@ and only its own QML module/plugin is ever loaded.
   * 0.56))/2`, i.e. exactly the vertical gap WorkspaceStrip leaves around its
   pills — a fixed 8 px only matched at the default 36 and looked lopsided at
   other bar heights.
-- Settings persistence race: UI setters write in memory immediately, then
-  `schedulePersist()` debounces 300 ms and forks `qsnative settings set`. The
-  qsnative side POLLS the file once a second and pushes its snapshot back with
-  `qs ipc call settings update` — a forked process, so the push can carry
-  values from BEFORE a change and land right after it, reverting a checkbox the
-  user just clicked (it flipped and flipped back; retrying eventually won).
-  `schedulePersist()` therefore stamps `localChangeAt`, and the IPC `update`
-  handler ignores pushes for `pushGuardMs` (2.5 s) after it. External edits
-  still arrive through the FileView watch, which always reads the CURRENT
-  file — never gate that path.
+- CONTROL SOCKET (`qsnative/src/control.rs` + `services/Settings.qml`) — the
+  ONE bidirectional wire between the shell and the daemon. The shell connects
+  once (`Socket`, retried every 1.5 s until it sticks) and the daemon answers
+  and pushes on that same connection. Line format `op\tpayload`:
+  `settings.set\t<json>` → `ok` / `err\t<msg>`; `wallpaper.set\t<path>` →
+  `ok` / `err\t<msg>`; `ping` → `pong`; `call\t<id>\tstore.<op>\t<json>` →
+  `ret\t<id>\t<json>`. The daemon broadcasts `state\t<json>` when
+  settings.json changes OUTSIDE the shell and `colors\t<json>` when matugen
+  rewrites the palette — both from `watch::file_changed` (ONE inotify watcher on
+  the containing DIRECTORY, shared by the two files, ~5 ms end to end), never
+  from a timer. It also sends one `colors` snapshot to each client the moment
+  it connects, so a shell that booted before the daemon self-heals instead of
+  waiting for the next matugen run. Clients ignore lines they do not handle,
+  which is why every consumer can share this one socket.
+  ONE OBSERVER PER FILE: `settings.json` and `matugen.colors` are watched by the
+  daemon only. `Settings.qml`/`Colors.qml` `FileView`s have NO `watchChanges` —
+  they exist for the first frame, before the daemon is up, and every later
+  change arrives as a push. Do not re-add `watchChanges`: that is two observers
+  of one file, and the shell's own inode watch dies on the temp+rename write
+  anyway. A dead daemon therefore stops external edits reaching the shell until
+  it is back — accepted, the same way settings writes fall back to the CLI.
+  State lives in QML; the daemon owns the FILES (single writer, single watcher).
+  A `Socket` with `connected: false` NEVER dials on its own: every client owns
+  a `Timer { repeat: true; running: !sock.connected && Startup.daemonReady }`
+  that sets `connected = true` until it sticks. `Colors.qml` shipped with
+  `repeat: false` + `restart()` on `onError`, so it never connected even once
+  and every palette push was dropped (symptom: matugen runs, colors never
+  change). Do not "clean up" that timer.
+  DIALING BEFORE THE DAEMON BINDS IS A WARNING, NOT JUST A RETRY: each attempt
+  logs `quickshell.io.socket: ... QLocalSocket::ServerNotFoundError`. So the
+  ONE-shot `ensure-daemon` (started at `Startup.warm`) now WAITS until every
+  socket of this session answers before it exits (`main::wait_daemon`, 3 s
+  cap), and the shell flips `Startup.daemonReady` in that Process's
+  `onExited`. Every client timer carries `&& Startup.daemonReady`, and NO
+  function may dial on its own: `NightLight.apply()` used to do
+  `if (!sock.connected) sock.connected = true` and was the last boot-time
+  warning — it now only dials when `daemonReady` is already true and lets
+  `onConnectedChanged` push the state.
+  `qs ipc call` from native code is GONE on purpose: it forked the whole `qs`
+  binary per message (~22 ms measured) and that latency is what forced the old
+  `pushGuardMs` wait. Two rules keep the transport honest:
+  - writes set `Settings.lastSent` and the daemon records `last_written` (BEFORE
+    the write, so the inotify event cannot beat the record), so a write is never
+    echoed back to its author (content compare, not a timer);
+    `applyExternal()` drops anything equal to `lastSent`.
+  - `settings::write` is temp-file + rename, so the shell's `FileView` can
+    never read a half-written document.
+  A dead daemon falls back to the one-shot `qsnative settings set` /
+  `qsnative wallpaper set` fork, so a daemon crash never makes settings or the
+  saved wallpaper stop updating (`Settings.persistNow`, `Wallpapers.persist`).
+  `wallpaper.set` is the wallpaper's normal path now — the state file is one
+  `write()` on the connection the shell already holds. Clipboard and nightlight
+  keep their OWN sockets: 30 Hz slider writes (`<kelvin>|100`) and the clipboard
+  list protocol do not belong in the control stream.
+  Adding an op = one arm in `control::handle` + one line reader in the owning
+  singleton. Anything that needs request/response or an event the shell must
+  hear belongs here, not in a `Process {}` fork. `QSNATIVE_CONTROL_SOCK` and
+  `QSNATIVE_SETTINGS` override the paths so the socket round-trip is testable
+  without a real shell (`cargo test`).
+- STORE (`qsnative/src/store.rs` + `services/Store.qml`) — the ONE owner of the
+  SQLite files. Four QML singletons used to fork the `sqlite3` CLI, each with
+  its own schema string, `'quote'` helper, write queue and reload dance (~600
+  lines of JS); a caller now sends a NAME plus a JSON object and gets JSON
+  back, and no QML file contains SQL, a table name or a DB path.
+  Two DBs stay separate (`quickshell.db` = profiles +
+  profile_selection/meta + displays, `notifications.db` = notifications +
+  launcher_usage); one connection each, opened lazily behind a `Mutex`.
+  Transport = the control socket's request/response envelope
+  `call\t<id>\tstore.<op>\t<json>` → `ret\t<id>\t<json>`, so several ops can be
+  in flight and out-of-order replies cannot confuse callers. `store.` is the
+  wire namespace (`Store.qml` adds it, the daemon strips it), so a mistyped op
+  can never reach `settings.set`. Store ops answer `{"error": …}` instead of
+  `err\t`, and `Store.call` logs it WITHOUT running the callback: a failed
+  `profiles.load` must never look like an empty DB and trigger a reseed.
+  Connections are pooled per DB PATH (leaked `Mutex<Connection>`, two entries),
+  not per fixed slot, so switching `QSNATIVE_DB_DIR` can never be served by a
+  handle opened against the old folder.
+  Ops: `profiles.load|payload|put|select|delete|seed`, `notifications.page|
+  put|remove|clear`, `launcher.usage|bump`, `displays.load|save`.
+  Rules learned the hard way:
+  - `Store.call` BUFFERS its line while the socket is down and re-sends the
+    unacked lines on connect: the daemon is spawned at `Startup.warm`, and a
+    boot-time read (`displays.load`) would otherwise vanish silently. Re-sent
+    writes must stay idempotent (they are: upserts and INSERT OR REPLACE) —
+    `launcher.bump` is the one non-idempotent op and a double bump on a rare
+    reconnect just counts one launch twice, which is not worth a dedupe layer.
+  - schema belongs to the store, so no caller needs a "db ready" flag or a
+    pre-schema write queue. Notifications' old `writeQueue`/`dbReady` pair is
+    GONE for that reason; a notification arriving before the history read now
+    persists straight away.
+  - a write either carries the whole payload or NO `payload` key: the store's
+    `profiles_put` has a rename-only statement for the absent case, which is
+    the only guard against a never-fetched profile being blanked.
+  - seeding stays in QML (`Profiles.seedArgs`, it knows the Settings defaults)
+    but is ONE `profiles.seed` transaction in the store, so the `seeded` marker
+    cannot be written without the rows.
+  `QSNATIVE_DB_DIR` overrides the folder for tests.
 - Drag interactions that live inside a Flickable (settings window rows) must set
   `preventStealing: true` on their MouseArea: otherwise the Flickable steals the
   grab as soon as the pointer leaves the thin hit strip, and the drag dies
@@ -711,8 +826,9 @@ and only its own QML module/plugin is ever loaded.
   - Waiting toasts are capped (`maxQueue` 12, oldest waiting dropped, record
     kept) and eviction prefers a toast the pointer is not on.
   - History is capped at 100 rows in BOTH directions: the in-memory list trims
-    (and destroys the dropped records) and the SQLite load prunes
-    `id NOT IN (... LIMIT 100)`. Before this the DB grew forever.
+    (and destroys the dropped records) and `notifications.page` returns the
+    newest 100 and prunes the rest in the same call. Before this the DB grew
+    forever.
   - The panel is keyboard driven (no text field): ↑/↓/Home/End move a
     `selectedIndex`, Enter = `open()` (default action else raise app), Delete =
     remove. Rows show the selection as a primary outline.
@@ -768,9 +884,10 @@ and only its own QML module/plugin is ever loaded.
     taskbar tooltip's "open in terminal" action reads `Launcher.terminal`
     without opening the launcher. `NetworkStatus` probes `nmcli` on first
     network-panel open.
-  - `Notifications` defers its schema+history read to `Startup.warm` (one
-    sqlite3 fork, and queued writes are flushed once the table exists); the
-    NotificationServer still registers at boot.
+  - `Notifications` defers its history read to `Startup.warm` (one store
+    call; the schema belongs to the store, so a notification arriving before
+    that read still persists instead of queueing); the NotificationServer
+    still registers at boot.
   - `Osd` backlight detection + `udevadm` wait for `Startup.warm`; the
     screencopy pre-warm waits for `Startup.settled` (heavy GPU capture).
   - Overlay SURFACES are armed on first use, not at boot: `PopupBase` (panel
@@ -782,16 +899,17 @@ and only its own QML module/plugin is ever loaded.
     build. `Clipboard`/`NightLight` retry their socket every 1.5 s, so they
     simply connect on the first retry.
   - First-frame file reads use `FileView`, not a process fork: colors
-    (`matugen.colors`), settings, wallpaper state, night-light state. The
-    greeter wallpaper republish is deferred 3 s.
-  - `Displays` schema+rows and `Launcher` usage schema+rows are each a single
-    `sqlite3` fork instead of two chained processes.
-  - NEVER put `PRAGMA` (or any row-emitting statement) in a `sqlite3 -json`
-    command that is parsed by `JSON.parse`: `-json` prints one array PER
-    statement, so `PRAGMA busy_timeout=3000` prefixed `[{"timeout":3000}]`
-    onto the SELECT array and the parse threw — the launcher usage counts
-    silently loaded as empty and reset on every restart. Set the timeout with
-    `-cmd ".timeout 3000"` (prints nothing); `CREATE TABLE` is fine.
+    (`matugen.colors`, boot snapshot only — updates are pushed by the daemon),
+    settings, wallpaper state, night-light state. The greeter wallpaper
+    republish is deferred 3 s.
+  - `Displays` rows and `Launcher` usage counts arrive through the same store
+    socket as everything else (one call each, no schema statement in QML).
+  - QML NEVER runs `sqlite3` and never names a DB file: one named op per
+    intent, implemented in `qsnative/src/store.rs`. The `-json` multiple-array
+    trap (`PRAGMA busy_timeout` prefixing the SELECT array and silently
+    emptying the launcher counts) and the `values`-is-a-keyword trap are now
+    unrepresentable — `busy_timeout` is set through the rusqlite API, and the
+    schema strings live in exactly one place.
   Rule for new work: if it is only needed when the user opens something, make
   it lazy in that panel/service; if it is preparatory, gate it on a
   `Startup` phase. Do not reintroduce eager panel instances or boot-time

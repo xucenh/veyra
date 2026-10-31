@@ -3,10 +3,16 @@
 // Telegram's Qt tray icon sometimes re-registers its StatusNotifierItem from a
 // bus connection that is already gone, so Quickshell's SNI watcher warns
 // "Ignoring invalid StatusNotifierItem registration" once per boot. Upstream
-// and harmless (the live item registers fine right after), so drop warnings
-// from that one category. If the tray ever misbehaves, remove this rule: the
-// other messages in the category are startup DBus failures.
-//@ pragma Env QT_LOGGING_RULES = quickshell.service.sni.watcher.warning=false
+// and harmless (the live item registers fine right after).
+//
+// The rule CANNOT live here: `//@ pragma Env` is applied inside launch(), but
+// Quickshell reads QT_LOGGING_RULES earlier (LogManager::init, right after CLI
+// parsing), so a pragma for logging rules is dead code — this file used to
+// carry one and the warning kept appearing. The launch command owns it instead
+// (niri `shared.kdl` spawn-sh-at-startup, Hyprland `autostart.lua`):
+//   qs --log-rules quickshell.service.sni.watcher.warning=false
+// Remove it when debugging the tray: the rest of that category is real startup
+// DBus failures.
 
 import QtQuick
 import Quickshell
@@ -27,15 +33,17 @@ ShellRoot {
 
     readonly property string qsnative: Quickshell.shellDir + "/qsnative/target/release/qsnative"
 
-    // Colors are read in-process by the Colors singleton (FileView on
-    // matugen.colors) so the theme is ready without waiting on a process
-    // spawn; qsnative's daemon still watches the file and pushes changes.
+    // matugen.colors: the daemon is the ONLY watcher (colors.rs) and pushes the
+    // palette over the control socket; the shell's FileView reads it once for
+    // the first frame, before the daemon exists.
 
-    // Single qsnative daemon process: color watch + nightlight + clipboard
-    // history run as three threads in one detached binary (survives shell
-    // reloads). One-shot `ensure-daemon <pid>` pings all sockets and spawns
-    // only when something is dead — never `running: true` (a child daemon
-    // would die with every reload, the old alternating empty-state bug).
+    // Single qsnative daemon process: control socket (settings + store + the
+    // matugen.colors watch) + nightlight + clipboard history + kblayout run as
+    // threads in one detached binary
+    // (survives shell reloads). One-shot `ensure-daemon <pid>` pings all
+    // sockets and spawns only when something is dead — never `running: true` (a
+    // child daemon would die with every reload, the old alternating
+    // empty-state bug).
     //
     // The pid binds the pair ONE WAY ONLY: the daemon watches /proc/<pid> and
     // exits as soon as this shell dies. The shell does not monitor the daemon
@@ -43,15 +51,20 @@ ShellRoot {
     // the QML clients retry. The sockets live in a per-pid runtime dir, so a
     // second quickshell process (another project) gets its own daemon and its
     // own sockets instead of fighting over the global ones.
-    // The daemon is pure prep work (file watch, clipboard history, gamma), so
-    // it starts after the first frames: its exec + wayland connect + socket
-    // setup used to compete with the bar's own QML build on battery. The two
-    // socket clients (Clipboard/NightLight) retry every 1.5 s, so nothing is
-    // lost — they just connect on their first retry instead of at t=0.
+    // The daemon is pure prep work (settings writes, clipboard history, gamma),
+    // so it starts after the first frames: its exec + wayland connect + socket
+    // setup used to compete with the bar's own QML build on battery. The three
+    // socket clients (Settings/Clipboard/NightLight) retry every 1.5 s, so
+    // nothing is lost — they just connect on their first retry instead of at
+    // t=0 (until then Settings persists through the one-shot CLI fallback).
     Process {
         id: qsnativeDaemon
         command: [qsnative, "ensure-daemon", "" + Quickshell.processId]
         running: Startup.warm
+        // ensure-daemon waits until every socket answers, so this is the
+        // moment the socket clients may dial. Never reset it: a later daemon
+        // death is handled by the clients' own retry timers.
+        onExited: Startup.daemonReady = true
     }
 
     // Keep the singletons (and their socket clients) instantiated from startup.
@@ -93,9 +106,9 @@ ShellRoot {
     // ignored by design, and a crash bricks to solid color (secure by default).
     readonly property var lockService: Lock
 
-    // Appearance settings: instantiate at boot so `qs ipc call settings get`
-    // restores bar/font/icon scales before the first frame, and the watch
-    // push (`settings update`) always lands.
+    // Appearance settings: instantiate at boot so settings.json is restored
+    // (FileView) before the first frame and the control socket is connected
+    // early (qsnative daemon starts at Startup.warm).
     readonly property var settingsService: Settings
 
     // Power mode: instantiate at boot so the profile is adopted (and its

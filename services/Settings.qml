@@ -5,9 +5,10 @@ import Quickshell
 import Quickshell.Io
 
 // Global appearance settings. Source of truth is
-// ~/.config/quickshell/settings.json, owned by qsnative
-// (`qsnative settings get/set` + settings-watch thread pushing
-// `qs ipc call settings update`). This singleton is the UI-facing
+// ~/.config/quickshell/settings.json, owned by qsnative. Writes go over the
+// daemon's control socket (`settings.set`, one write — no fork); the daemon
+// pushes EXTERNAL edits back on the same connection, and the FileView below
+// covers the first frame and a dead daemon. This singleton is the UI-facing
 // state: bar height, global font/icon multipliers, font families,
 // animation + shadow switches, and the settings window visibility.
 Singleton {
@@ -159,11 +160,16 @@ Singleton {
     // the first open's window creation time does not eat into the cooldown.
     property bool _settling: false
 
-    // Timestamp of the last local (UI-driven) settings change; see
-    // schedulePersist(). Covers the 300 ms write debounce plus the watcher's
-    // 1 s poll and the forked `qs ipc` push latency.
-    property double localChangeAt: 0
-    readonly property int pushGuardMs: 2500
+    // Daemon control socket (qsnative/src/control.rs): saving costs one
+    // write() instead of a process fork, and external file edits come back on
+    // the same connection.
+    readonly property string controlSock: {
+        const runtime = Quickshell.env("XDG_RUNTIME_DIR") || "/tmp";
+        return runtime + "/qsnative-" + Quickshell.processId + "/qsnative-control.sock";
+    }
+    // Exact text last handed to the daemon. The FileView watch fires on our own
+    // write too; comparing content drops that echo without a time-based guard.
+    property string lastSent: ""
 
     function toggle(): void {
         if (root._settling) {
@@ -485,16 +491,32 @@ Singleton {
     }
 
     function schedulePersist() {
-        // Remember WHEN the last local change happened: qsnative's settings
-        // watcher polls the file once a second and delivers its snapshot
-        // through `qs ipc` (a forked process), so a push can carry values from
-        // BEFORE this change and land right after it. Applying that reverted
-        // the checkbox the user had just clicked (it flipped and flipped back,
-        // retries eventually winning). Pushes inside this window are ignored;
-        // genuinely external edits still arrive through the FileView watch,
-        // which always reads the CURRENT file.
-        root.localChangeAt = Date.now();
         persistTimer.restart();
+    }
+
+    function persistNow() {
+        const json = root.toJson();
+        root.lastSent = json;
+        if (ctl.connected) {
+            ctl.write("settings.set\t" + json + "\n");
+            ctl.flush();
+            return;
+        }
+        // Dead daemon (the shell does not revive it — see AGENTS.md): fall back
+        // to the one-shot CLI so a crash never makes settings stop saving.
+        if (writer.running) {
+            persistTimer.restart();
+            return;
+        }
+        writer.command = [root.qsnative, "settings", "set", json];
+        writer.running = true;
+    }
+
+    function applyExternal(json) {
+        const t = String(json || "").trim();
+        if (t === "" || t === root.lastSent)
+            return;
+        root.applyJson(t);
     }
 
     Timer {
@@ -508,38 +530,57 @@ Singleton {
         id: persistTimer
         interval: 300
         repeat: false
-        onTriggered: {
-            // A write in flight must not swallow this one: assigning `command`
-            // to a running Process and re-setting `running` is a no-op, so the
-            // newest state would never reach the file and the FileView watch
-            // would apply the older snapshot (checkbox flipping back). Retry
-            // instead — the qsnative write takes milliseconds.
-            if (writer.running) {
-                persistTimer.restart();
-                return;
+        onTriggered: root.persistNow()
+    }
+
+    Socket {
+        id: ctl
+        path: root.controlSock
+        connected: false
+
+        parser: SplitParser {
+            onRead: line => {
+                if (line.startsWith("state\t"))
+                    root.applyExternal(line.slice(6));
+                else if (line.startsWith("err\t"))
+                    console.warn("Settings: control: " + line.slice(4));
             }
-            writer.command = [root.qsnative, "settings", "set", root.toJson()];
-            writer.running = true;
+        }
+
+        onError: ctlRetry.restart()
+    }
+
+    // The daemon starts at Startup.warm; retry until the connection sticks.
+    Timer {
+        id: ctlRetry
+        interval: 1500
+        repeat: true
+        running: !ctl.connected && Startup.daemonReady
+        onTriggered: {
+            if (!ctl.connected)
+                ctl.connected = true;
         }
     }
 
+    // Only a disconnected control socket uses this (see persistNow).
     Process {
         id: writer
         command: ["true"]
         running: false
     }
 
-    // Restore in-process (FileView, no qsnative fork): settings are needed for
-    // the very first bar frame, so this must not wait on a process spawn.
-    // In-process writes still go through qsnative (`settings set`), and its
-    // watch thread pushes later changes back over IPC.
+    // FIRST-FRAME ONLY (FileView, no fork): settings are needed for the very
+    // first bar frame, so this must not wait on a process spawn. NO
+    // `watchChanges` on purpose — the daemon owns the watch
+    // (`settings::watch`, inotify on the directory) and pushes every later
+    // change here as `state`, so the file has exactly one observer.
     FileView {
         id: settingsFile
         path: (Quickshell.env("HOME") || "") + "/.config/quickshell/settings.json"
         onLoaded: {
             const t = this.text().trim();
             if (t !== "")
-                root.applyJson(t);
+                root.applyExternal(t);
         }
     }
 
@@ -553,11 +594,6 @@ Singleton {
         }
         function toggle(): void {
             root.toggle();
-        }
-        function update(json: string): void {
-            if (Date.now() - root.localChangeAt < root.pushGuardMs)
-                return;
-            root.applyJson(json);
         }
     }
 }

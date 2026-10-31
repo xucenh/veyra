@@ -32,3 +32,6 @@ Thumbs.db
 __pycache__/
 *.pyc
 .cache/
+
+# ── Architecture review reports (generated, never tracked) ─────────────
+architecture-review-*.html

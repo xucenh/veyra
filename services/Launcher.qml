@@ -100,20 +100,10 @@ Singleton {
     }
 
     // ── Usage history (SQLite) ──
-    // Launches are counted per application id and persisted in the shared
-    // notifications.db (separate table). With no query the launcher lists the
-    // used apps first, most-used first, then the rest alphabetically.
+    // Launches are counted per application id and persisted by the qsnative
+    // store (no SQL or path in QML). With no query the launcher lists the used
+    // apps first, most-used first, then the rest alphabetically.
     property var usageById: ({})
-
-    readonly property string dbPath: {
-        const home = Quickshell.env("HOME") || "";
-        return home + "/.config/quickshell/notifications.db";
-    }
-
-    function sqlQuote(value) {
-        const s = value === undefined || value === null ? "" : String(value);
-        return "'" + s.replace(/'/g, "''") + "'";
-    }
 
     // Empty-query list: used apps by descending count (ties: name), then the
     // untouched apps in their existing alphabetical order.
@@ -138,22 +128,7 @@ Singleton {
         next[id] = (next[id] || 0) + 1;
         root.usageById = next;
 
-        const sql = "PRAGMA busy_timeout=3000;"
-            + "INSERT INTO launcher_usage(app_id,count,last_used) VALUES("
-            + root.sqlQuote(id) + ",1," + Date.now() + ")"
-            + " ON CONFLICT(app_id) DO UPDATE SET count=count+1,last_used=excluded.last_used;";
-
-        if (!root.usageReady || usageProc.running)
-            root.pendingUsage = sql;
-        else
-            root.runUsage(sql);
-    }
-
-    property string pendingUsage: ""
-
-    function runUsage(sql) {
-        usageProc.command = ["sqlite3", root.dbPath, sql];
-        usageProc.running = true;
+        Store.call("launcher.bump", { app_id: id });
     }
 
     function sanitize(value) {
@@ -431,66 +406,22 @@ Singleton {
         launchWatchTimer.restart();
     }
 
-    // Usage table in the shared DB (idempotent; busy_timeout avoids transient
-    // "database is locked" when the notification writer holds the file).
-    // Schema + read run as ONE sqlite3 fork, and only when the launcher is
-    // first opened (boot used to pay for them before the bar was visible).
-    property bool usageReady: false
-
+    // Usage counts live in the shared DB, owned by the qsnative store. Read
+    // only when the launcher is first opened (boot used to pay for it before
+    // the bar was visible).
     function ensureUsageSchema() {
-        // No `PRAGMA busy_timeout` in the SQL: under `-json` sqlite3 prints a
-        // separate array per statement, so the pragma row would prefix the
-        // SELECT array and JSON.parse() would drop every count. `.timeout`
-        // (via -cmd) prints nothing.
-        usageSchemaProc.command = ["sqlite3", "-cmd", ".timeout 3000", "-json", root.dbPath,
-            "CREATE TABLE IF NOT EXISTS launcher_usage ("
-            + "app_id TEXT PRIMARY KEY,"
-            + "count INTEGER NOT NULL DEFAULT 0,"
-            + "last_used INTEGER NOT NULL DEFAULT 0);"
-            + "SELECT app_id,count FROM launcher_usage;"];
-        usageSchemaProc.running = true;
+        Store.call("launcher.usage", {}, d => root.applyUsage(d));
     }
 
-    function applyUsage(text) {
-        let rows = [];
-        try { rows = JSON.parse(String(text || "").trim() || "[]"); } catch (e) { rows = []; }
+    function applyUsage(d) {
         const map = ({});
-        for (const r of rows) {
-            if (r && r.app_id)
-                map[r.app_id] = typeof r.count === "number" ? r.count : 0;
+        const counts = d.counts || {};
+        for (const id in counts) {
+            const n = counts[id];
+            map[id] = typeof n === "number" ? n : 0;
         }
         root.usageById = map;
         root.refilter();
-    }
-
-    Process {
-        id: usageSchemaProc
-        running: false
-        command: ["true"]
-        stdout: StdioCollector {
-            onStreamFinished: root.applyUsage(this.text)
-        }
-        onExited: {
-            root.usageReady = true;
-            if (root.pendingUsage !== "") {
-                const sql = root.pendingUsage;
-                root.pendingUsage = "";
-                Qt.callLater(() => root.runUsage(sql));
-            }
-        }
-    }
-
-    Process {
-        id: usageProc
-        running: false
-        command: ["true"]
-        onExited: {
-            if (root.pendingUsage !== "") {
-                const sql = root.pendingUsage;
-                root.pendingUsage = "";
-                Qt.callLater(() => root.runUsage(sql));
-            }
-        }
     }
 
     // `DesktopEntries.applications` fills in one entry at a time and notifies

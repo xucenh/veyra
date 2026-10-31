@@ -87,16 +87,20 @@ Singleton {
             console.warn("Colors: bad JSON: " + e);
             return;
         }
+        // No-op when the palette is identical: the daemon re-pushes on every
+        // client connect, and a needless revision bump re-themes the whole UI.
+        let changed = false;
         for (const role of roles) {
-            if (data[role] !== undefined)
+            if (data[role] !== undefined && String(root[role]) !== String(data[role])) {
                 root[role] = data[role];
+                changed = true;
+            }
         }
-        revision++;
+        if (changed)
+            revision++;
     }
 
-    // Read matugen.colors in-process for the first frame (no qsnative fork).
-    // The daemon's watch thread keeps pushing later regenerations over IPC
-    // (`colors update`), so this is only the initial synchronous-ish path.
+    // Boot parse of the FileView text (first frame only, see below).
     function applyText(text) {
         const data = ({});
         let found = 0;
@@ -118,16 +122,47 @@ Singleton {
             root.applyJson(JSON.stringify(data));
     }
 
+    // FIRST-FRAME ONLY: colors are needed before the bar window maps, and the
+    // daemon is not up yet. NO `watchChanges` on purpose — the daemon owns the
+    // watch (`control::colors_watch`) and pushes every later palette here.
     FileView {
         id: colorsFile
         path: Quickshell.shellDir + "/matugen.colors"
         onLoaded: root.applyText(this.text())
     }
 
-    IpcHandler {
-        target: "colors"
-        function update(json: string): void {
-            root.applyJson(json);
+    // Palette pushes from the daemon (full object, `colors\t<json>`), plus one
+    // snapshot on connect so a missed boot read self-heals.
+    Socket {
+        id: ctl
+        path: {
+            const runtime = Quickshell.env("XDG_RUNTIME_DIR") || "/tmp";
+            return runtime + "/qsnative-" + Quickshell.processId + "/qsnative-control.sock";
+        }
+        connected: false
+
+        parser: SplitParser {
+            onRead: line => {
+                if (line.startsWith("colors\t"))
+                    root.applyJson(line.slice(7));
+            }
+        }
+
+        onError: ctlRetry.restart()
+    }
+
+    // `connected: false` means nothing dials the socket on its own: this timer
+    // is what STARTS the connection (and keeps retrying until the daemon is
+    // up — it binds ~1 s after the shell). Without `running:` here the socket
+    // was never connected at all, so no palette push was ever received.
+    Timer {
+        id: ctlRetry
+        interval: 1500
+        repeat: true
+        running: !ctl.connected && Startup.daemonReady
+        onTriggered: {
+            if (!ctl.connected)
+                ctl.connected = true;
         }
     }
 }

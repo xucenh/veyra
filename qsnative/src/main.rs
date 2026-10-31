@@ -6,18 +6,18 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 mod clipboard;
+mod colors;
+mod control;
 mod kblayout;
 mod nightlight;
 mod settings;
+mod store;
+mod watch;
 
-const DEFAULT_REL: &str = ".config/quickshell/matugen.colors";
 const WALLPAPER_REL: &str = ".config/quickshell/wallpaper.state";
-const POLL: Duration = Duration::from_millis(1000);
-const TARGET: &str = "colors";
-const FUNC: &str = "update";
 
 /// PID of the quickshell process this qsnative belongs to (0 = unknown, legacy
 /// global paths). Set from `daemon <pid>` / `ensure-daemon <pid>`; a one-shot
@@ -82,118 +82,11 @@ fn home() -> PathBuf {
     PathBuf::from(env::var("HOME").unwrap_or_else(|_| "/root".into()))
 }
 
-fn colors_path() -> PathBuf {
-    if let Ok(p) = env::var("QSNATIVE_COLORS") {
-        return PathBuf::from(p);
-    }
-    home().join(DEFAULT_REL)
-}
-
 fn wallpaper_path() -> PathBuf {
     if let Ok(p) = env::var("QSNATIVE_WALLPAPER") {
         return PathBuf::from(p);
     }
     home().join(WALLPAPER_REL)
-}
-
-fn parse(text: &str) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        if let Some((name, value)) = line.split_once(':') {
-            let name = name.trim();
-            let value = value.trim();
-            if !name.is_empty() && !value.is_empty() {
-                out.push((name.to_string(), value.to_string()));
-            }
-        }
-    }
-    out
-}
-
-fn to_json(pairs: &[(String, String)]) -> String {
-    let mut s = String::from("{");
-    for (i, (k, v)) in pairs.iter().enumerate() {
-        if i > 0 {
-            s.push(',');
-        }
-        s.push('"');
-        s.push_str(k);
-        s.push_str("\":\"");
-        s.push_str(v);
-        s.push('"');
-    }
-    s.push('}');
-    s
-}
-
-fn read_json() -> Result<String, String> {
-    let path = colors_path();
-    let text = fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
-    let pairs = parse(&text);
-    if pairs.is_empty() {
-        return Err(format!("no colors parsed from {}", path.display()));
-    }
-    Ok(to_json(&pairs))
-}
-
-fn push(json: &str) -> Result<(), String> {
-    qs_ipc_call(TARGET, FUNC, json)
-}
-
-/// `qs ipc call`, pinned to OUR quickshell process when its pid is known, so a
-/// second shell instance never receives this instance's color/settings pushes.
-pub fn qs_ipc_call(target: &str, func: &str, json: &str) -> Result<(), String> {
-    let mut cmd = Command::new("qs");
-    cmd.arg("ipc");
-    if let Some(pid) = shell_pid() {
-        cmd.args(["--pid", &pid.to_string()]);
-    }
-    cmd.args(["call", target, func, json]);
-    let status = cmd.status().map_err(|e| format!("spawn qs: {e}"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(format!("qs ipc call failed: {status}"))
-    }
-}
-
-fn cmd_read() -> Result<(), String> {
-    println!("{}", read_json()?);
-    Ok(())
-}
-
-fn cmd_send() -> Result<(), String> {
-    push(&read_json()?)
-}
-
-fn mtime(path: &PathBuf) -> Option<SystemTime> {
-    fs::metadata(path).ok().and_then(|m| m.modified().ok())
-}
-
-fn cmd_watch() -> Result<(), String> {
-    let path = colors_path();
-    let mut last = mtime(&path);
-    if last.is_none() {
-        eprintln!("qsnative watch: waiting for {}", path.display());
-    }
-    loop {
-        thread::sleep(POLL);
-        let now = mtime(&path);
-        if now != last {
-            last = now;
-            if now.is_none() {
-                continue;
-            }
-            match read_json().and_then(|j| push(&j)) {
-                Ok(()) => eprintln!("qsnative watch: pushed colors"),
-                Err(e) => eprintln!("qsnative watch: {e}"),
-            }
-        }
-    }
 }
 
 fn spawn_detached_daemon(pid: Option<u32>) -> Result<(), String> {
@@ -288,7 +181,30 @@ fn ensure_all() -> Result<(), String> {
     if alive {
         return Ok(());
     }
-    spawn_detached_daemon(shell_pid())
+    spawn_detached_daemon(shell_pid())?;
+    // Block until the daemon answers, so the shell can dial on the first try:
+    // its socket clients only start once this process exits (Startup.daemonReady)
+    // and a connect attempt before the bind is a ServerNotFoundError warning.
+    wait_daemon()
+}
+
+/// Wait (bounded) until every socket of this session's daemon answers.
+fn wait_daemon() -> Result<(), String> {
+    let deadline = std::time::Instant::now() + Duration::from_millis(3000);
+    loop {
+        let up = control::ping().is_ok()
+            && clipboard::ping().is_ok()
+            && nightlight::ping().is_ok()
+            && (is_niri() || kblayout::ping().is_ok());
+        if up {
+            return Ok(());
+        }
+        if std::time::Instant::now() > deadline {
+            // Not fatal: the shell's clients keep retrying on their own.
+            return Err("daemon did not answer within 3 s".into());
+        }
+        thread::sleep(Duration::from_millis(15));
+    }
 }
 
 /// Merged daemon: watch + nightlight + clipboard as threads in ONE process.
@@ -327,8 +243,7 @@ fn cmd_daemon() -> Result<(), String> {
     }
 
     let mut workers: Vec<(&str, fn() -> Result<(), String>)> = vec![
-        ("watch", cmd_watch),
-        ("settings-watch", settings::watch),
+        ("control", control::daemon),
         ("clipboard", clipboard::daemon),
     ];
     workers.push(("nightlight", nightlight::daemon));
@@ -415,7 +330,7 @@ fn wallpaper_get() -> Result<(), String> {
     }
 }
 
-fn wallpaper_set(value: &str) -> Result<(), String> {
+pub fn wallpaper_set(value: &str) -> Result<(), String> {
     let path = wallpaper_path();
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).map_err(|e| format!("mkdir {}: {e}", dir.display()))?;
@@ -424,11 +339,8 @@ fn wallpaper_set(value: &str) -> Result<(), String> {
 }
 
 fn main() {
-    let mode = env::args().nth(1).unwrap_or_else(|| "read".into());
+    let mode = env::args().nth(1).unwrap_or_default();
     let result = match mode.as_str() {
-        "read" => cmd_read(),
-        "send" => cmd_send(),
-        "watch" => cmd_watch(),
         "daemon" => {
             if let Some(pid) = parse_pid(env::args().nth(2)) {
                 SHELL_PID.store(pid, Ordering::Relaxed);
@@ -490,7 +402,7 @@ fn main() {
             }
         }
         other => Err(format!(
-            "unknown mode '{other}' (read|send|watch|daemon|wallpaper|nightlight|clipboard|kblayout|settings|ensure|ensure-daemon)"
+            "unknown mode '{other}' (daemon|wallpaper|nightlight|clipboard|kblayout|settings|ensure|ensure-daemon)"
         )),
     };
     if let Err(e) = result {

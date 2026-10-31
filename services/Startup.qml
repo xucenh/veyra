@@ -36,6 +36,10 @@ Singleton {
     property bool warm: false
     // Startup is over; heavy warm-up may start.
     property bool settled: false
+    // The qsnative daemon answers on every socket. `ensure-daemon` does not
+    // exit before that, so the socket clients can dial without a failed
+    // connect (ServerNotFoundError warning) and without retrying.
+    property bool daemonReady: false
 
     Timer {
         id: warmTimer

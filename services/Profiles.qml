@@ -37,8 +37,6 @@ import qs.services
 Singleton {
     id: root
 
-    readonly property string dbPath: (Quickshell.env("HOME") || "")
-        + "/.config/quickshell/quickshell.db"
     // Old one-word decoration selection; read once to seed + migrate, then
     // deleted (profiles own the look now).
     readonly property string decorPath: (Quickshell.env("XDG_CACHE_HOME")
@@ -82,56 +80,11 @@ Singleton {
     property bool loaded: false
 
     property var _dirty: []
-    property var _queue: []
-    property var _fetches: []
-    property var _fetchCurrent: null
-    property string _fetchText: ""
-    property bool _fetching: false
-    property bool _writing: false
-    property bool _reloading: false
-    property bool _reloadPending: false
     property bool _seeding: false
     property bool _seeded: false
-    property bool _seedFailed: false
     property string _pendingMode: ""
     property string _decor: ""
     property bool _decorReady: false
-
-    function sqlQuote(value) {
-        const s = value === undefined || value === null ? "" : String(value);
-        return "'" + s.replace(/'/g, "''") + "'";
-    }
-
-    // `values` is an SQL keyword: the JSON column MUST be called something else
-    // or every CREATE/INSERT/SELECT fails with a parse error and the whole
-    // schema silently disappears (the profile list then shows an optimistic
-    // row for a few ms and drops it again).
-    function schemaSql() {
-        return "CREATE TABLE IF NOT EXISTS profiles ("
-            + "id TEXT PRIMARY KEY,"
-            + "mode TEXT NOT NULL DEFAULT '',"
-            + "name TEXT NOT NULL DEFAULT '',"
-            + "position INTEGER NOT NULL DEFAULT 0,"
-            + "payload TEXT NOT NULL DEFAULT '{}',"
-            + "updated_at INTEGER NOT NULL DEFAULT 0);"
-            + "CREATE TABLE IF NOT EXISTS profile_selection ("
-            + "mode TEXT PRIMARY KEY,"
-            + "profile_id TEXT NOT NULL DEFAULT '');"
-            + "CREATE TABLE IF NOT EXISTS profile_meta ("
-            + "key TEXT PRIMARY KEY,"
-            + "value TEXT NOT NULL DEFAULT '');";
-    }
-
-    // ONE row-emitting statement: `sqlite3 -json` prints one array PER
-    // statement, so a second SELECT would break JSON.parse (see AGENTS.md).
-    // Meta rows come along in the same result (kind 'm').
-    // Names only: the payload JSON is NOT read here (see payloads).
-    function loadSql() {
-        return root.schemaSql()
-            + "SELECT 'p' AS kind, id, mode, name, position, '' AS payload, '' AS profile_id FROM profiles "
-            + "UNION ALL SELECT 's' AS kind, '', mode, '', 0, '', profile_id FROM profile_selection "
-            + "UNION ALL SELECT 'm' AS kind, '', '', key, 0, value, '' FROM profile_meta;";
-    }
 
     function ensureLoaded() {
         if (!root.loaded)
@@ -139,47 +92,23 @@ Singleton {
     }
 
     function reload() {
-        if (root._reloading) {
-            root._reloadPending = true;
-            return;
-        }
-        root._reloading = true;
-        loadProc.command = ["sqlite3", "-cmd", ".timeout 3000", "-json",
-            root.dbPath, root.loadSql()];
-        loadProc.running = true;
+        Store.call("profiles.load", {}, d => root.gotRows(d));
     }
 
-    function gotRows(text) {
-        const t = String(text).trim();
-        let data = [];
-        if (t !== "") {
-            try {
-                data = JSON.parse(t);
-            } catch (e) {
-                console.warn("Profiles: unreadable DB rows: " + e);
-                return;
-            }
-        }
+    function gotRows(data) {
         const rows = [];
-        const selection = {};
-        let seeded = false;
-        for (const r of data) {
-            if (r.kind === "s") {
-                selection[r.mode] = r.profile_id === undefined ? "" : r.profile_id;
-            } else if (r.kind === "m") {
-                if (r.name === "seeded" && r.payload === "1")
-                    seeded = true;
-            } else {
-                rows.push({
-                    id: String(r.id || ""),
-                    mode: String(r.mode || ""),
-                    name: String(r.name || ""),
-                    position: r.position | 0
-                });
-            }
+        for (const r of data.rows || []) {
+            rows.push({
+                id: String(r.id || ""),
+                mode: String(r.mode || ""),
+                name: String(r.name || ""),
+                position: r.position | 0
+            });
         }
-        rows.sort((a, b) => a.mode === b.mode
-            ? a.position - b.position : a.mode < b.mode ? -1 : 1);
+        const selection = {};
+        for (const mode in data.selection || {})
+            selection[mode] = String(data.selection[mode] || "");
+        const seeded = data.seeded === true;
         // Keep the cached payloads of rows that still exist; nothing else is
         // ever dropped by a reload (a cached payload is refreshed by our own
         // writes and by nothing else).
@@ -254,47 +183,18 @@ Singleton {
     function ensureValues(id, apply) {
         if (id === "" || root.hasValues(id) || !root.byId(id))
             return;
-        if (!root._fetches.some(f => f.id === id))
-            root._fetches = root._fetches.concat([{ id: id, apply: !!apply }]);
-        root.pumpFetch();
+        Store.call("profiles.payload", { id: id },
+            d => root.gotPayload(id, apply, d));
     }
 
-    function pumpFetch() {
-        if (root._fetching || root._fetches.length === 0)
-            return;
-        root._fetching = true;
-        root._fetchCurrent = root._fetches[0];
-        root._fetches = root._fetches.slice(1);
-        root._fetchText = "";
-        fetchProc.command = ["sqlite3", "-cmd", ".timeout 3000", "-json",
-            root.dbPath, "SELECT payload FROM profiles WHERE id="
-            + root.sqlQuote(root._fetchCurrent.id) + ";"];
-        fetchProc.running = true;
-    }
-
-    function gotPayload() {
-        const f = root._fetchCurrent;
-        root._fetchCurrent = null;
-        root._fetching = false;
-        if (f) {
-            let values = {};
-            try {
-                const data = JSON.parse(String(root._fetchText).trim() || "[]");
-                const raw = data.length > 0 ? data[0].payload : "{}";
-                values = JSON.parse(raw || "{}");
-            } catch (e) {
-                values = {};
-            }
-            if (!values || typeof values !== "object")
-                values = {};
-            const next = Object.assign({}, root.payloads);
-            next[f.id] = values;
-            root.payloads = next;
-            const p = root.byId(f.id);
-            if (f.apply && p)
-                root.applyValues(values, p.mode);
-        }
-        root.pumpFetch();
+    function gotPayload(id, apply, d) {
+        const values = d.payload && typeof d.payload === "object" ? d.payload : {};
+        const next = Object.assign({}, root.payloads);
+        next[id] = values;
+        root.payloads = next;
+        const p = root.byId(id);
+        if (apply && p)
+            root.applyValues(values, p.mode);
     }
 
     // ── defaults (a mode with no profile) ────────────────────────────────
@@ -460,9 +360,7 @@ Singleton {
         const sel = Object.assign({}, root.selection);
         sel[p.mode] = p.id;
         root.selection = sel;
-        root.queue("INSERT INTO profile_selection (mode,profile_id) VALUES ("
-            + root.sqlQuote(p.mode) + "," + root.sqlQuote(p.id)
-            + ") ON CONFLICT(mode) DO UPDATE SET profile_id=excluded.profile_id;");
+        Store.call("profiles.select", { mode: p.mode, id: p.id });
         if (root.hasValues(id)) {
             root.applyValues(root.valuesOf(id), p.mode);
             return;
@@ -489,7 +387,7 @@ Singleton {
         const payloads = Object.assign({}, root.payloads);
         payloads[id] = values;
         root.payloads = payloads;
-        root.queue(root.upsertSql(p));
+        Store.call("profiles.put", root.putArgs(p));
         return id;
     }
 
@@ -501,11 +399,10 @@ Singleton {
             return;
         root.rows = root.rows.filter(r => r.id !== id);
         root._dirty = root._dirty.filter(x => x !== id);
-        root._fetches = root._fetches.filter(f => f.id !== id);
         const payloads = Object.assign({}, root.payloads);
         delete payloads[id];
         root.payloads = payloads;
-        root.queue("DELETE FROM profiles WHERE id=" + root.sqlQuote(id) + ";");
+        Store.call("profiles.delete", { id: id }, d => root.reload());
     }
 
     function rename(id, name) {
@@ -589,28 +486,16 @@ Singleton {
         root.setValue(id, "barLayout", layout);
     }
 
-    // ── DB writes (debounced, serialized) ────────────────────────────────
-    function upsertSql(p) {
-        const head = "INSERT INTO profiles (id,mode,name,position,payload,updated_at) VALUES (";
-        const tail = ") ON CONFLICT(id) DO UPDATE SET name=excluded.name,"
-            + "position=excluded.position,payload=excluded.payload,"
-            + "updated_at=excluded.updated_at;";
-        if (!root.hasValues(p.id)) {
-            // Rename-only write for a payload that was never fetched (the panel
-            // never loads one): DO NOT write the empty cache back over it.
-            return head
-                + [root.sqlQuote(p.id), root.sqlQuote(p.mode),
-                    root.sqlQuote(p.name), p.position | 0, "'{}'",
-                    Date.now()].join(",")
-                + ") ON CONFLICT(id) DO UPDATE SET name=excluded.name,"
-                + "position=excluded.position,"
-                + "updated_at=excluded.updated_at;";
-        }
-        return head
-            + [root.sqlQuote(p.id), root.sqlQuote(p.mode), root.sqlQuote(p.name),
-                p.position | 0, root.sqlQuote(JSON.stringify(root.valuesOf(p.id))),
-                Date.now()].join(",")
-            + tail;
+    // ── DB writes (debounced) ────────────────────────────────────────────
+    // No queue any more: the store serializes on its own connection, so a
+    // write is one call and the reload happens when the last one answers.
+    function putArgs(p) {
+        const args = { id: p.id, mode: p.mode, name: p.name, position: p.position | 0 };
+        // Absent payload = rename/reorder only: the editor never fetched this
+        // row, and writing the empty cache back would erase it.
+        if (root.hasValues(p.id))
+            args.payload = root.valuesOf(p.id);
+        return args;
     }
 
     function markDirty(id) {
@@ -624,37 +509,19 @@ Singleton {
             return;
         const ids = root._dirty;
         root._dirty = [];
+        let pending = 0;
         for (const id of ids) {
             const p = root.byId(id);
-            if (p)
-                root.queue(root.upsertSql(p));
+            if (!p)
+                continue;
+            pending++;
+            Store.call("profiles.put", root.putArgs(p), d => {
+                if (--pending === 0)
+                    root.reload();
+            });
         }
-    }
-
-    function queue(sql) {
-        root._queue = root._queue.concat([sql]);
-        root.pump();
-    }
-
-    function pump() {
-        if (root._writing)
-            return;
-        // Unsaved row edits go in BEFORE the reload, never after: a reload
-        // that ran while `_dirty` still held them would replace the in-memory
-        // rows with the older DB copy and the debounced flush would then write
-        // that older copy back.
-        if (root._queue.length === 0 && root._dirty.length > 0) {
-            root.flush();
-            return;
-        }
-        if (root._queue.length === 0) {
+        if (pending === 0)
             root.reload();
-            return;
-        }
-        root._writing = true;
-        writeProc.command = ["sqlite3", "-cmd", ".timeout 3000", root.dbPath,
-            root._queue[0]];
-        writeProc.running = true;
     }
 
     Timer {
@@ -662,42 +529,6 @@ Singleton {
         interval: 250
         repeat: false
         onTriggered: root.flush()
-    }
-
-    Process {
-        id: writeProc
-        running: false
-        onExited: {
-            root._writing = false;
-            root._queue = root._queue.slice(1);
-            root.pump();
-        }
-    }
-
-    Process {
-        id: loadProc
-        running: false
-        command: ["true"]
-        stdout: StdioCollector {
-            onStreamFinished: root.gotRows(this.text)
-        }
-        onExited: {
-            root._reloading = false;
-            if (root._reloadPending) {
-                root._reloadPending = false;
-                root.reload();
-            }
-        }
-    }
-
-    // One profile's payload, only when it is needed (selection / editor).
-    Process {
-        id: fetchProc
-        running: false
-        stdout: StdioCollector {
-            onStreamFinished: root._fetchText = this.text
-        }
-        onExited: root.gotPayload()
     }
 
     // ── first-run seeding + migration of the old decor word ──────────────
@@ -718,58 +549,47 @@ Singleton {
         return v;
     }
 
-    function seedSql() {
+    function seedArgs() {
         const decor = root._decor === "square" ? "square" : "rounded";
         const names = {
             "power-saver": ["ultra power saver", "moderate"],
             "balanced": ["productivity", "normal"],
             "performance": ["ultra performance", "smooth"]
         };
-        const parts = [];
+        const profiles = [];
+        const selection = {};
         for (const mode of ["power-saver", "balanced", "performance"]) {
             const order = decor === "square" ? [true, false] : [false, true];
             for (let i = 0; i < order.length; i++) {
                 const square = order[i];
-                const id = "seed-" + mode + "-" + (square ? "square" : "rounded");
-                parts.push("INSERT OR REPLACE INTO profiles "
-                    + "(id,mode,name,position,payload,updated_at) VALUES ("
-                    + [root.sqlQuote(id), root.sqlQuote(mode),
-                        root.sqlQuote(names[mode][square ? 0 : 1]), i,
-                        root.sqlQuote(JSON.stringify(root.presetValues(mode, square))),
-                        Date.now()].join(",") + ");");
+                profiles.push({
+                    id: "seed-" + mode + "-" + (square ? "square" : "rounded"),
+                    mode: mode,
+                    name: names[mode][square ? 0 : 1],
+                    position: i,
+                    payload: root.presetValues(mode, square)
+                });
             }
             // The migrated old choice is both first (mode switch) and selected.
-            parts.push("INSERT OR REPLACE INTO profile_selection (mode,profile_id) VALUES ("
-                + root.sqlQuote(mode) + ","
-                + root.sqlQuote("seed-" + mode + "-" + decor) + ");");
+            selection[mode] = "seed-" + mode + "-" + decor;
         }
-        parts.push("INSERT OR REPLACE INTO profile_meta (key,value) VALUES ('seeded','1');");
-        return parts.join("");
+        return { profiles: profiles, selection: selection };
     }
 
     function seed() {
-        // `_seedFailed` stops a read-only/failed DB from re-forking sqlite3 on
-        // every reload: one attempt per shell run is enough.
-        if (root._seeding || root._seeded || root._seedFailed
-                || !root._decorReady)
+        // `_seeding` is never cleared on a FAILED call (Store drops the
+        // callback), so a broken DB gets one attempt per shell run instead of
+        // retrying on every reload.
+        if (root._seeding || root._seeded || !root._decorReady)
             return;
         root._seeding = true;
-        seedProc.command = ["sqlite3", "-cmd", ".timeout 3000", root.dbPath,
-            root.seedSql()];
-        seedProc.running = true;
-    }
-
-    Process {
-        id: seedProc
-        running: false
-        onExited: {
+        Store.call("profiles.seed", root.seedArgs(), d => {
             root._seeding = false;
-            root._seedFailed = root.exitCode !== 0;
-            root._seeded = true;
+            root._seeded = d.ok === true;
             // The decoration word is dead: profiles own the look now.
             rmProc.running = true;
             root.reload();
-        }
+        });
     }
 
     Process {
@@ -778,9 +598,13 @@ Singleton {
         command: ["rm", "-f", root.decorPath]
     }
 
+    // Legacy one-shot migration input (~/.cache/power-decor, deleted right
+    // after the first seed). Absent on every later boot, which is not an error
+    // worth a warning.
     FileView {
         id: decorView
         path: root.decorPath
+        printErrors: false
         onLoaded: root.gotDecor(this.text())
         onLoadFailed: root.gotDecor("")
     }

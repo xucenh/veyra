@@ -24,8 +24,6 @@ import Quickshell.Io
 Singleton {
     id: root
 
-    readonly property string dbPath: Quickshell.env("HOME") + "/.config/quickshell/quickshell.db"
-
     property var db: ({})
     property var live: []
     property var draft: []
@@ -54,10 +52,6 @@ Singleton {
 
     function fmtHz(hz: real): string {
         return parseFloat(Number(hz).toFixed(2)).toString();
-    }
-
-    function esc(s: string): string {
-        return String(s ?? "").replace(/'/g, "''");
     }
 
     function logical(e): var {
@@ -336,21 +330,19 @@ Singleton {
     function saveAll(): void {
         if (root.draft.length === 0)
             return;
-        const ts = Math.floor(Date.now() / 1000);
-        const stmts = [];
+        const rows = [];
         for (const e of root.draft) {
             root.db[e.key] = {
+                key: e.key,
                 name: e.name, description: e.description,
                 make: e.make, model: e.model, serial: e.serial,
                 width: e.width, height: e.height, refresh: e.refresh, scale: e.scale,
                 x: e.x, y: e.y, is_default: e.isDefault ? 1 : 0
             };
-            stmts.push("INSERT OR REPLACE INTO displays (key,name,description,make,model,serial,width,height,refresh,scale,x,y,is_default,updated_at) VALUES ('"
-                + root.esc(e.key) + "','" + root.esc(e.name) + "','" + root.esc(e.description) + "','" + root.esc(e.make) + "','" + root.esc(e.model) + "','" + root.esc(e.serial) + "',"
-                + e.width + "," + e.height + "," + e.refresh + "," + e.scale + "," + e.x + "," + e.y + "," + (e.isDefault ? 1 : 0) + "," + ts + ");");
+            rows.push(root.db[e.key]);
         }
-        writeProc.sql = stmts.join("");
-        writeProc.running = true;
+        // One store call for every monitor (one transaction there).
+        Store.call("displays.save", { rows: rows });
         root.applyEntries(root.draft);
         root.dirty = false;
         root.revision++;
@@ -437,7 +429,7 @@ Singleton {
             return;
         }
         root._bootStarted = true;
-        bootProc.running = true;
+        Store.call("displays.load", {}, d => root.gotRows(d));
     }
 
     Component.onCompleted: Qt.callLater(root.boot)
@@ -468,32 +460,11 @@ Singleton {
         }
     }
 
-    // Schema + stored rows in ONE sqlite3 fork (was two chained processes).
-    // Both statements are idempotent; `-json` only emits the SELECT result.
-    Process {
-        id: bootProc
-        running: false
-        command: ["sqlite3", "-json", root.dbPath,
-            "CREATE TABLE IF NOT EXISTS displays(key TEXT PRIMARY KEY,name TEXT,description TEXT,make TEXT,model TEXT,serial TEXT,width INTEGER,height INTEGER,refresh REAL,scale REAL,x INTEGER,y INTEGER,is_default INTEGER,updated_at INTEGER);"
-            + "SELECT key,name,description,make,model,serial,width,height,refresh,scale,x,y,is_default FROM displays;"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const t = this.text.trim();
-                const rows = t === "" ? [] : JSON.parse(t);
-                const map = {};
-                for (const r of rows)
-                    map[r.key] = r;
-                root.db = map;
-                root._autoApply = root._firstBoot;
-                root._firstBoot = false;
-                root.refresh(root._autoApply);
-            }
-        }
-    }
-
-    Process {
-        id: writeProc
-        property string sql: ""
-        command: ["sqlite3", root.dbPath, sql]
+    function gotRows(d: var): void {
+        const map = d.rows || {};
+        root.db = map;
+        root._autoApply = root._firstBoot;
+        root._firstBoot = false;
+        root.refresh(root._autoApply);
     }
 }
