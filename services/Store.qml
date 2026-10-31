@@ -11,7 +11,12 @@ import Quickshell.Io
 // DB files, builds SQL or escapes strings.
 //
 //   Store.call("profiles.load", {}, d => ...)
+//   Store.rpc("mime.index", {}, d => ...)   // same socket, non-SQL op
+//   Store.on("profiles", d => ...)   // pushed snapshot, see below
 //
+// Writes the store debounces answer `{queued:true}` immediately and deliver
+// their result as a PUSH (`store\t<kind>\t<json>`), which is what `Store.on`
+// registers for — that is why no caller re-reads after a write.
 // Ops are handled in the daemon, so a reply can never be out of order with a
 // write issued later on the same connection.
 Singleton {
@@ -29,12 +34,51 @@ Singleton {
     // the daemon is still starting).
     property var _pending: ({})
     property int _nextId: 0
+    // kind -> handler. A singleton lives for the shell's lifetime, so nothing
+    // ever unregisters.
+    property var _handlers: ({})
+
+    function on(kind, cb) {
+        const next = Object.assign({}, root._handlers);
+        next[kind] = cb;
+        root._handlers = next;
+    }
+
+    // `store\t<kind>\t<json>`: the daemon pushed an event (a debounced write
+    // that landed). Unknown kinds are ignored, not warned about.
+    function _event(line) {
+        const body = line.slice(6);
+        const sep = body.indexOf("\t");
+        const kind = sep < 0 ? body : body.slice(0, sep);
+        const cb = root._handlers[kind];
+        if (!cb)
+            return;
+        let data = {};
+        try {
+            data = JSON.parse(sep < 0 ? "{}" : body.slice(sep + 1));
+        } catch (e) {
+            console.warn("Store: bad event: " + e);
+            return;
+        }
+        cb(data);
+    }
 
     function call(op, args, cb) {
-        const id = ++root._nextId;
         // `store.` is the wire namespace: the daemon only routes prefixed ops
         // here, so a typo can never fall into `settings.set` or another handler.
-        const line = "call\t" + id + "\tstore." + op + "\t" + JSON.stringify(args || {}) + "\n";
+        root._send("store.", op, args, cb);
+    }
+
+    // Ops that are not SQL but ride this same client — one socket, one retry,
+    // one reply router (`mime.index`, `mime.setDefault`, …). The caller names
+    // its own namespace.
+    function rpc(op, args, cb) {
+        root._send("", op, args, cb);
+    }
+
+    function _send(ns, op, args, cb) {
+        const id = ++root._nextId;
+        const line = "call\t" + id + "\t" + ns + op + "\t" + JSON.stringify(args || {}) + "\n";
         const next = Object.assign({}, root._pending);
         next[id] = { line: line, cb: cb };
         root._pending = next;
@@ -90,6 +134,8 @@ Singleton {
             onRead: line => {
                 if (line.startsWith("ret\t"))
                     root._settle(line);
+                else if (line.startsWith("store\t"))
+                    root._event(line);
                 else if (line.startsWith("err\t"))
                     console.warn("Store: " + line.slice(4));
             }

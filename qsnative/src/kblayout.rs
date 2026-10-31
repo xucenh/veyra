@@ -300,13 +300,12 @@ extern "C" {
 
 const POLLIN: c_short = 0x0001;
 
-fn poll_readable(fd: c_int, timeout_ms: i32) -> bool {
-    let mut pfd = PollFd {
-        fd,
-        events: POLLIN,
-        revents: 0,
-    };
-    unsafe { poll(&mut pfd, 1, timeout_ms) > 0 && pfd.revents & POLLIN != 0 }
+/// Block until one of `fds` speaks, or `timeout_ms` (-1 = forever).
+fn poll_any(fds: &mut [PollFd], timeout_ms: i32) -> bool {
+    if fds.is_empty() {
+        return false;
+    }
+    unsafe { poll(fds.as_mut_ptr(), fds.len() as c_ulong, timeout_ms) > 0 }
 }
 
 /// Accept pending clients + answer `ping` with `pong`. Nonblocking reads, so
@@ -428,7 +427,28 @@ pub fn daemon() -> Result<(), String> {
         }
 
         let fd = hypr.as_ref().unwrap().as_raw_fd();
-        if !poll_readable(fd, 500) {
+        // Watch the shell's clients too, then block: hyprland events and client
+        // commands are the only two things that can change anything here, so a
+        // 500 ms tick would just be a wakeup with no work behind it.
+        let mut fds = vec![PollFd {
+            fd,
+            events: POLLIN,
+            revents: 0,
+        }];
+        for c in &clients {
+            fds.push(PollFd {
+                fd: c.as_raw_fd(),
+                events: POLLIN,
+                revents: 0,
+            });
+        }
+        if !poll_any(&mut fds, -1) {
+            continue;
+        }
+        let hypr_ready = fds[0].revents & POLLIN != 0;
+        if !hypr_ready {
+            // A client command only: `serve_clients` at the top of the loop
+            // answers it, nothing to read from hyprland.
             continue;
         }
 

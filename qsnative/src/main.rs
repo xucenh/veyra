@@ -12,9 +12,12 @@ mod clipboard;
 mod colors;
 mod control;
 mod kblayout;
+mod mime;
+mod mullvad;
 mod nightlight;
 mod settings;
 mod store;
+mod wallpapers;
 mod watch;
 
 const WALLPAPER_REL: &str = ".config/quickshell/wallpaper.state";

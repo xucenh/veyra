@@ -102,11 +102,15 @@ Singleton {
     // ── Usage history (SQLite) ──
     // Launches are counted per application id and persisted by the qsnative
     // store (no SQL or path in QML). With no query the launcher lists the used
-    // apps first, most-used first, then the rest alphabetically.
+    // apps first, MOST LAUNCHES first (firefox 12 > telegram 11 > chrome 8),
+    // then the rest alphabetically. Recency is only a TIEBREAK for equal counts
+    // — it must never lift a less-used app above a more-used one.
     property var usageById: ({})
+    // id -> last launch (ms since epoch), same source as usageById.
+    property var usageLast: ({})
 
-    // Empty-query list: used apps by descending count (ties: name), then the
-    // untouched apps in their existing alphabetical order.
+    // Empty-query list: used apps by descending count (ties: most recent first,
+    // then name), then the untouched apps in their existing alphabetical order.
     function rankedApps() {
         const used = [];
         const rest = [];
@@ -117,6 +121,7 @@ Singleton {
                 rest.push(e);
         }
         used.sort((a, b) => (root.usageById[b.id] || 0) - (root.usageById[a.id] || 0)
+            || (root.usageLast[b.id] || 0) - (root.usageLast[a.id] || 0)
             || (a.name || a.id).toLowerCase().localeCompare((b.name || b.id).toLowerCase()));
         return used.concat(rest);
     }
@@ -127,6 +132,9 @@ Singleton {
         const next = Object.assign({}, root.usageById);
         next[id] = (next[id] || 0) + 1;
         root.usageById = next;
+        const stamps = Object.assign({}, root.usageLast);
+        stamps[id] = Date.now();
+        root.usageLast = stamps;
 
         Store.call("launcher.bump", { app_id: id });
     }
@@ -406,9 +414,11 @@ Singleton {
         launchWatchTimer.restart();
     }
 
-    // Usage counts live in the shared DB, owned by the qsnative store. Read
-    // only when the launcher is first opened (boot used to pay for it before
-    // the bar was visible).
+    // Usage counts live in the shared DB, owned by the qsnative store. Read at
+    // Startup.warm: the store call is queued while the daemon socket is still
+    // down and re-sent on connect, so it costs the first frames nothing, but the
+    // list is already ranked the first time the panel opens instead of sorting
+    // itself seconds later.
     function ensureUsageSchema() {
         Store.call("launcher.usage", {}, d => root.applyUsage(d));
     }
@@ -420,9 +430,20 @@ Singleton {
             const n = counts[id];
             map[id] = typeof n === "number" ? n : 0;
         }
+        const stamps = ({});
+        const last = d.last || {};
+        for (const id in last) {
+            const t = last[id];
+            stamps[id] = typeof t === "number" ? t : 0;
+        }
         root.usageById = map;
-        root.refilter();
+        root.usageLast = stamps;
     }
+
+    // A bump anywhere (this shell's optimistic copy already applied, a second
+    // launcher, …) republishes the committed table; follow it so the order is
+    // always the DB's, never a drifting local tally.
+    Component.onCompleted: Store.on("usage", d => root.applyUsage(d))
 
     // `DesktopEntries.applications` fills in one entry at a time and notifies
     // per entry, so rebuilding directly would re-sort and re-fork fzf hundreds
@@ -435,7 +456,8 @@ Singleton {
     }
 
     // The launcher's boot work (desktop-entry index build, sqlite usage read,
-    // terminal lookup) is deferred to the first panel open. The index stays
+    // terminal lookup) runs at Startup.warm and again on the first panel open
+    // (idempotent), so the panel never shows an unranked list. The index stays
     // reactive through onAppsChanged, so an app installed while the shell runs
     // still appears without any extra rescan here.
     property bool _readyStarted: false
@@ -462,7 +484,7 @@ Singleton {
         target: Startup
         function onWarmChanged() {
             if (Startup.warm)
-                root.ensureTerminal();
+                root.ensureReady();
         }
     }
 
@@ -474,4 +496,5 @@ Singleton {
             rebuildTimer.restart();
     }
     onUsageByIdChanged: root.refilter()
+    onUsageLastChanged: root.refilter()
 }

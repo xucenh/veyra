@@ -79,7 +79,6 @@ Singleton {
     property var selection: ({})
     property bool loaded: false
 
-    property var _dirty: []
     property bool _seeding: false
     property bool _seeded: false
     property string _pendingMode: ""
@@ -94,6 +93,10 @@ Singleton {
     function reload() {
         Store.call("profiles.load", {}, d => root.gotRows(d));
     }
+
+    // A debounced write answers `queued`; the truth arrives as this push, so a
+    // write never needs a re-read. Registered once (singleton lifetime).
+    Component.onCompleted: Store.on("profiles", d => root.gotRows(d))
 
     function gotRows(data) {
         const rows = [];
@@ -398,11 +401,10 @@ Singleton {
         if (!p || root.isActive(id))
             return;
         root.rows = root.rows.filter(r => r.id !== id);
-        root._dirty = root._dirty.filter(x => x !== id);
         const payloads = Object.assign({}, root.payloads);
         delete payloads[id];
         root.payloads = payloads;
-        Store.call("profiles.delete", { id: id }, d => root.reload());
+        Store.call("profiles.delete", { id: id }, d => root.gotRows(d));
     }
 
     function rename(id, name) {
@@ -412,7 +414,7 @@ Singleton {
             return;
         root.rows = root.rows.map(r => r.id === id
             ? Object.assign({}, r, { name: t }) : r);
-        root.markDirty(id);
+        root.persist(id);
     }
 
     function setValue(id, key, value) {
@@ -460,7 +462,7 @@ Singleton {
         const payloads = Object.assign({}, root.payloads);
         payloads[id] = values;
         root.payloads = payloads;
-        root.markDirty(id);
+        root.persist(id);
         // Live preview only for the ACTIVE profile of the RUNNING mode;
         // editing any other row is a pure DB edit.
         if (root.isLive(id))
@@ -486,9 +488,10 @@ Singleton {
         root.setValue(id, "barLayout", layout);
     }
 
-    // ── DB writes (debounced) ────────────────────────────────────────────
-    // No queue any more: the store serializes on its own connection, so a
-    // write is one call and the reload happens when the last one answers.
+    // ── DB writes ────────────────────────────────────────────────────────
+    // No queue, no timer: the store's writer thread coalesces repeated writes of
+    // the same row inside its own debounce window and pushes the snapshot back,
+    // so one change is one call and nothing here tracks dirty state.
     function putArgs(p) {
         const args = { id: p.id, mode: p.mode, name: p.name, position: p.position | 0 };
         // Absent payload = rename/reorder only: the editor never fetched this
@@ -498,37 +501,10 @@ Singleton {
         return args;
     }
 
-    function markDirty(id) {
-        if (root._dirty.indexOf(id) < 0)
-            root._dirty = root._dirty.concat([id]);
-        flushTimer.restart();
-    }
-
-    function flush() {
-        if (root._dirty.length === 0)
-            return;
-        const ids = root._dirty;
-        root._dirty = [];
-        let pending = 0;
-        for (const id of ids) {
-            const p = root.byId(id);
-            if (!p)
-                continue;
-            pending++;
-            Store.call("profiles.put", root.putArgs(p), d => {
-                if (--pending === 0)
-                    root.reload();
-            });
-        }
-        if (pending === 0)
-            root.reload();
-    }
-
-    Timer {
-        id: flushTimer
-        interval: 250
-        repeat: false
-        onTriggered: root.flush()
+    function persist(id) {
+        const p = root.byId(id);
+        if (p)
+            Store.call("profiles.put", root.putArgs(p));
     }
 
     // ── first-run seeding + migration of the old decor word ──────────────
@@ -585,10 +561,10 @@ Singleton {
         root._seeding = true;
         Store.call("profiles.seed", root.seedArgs(), d => {
             root._seeding = false;
-            root._seeded = d.ok === true;
+            root._seeded = d.seeded === true;
             // The decoration word is dead: profiles own the look now.
             rmProc.running = true;
-            root.reload();
+            root.gotRows(d);
         });
     }
 

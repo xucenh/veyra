@@ -10,6 +10,7 @@
 //! Wire format, one line per message, `op\tpayload`:
 //!   shell -> daemon   `ping` | `settings.set\t<json>` | `wallpaper.set\t<path>`
 //!                     `call\t<id>\tstore.<op>\t<json>` (reply `ret`)
+//!                     `call\t<id>\twallpapers.scan` (async, see `serve`)
 //!   daemon -> shell   `ok` | `pong` | `err\t<msg>` | `state\t<json>`
 //!                     `colors\t<json>` | `ret\t<id>\t<json>`
 //!
@@ -23,6 +24,7 @@
 
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -119,6 +121,23 @@ fn handle(line: &str, hub: &Hub) -> String {
             Ok(v) => v,
             Err(e) => serde_json::json!({ "error": e }).to_string(),
         },
+        // The MIME index and the `mimeapps.list` writes ride the same
+        // request/response client (`Store.rpc`) but do their own work on this
+        // connection's thread: the index reads ~1100 files and must never sit
+        // on the store's writer thread.
+        op if op.starts_with("mime.") => match crate::mime::dispatch(&op["mime.".len()..], payload) {
+            Ok(v) => v,
+            Err(e) => serde_json::json!({ "error": e }).to_string(),
+        },
+        // `wallpapers.cancel` (the picker closing). `scan` is answered on its
+        // own thread by `serve` — it forks ImageMagick per file and must never
+        // block the connection that also carries `wallpaper.set`.
+        op if op.starts_with("wallpapers.") => {
+            match crate::wallpapers::dispatch(&op["wallpapers.".len()..], payload) {
+                Ok(v) => v,
+                Err(e) => serde_json::json!({ "error": e }).to_string(),
+            }
+        }
         other => format!("err\tunknown op {other:?}"),
     }
 }
@@ -149,10 +168,13 @@ fn serve(stream: UnixStream, hub: Arc<Hub>) {
     let Ok(mut writer) = stream.try_clone() else {
         return;
     };
-    lock(&hub.clients).push(match stream.try_clone() {
+    let push_clone = match stream.try_clone() {
         Ok(c) => c,
         Err(_) => return,
-    });
+    };
+    // Identity for the deregister below: the fd is unique among live clients.
+    let reg_fd = push_clone.as_raw_fd();
+    lock(&hub.clients).push(push_clone);
     // A shell that connected after the last matugen run (or before the daemon
     // existed) gets the current palette immediately instead of waiting for the
     // next change.
@@ -160,6 +182,10 @@ fn serve(stream: UnixStream, hub: Arc<Hub>) {
         let _ = writer.write_all(format!("colors\t{colors}\n").as_bytes());
         let _ = writer.flush();
     }
+    // Shared because a long op (a wallpaper scan) answers from its own thread;
+    // `ret\t<id>` is already how the shell matches replies, so a late one is
+    // legal and several ops may be in flight.
+    let writer = Arc::new(Mutex::new(writer));
     let reader = BufReader::new(stream);
     for line in reader.lines() {
         let Ok(line) = line else { break };
@@ -172,21 +198,59 @@ fn serve(stream: UnixStream, hub: Arc<Hub>) {
         let reply = match line.strip_prefix("call\t") {
             Some(rest) => {
                 let (id, cmd) = rest.split_once('\t').unwrap_or((rest, ""));
+                let (op, args) = cmd.split_once('\t').unwrap_or((cmd, ""));
+                // A wallpaper scan forks ImageMagick per file and waits for the
+                // whole folder; a mullvad op forks the CLI and may wait for the
+                // network (`relay update`) or for a click (`pick-window`). Both
+                // run off this thread so `wallpaper.set` / `settings.set` on the
+                // same socket are never queued behind them, and both answer
+                // whenever they finish.
+                let job: Option<Box<dyn FnOnce() -> String + Send>> = if op == "wallpapers.scan" {
+                    let args = args.to_string();
+                    Some(Box::new(move || {
+                        crate::wallpapers::dispatch("scan", &args)
+                            .unwrap_or_else(|e| serde_json::json!({ "error": e }).to_string())
+                    }))
+                } else if let Some(sub) = op.strip_prefix("mullvad.") {
+                    let args = args.to_string();
+                    let sub = sub.to_string();
+                    Some(Box::new(move || {
+                        crate::mullvad::dispatch(&sub, &args)
+                            .unwrap_or_else(|e| serde_json::json!({ "error": e }).to_string())
+                    }))
+                } else {
+                    None
+                };
+                if let Some(job) = job {
+                    let out = writer.clone();
+                    let id = id.to_string();
+                    thread::spawn(move || {
+                        let body = job();
+                        let mut w = lock(&out);
+                        let _ = w
+                            .write_all(format!("ret\t{id}\t{body}").as_bytes())
+                            .and_then(|_| w.write_all(b"\n"))
+                            .and_then(|_| w.flush());
+                    });
+                    continue;
+                }
                 format!("ret\t{id}\t{}", handle(cmd, &hub))
             }
             None => handle(line, &hub),
         };
-        if writer
-            .write_all(reply.as_bytes())
-            .and_then(|_| writer.write_all(b"\n"))
-            .and_then(|_| writer.flush())
+        let mut w = lock(&writer);
+        if w.write_all(reply.as_bytes())
+            .and_then(|_| w.write_all(b"\n"))
+            .and_then(|_| w.flush())
             .is_err()
         {
             break;
         }
     }
-    // No explicit deregistration: the next broadcast prunes a client whose
-    // socket is gone (write error), which is the only moment it matters.
+    // Deregister BEFORE the streams drop: otherwise every dead connection sits
+    // in `clients` (one leaked fd each, ~200 after an afternoon of restarts)
+    // until the next push happens to prune it.
+    lock(&hub.clients).retain(|c| c.as_raw_fd() != reg_fd);
 }
 
 /// Binds the control socket and serves every shell that connects. Runs as its
@@ -212,6 +276,19 @@ pub fn daemon() -> Result<(), String> {
     {
         let hub = hub.clone();
         thread::spawn(move || colors_watch(hub));
+    }
+    {
+        // Store events (`store\t<kind>\t<json>`) ride the same connection: a
+        // debounced write flushes after the shell asked, so its result can only
+        // be a push.
+        let hub = hub.clone();
+        crate::store::set_push(move |line| hub.push(line));
+    }
+    // Same for the Mullvad adapter: state + relay model pushes on the socket the
+    // shell already holds.
+    {
+        let hub = hub.clone();
+        crate::mullvad::set_push(Box::new(move |line| hub.push(line)));
     }
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
@@ -285,7 +362,10 @@ mod tests {
         // Store ops ride the same socket inside the `call` envelope: the reply
         // carries the caller's id and a JSON body (this is what Store.qml
         // writes, so the shell cannot drift from the daemon).
-        assert_eq!(ask("call\t7\tstore.launcher.usage\t{}"), "ret\t7\t{\"counts\":{}}");
+        assert_eq!(
+            ask("call\t7\tstore.launcher.usage\t{}"),
+            "ret\t7\t{\"counts\":{},\"last\":{}}"
+        );
         assert!(ask("call\t8\tstore.bogus\t{}").starts_with("ret\t8\t{\"error\""));
         drop(ask);
 

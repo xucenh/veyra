@@ -11,10 +11,20 @@
 //!
 //! Two DBs are separately saved in the same folder, so one shell write never
 //! waits on a notification insert.
+//!
+//! ONE writer thread owns every statement: `dispatch` posts a job and waits for
+//! its reply, so callers stay synchronous and the DB is touched from exactly
+//! one thread. The debounce lives here too (`DEBOUNCE`), not in QML: repeated
+//! `profiles.put` of the SAME id inside the window collapse into one row write
+//! in one transaction, and the resulting snapshot is PUSHED to the shell
+//! (`store\tprofiles\t{rows,selection,seeded}`), so no caller has to re-read the
+//! DB to learn what its write did. A failed flush is logged, not pushed: the
+//! `put` already answered `queued`.
 
 use std::fs;
 use std::path::PathBuf;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
 use rusqlite::Connection;
@@ -117,27 +127,170 @@ fn real(v: &Value, key: &str) -> f64 {
 }
 
 // ── dispatch ─────────────────────────────────────────────────────────────
+/// Quiet window after the last coalesced write. Same 250 ms the QML debounce
+/// used, now owned by the writer thread instead of every consumer.
+const DEBOUNCE: Duration = Duration::from_millis(250);
+
+struct Job {
+    op: String,
+    args: Value,
+    reply: Sender<Result<String, String>>,
+}
+
+static WRITER: OnceLock<Sender<Job>> = OnceLock::new();
+static PUSH: OnceLock<Mutex<Option<Box<dyn Fn(&str) + Send>>>> = OnceLock::new();
+
+/// Where `store\t…` events go. Set once by `control::daemon` (the control
+/// socket); a store with no sink (a one-shot CLI, a test) simply pushes
+/// nowhere.
+pub fn set_push(f: impl Fn(&str) + Send + 'static) {
+    let slot = PUSH.get_or_init(|| Mutex::new(None));
+    *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(f));
+}
+
+fn push(line: &str) {
+    let Some(slot) = PUSH.get() else { return };
+    if let Some(f) = slot.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        f(line);
+    }
+}
+
+fn writer() -> &'static Sender<Job> {
+    WRITER.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<Job>();
+        std::thread::spawn(move || run_writer(rx));
+        tx
+    })
+}
+
+/// Posts a job to the writer thread and waits for its answer. Ops are answered
+/// in order, so a write issued later can never overtake an earlier one.
 pub fn dispatch(op: &str, args: &str) -> Result<String, String> {
     let a: Value = if args.trim().is_empty() {
         json!({})
     } else {
         serde_json::from_str(args).map_err(|e| format!("bad args: {}", e))?
     };
+    let (tx, rx) = mpsc::channel();
+    writer()
+        .send(Job {
+            op: op.to_string(),
+            args: a,
+            reply: tx,
+        })
+        .map_err(|e| format!("store writer: {}", e))?;
+    rx.recv().map_err(|e| format!("store writer: {}", e))?
+}
+
+fn run_writer(rx: Receiver<Job>) {
+    // Coalesced `profiles.put` args, one entry per profile id.
+    let mut pending: Vec<Value> = Vec::new();
+    loop {
+        let job = if pending.is_empty() {
+            match rx.recv() {
+                Ok(j) => j,
+                Err(_) => return,
+            }
+        } else {
+            match rx.recv_timeout(DEBOUNCE) {
+                Ok(j) => j,
+                Err(RecvTimeoutError::Timeout) => {
+                    flush_puts(&mut pending);
+                    continue;
+                }
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+        };
+        let Job { op, args, reply } = job;
+        match op.as_str() {
+            // The newest write of a row wins; the reply is immediate because
+            // the truth arrives as a pushed snapshot.
+            "profiles.put" => {
+                let id = text(&args, "id");
+                match pending.iter_mut().find(|p| text(p, "id") == id) {
+                    Some(slot) => *slot = args,
+                    None => pending.push(args),
+                }
+                let _ = reply.send(Ok(json!({ "queued": true }).to_string()));
+            }
+            // A row that is gone must not be resurrected by a pending put, and
+            // a seed replaces every row.
+            "profiles.delete" => {
+                let id = text(&args, "id");
+                pending.retain(|p| text(p, "id") != id);
+                let _ = reply.send(run_op(&op, &args));
+            }
+            "profiles.seed" => {
+                pending.clear();
+                let _ = reply.send(run_op(&op, &args));
+            }
+            // Explicit barrier (tests, and anything that must be on disk
+            // before it continues).
+            "flush" => {
+                flush_puts(&mut pending);
+                let _ = reply.send(Ok(json!({ "ok": true }).to_string()));
+            }
+            _ => {
+                let _ = reply.send(run_op(&op, &args));
+            }
+        }
+    }
+}
+
+/// Writes every pending row in ONE transaction, then pushes the snapshot. The
+/// connection guard is released before the snapshot read (the same mutex).
+fn flush_puts(pending: &mut Vec<Value>) {
+    if pending.is_empty() {
+        return;
+    }
+    let rows = std::mem::take(pending);
+    let mut c = match shell() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("store: flush: {e}");
+            return;
+        }
+    };
+    let tx = match c.transaction() {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("store: flush: {e}");
+            return;
+        }
+    };
+    for a in &rows {
+        if let Err(e) = put_one(&tx, a) {
+            eprintln!("store: flush: {e}");
+        }
+    }
+    if let Err(e) = tx.commit() {
+        eprintln!("store: flush: {e}");
+        return;
+    }
+    drop(c);
+    if let Ok(snap) = profiles_load() {
+        push(&format!("profiles\t{snap}"));
+    }
+}
+
+/// One statement per op, all on the writer thread. Every result is JSON, so a
+/// caller can tell a payload from an error without a second prefix.
+fn run_op(op: &str, a: &Value) -> Result<String, String> {
     match op {
         "profiles.load" => profiles_load(),
-        "profiles.payload" => profiles_payload(&a),
-        "profiles.put" => profiles_put(&a),
-        "profiles.select" => profiles_select(&a),
-        "profiles.delete" => profiles_delete(&a),
-        "profiles.seed" => profiles_seed(&a),
-        "notifications.page" => notifications_page(),
-        "notifications.put" => notifications_put(&a),
-        "notifications.remove" => notifications_remove(&a),
+        "profiles.payload" => profiles_payload(a),
+        "profiles.put" => profiles_put(a),
+        "profiles.select" => profiles_select(a),
+        "profiles.delete" => profiles_delete(a),
+        "profiles.seed" => profiles_seed(a),
+        "notifications.page" => notifications_page(a),
+        "notifications.put" => notifications_put(a),
+        "notifications.remove" => notifications_remove(a),
         "notifications.clear" => notifications_clear(),
         "launcher.usage" => launcher_usage(),
-        "launcher.bump" => launcher_bump(&a),
+        "launcher.bump" => launcher_bump(a),
         "displays.load" => displays_load(),
-        "displays.save" => displays_save(&a),
+        "displays.save" => displays_save(a),
         other => Err(format!("unknown store op {}", other)),
     }
 }
@@ -199,9 +352,9 @@ fn profiles_payload(a: &Value) -> Result<String, String> {
 }
 
 // `payload` absent = rename/reorder only: the editor never fetched that row, so
-// writing the empty cache back would erase it.
-fn profiles_put(a: &Value) -> Result<String, String> {
-    let c = shell()?;
+// writing the empty cache back would erase it. Takes a `&Connection` so the
+// flush can run it inside its transaction (a `Transaction` derefs to one).
+fn put_one(c: &Connection, a: &Value) -> Result<(), String> {
     let now = num(a, "updated_at");
     let now = if now > 0 {
         now
@@ -246,25 +399,36 @@ fn profiles_put(a: &Value) -> Result<String, String> {
         }
     }
     .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn profiles_put(a: &Value) -> Result<String, String> {
+    put_one(&*shell()?, a)?;
     Ok(json!({ "ok": true }).to_string())
 }
 
+// Writes answer with the WHOLE snapshot (rows + selection + seeded), so a
+// caller never has to re-read the DB to learn what its write did.
 fn profiles_select(a: &Value) -> Result<String, String> {
-    let c = shell()?;
-    c.execute(
-        "INSERT INTO profile_selection (mode,profile_id) VALUES (?1,?2)
-         ON CONFLICT(mode) DO UPDATE SET profile_id=excluded.profile_id",
-        rusqlite::params![text(a, "mode"), text(a, "id")],
-    )
-    .map_err(|e| e.to_string())?;
-    Ok(json!({ "ok": true }).to_string())
+    {
+        let c = shell()?;
+        c.execute(
+            "INSERT INTO profile_selection (mode,profile_id) VALUES (?1,?2)
+             ON CONFLICT(mode) DO UPDATE SET profile_id=excluded.profile_id",
+            rusqlite::params![text(a, "mode"), text(a, "id")],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    profiles_load()
 }
 
 fn profiles_delete(a: &Value) -> Result<String, String> {
-    let c = shell()?;
-    c.execute("DELETE FROM profiles WHERE id=?1", [text(a, "id")])
-        .map_err(|e| e.to_string())?;
-    Ok(json!({ "ok": true }).to_string())
+    {
+        let c = shell()?;
+        c.execute("DELETE FROM profiles WHERE id=?1", [text(a, "id")])
+            .map_err(|e| e.to_string())?;
+    }
+    profiles_load()
 }
 
 // First run: QML owns the preset values (it knows the Settings defaults), the
@@ -305,23 +469,26 @@ fn profiles_seed(a: &Value) -> Result<String, String> {
     )
     .map_err(|e| e.to_string())?;
     tx.commit().map_err(|e| e.to_string())?;
-    Ok(json!({ "ok": true }).to_string())
+    drop(c);
+    profiles_load()
 }
 
 // ── notifications ────────────────────────────────────────────────────────
-// Newest 100, and the prune rides along: the DB used to grow forever (only the
-// in-memory list was capped).
-fn notifications_page() -> Result<String, String> {
+// Newest `limit` (default 100), and the prune rides along: the DB used to grow
+// forever (only the in-memory list was capped).
+fn notifications_page(a: &Value) -> Result<String, String> {
+    let n = num(a, "limit");
+    let limit = if n <= 0 { 100 } else { n.clamp(1, 500) };
     let c = notif()?;
     let mut rows = Vec::new();
     {
         let mut st = c
             .prepare(
                 "SELECT nid,app,app_icon,summary,body,urgency,desktop,image,actions,ts
-                 FROM notifications ORDER BY id DESC LIMIT 100",
+                 FROM notifications ORDER BY id DESC LIMIT ?1",
             )
             .map_err(|e| e.to_string())?;
-        let mut q = st.query([]).map_err(|e| e.to_string())?;
+        let mut q = st.query([limit]).map_err(|e| e.to_string())?;
         while let Some(r) = q.next().map_err(|e| e.to_string())? {
             rows.push(json!({
                 "nid": r.get::<_, String>(0).unwrap_or_default(),
@@ -340,11 +507,11 @@ fn notifications_page() -> Result<String, String> {
     let total: i64 = c
         .query_row("SELECT COUNT(*) FROM notifications", [], |r| r.get(0))
         .unwrap_or(0);
-    if total > 100 {
+    if total > limit {
         let _ = c.execute(
             "DELETE FROM notifications WHERE id NOT IN
-             (SELECT id FROM notifications ORDER BY id DESC LIMIT 100)",
-            [],
+             (SELECT id FROM notifications ORDER BY id DESC LIMIT ?1)",
+            [limit],
         );
     }
     Ok(json!({ "rows": rows }).to_string())
@@ -394,22 +561,27 @@ fn notifications_clear() -> Result<String, String> {
 }
 
 // ── launcher usage ───────────────────────────────────────────────────────
+/// `counts` (lifetime launches) plus `last` (ms since epoch) — the launcher
+/// orders by recency and only uses the count as a tiebreak, so both travel
+/// together and a caller never has to ask twice.
 fn launcher_usage() -> Result<String, String> {
     let c = notif()?;
     let mut counts = Map::new();
+    let mut last = Map::new();
     {
         let mut st = c
-            .prepare("SELECT app_id,count FROM launcher_usage")
+            .prepare("SELECT app_id,count,last_used FROM launcher_usage")
             .map_err(|e| e.to_string())?;
         let mut q = st.query([]).map_err(|e| e.to_string())?;
         while let Some(r) = q.next().map_err(|e| e.to_string())? {
             let id: String = r.get(0).unwrap_or_default();
             if !id.is_empty() {
-                counts.insert(id, json!(r.get::<_, i64>(1).unwrap_or(0)));
+                counts.insert(id.clone(), json!(r.get::<_, i64>(1).unwrap_or(0)));
+                last.insert(id, json!(r.get::<_, i64>(2).unwrap_or(0)));
             }
         }
     }
-    Ok(json!({ "counts": counts }).to_string())
+    Ok(json!({ "counts": counts, "last": last }).to_string())
 }
 
 fn launcher_bump(a: &Value) -> Result<String, String> {
@@ -424,6 +596,14 @@ fn launcher_bump(a: &Value) -> Result<String, String> {
         rusqlite::params![text(a, "app_id"), now],
     )
     .map_err(|e| e.to_string())?;
+    // Push the committed table right away (not debounced): the launcher's order
+    // is a pure function of it, so its sort has to follow a launch immediately
+    // instead of waiting for the next shell start. The guard is dropped first —
+    // `launcher_usage` takes the same connection mutex.
+    drop(c);
+    if let Ok(snap) = launcher_usage() {
+        push(&format!("store\tusage\t{snap}"));
+    }
     Ok(json!({ "ok": true }).to_string())
 }
 
@@ -560,8 +740,7 @@ mod tests {
     }
 
     // Same process-global QSNATIVE_DB_DIR as the test above, so run inside it.
-    fn notifications_launcher_and_displays(dir: &std::path::Path) {
-        std::env::set_var("QSNATIVE_DB_DIR", dir);
+    fn notifications_launcher_and_displays(dir: &std::path::Path) {        std::env::set_var("QSNATIVE_DB_DIR", dir);
         let a = |s: &str| serde_json::from_str::<Value>(s).unwrap();
 
         notifications_put(&a(
@@ -571,12 +750,12 @@ mod tests {
         .unwrap();
         // Same (app,nid) updates instead of duplicating.
         notifications_put(&a(r#"{"nid":"1","app":"app","summary":"hi again"}"#)).unwrap();
-        let page = a(&notifications_page().unwrap());
+        let page = a(&notifications_page(&a("{}")).unwrap());
         assert_eq!(page["rows"].as_array().unwrap().len(), 1);
         assert_eq!(page["rows"][0]["summary"], "hi again");
 
         notifications_remove(&a(r#"{"nid":"1","app":"app"}"#)).unwrap();
-        assert_eq!(a(&notifications_page().unwrap())["rows"].as_array().unwrap().len(), 0);
+        assert_eq!(a(&notifications_page(&a("{}")).unwrap())["rows"].as_array().unwrap().len(), 0);
 
         launcher_bump(&a(r#"{"app_id":"kitty"}"#)).unwrap();
         launcher_bump(&a(r#"{"app_id":"kitty"}"#)).unwrap();
@@ -591,5 +770,76 @@ mod tests {
         assert_eq!(rows["DP-1"]["refresh"], 60.0);
 
         notifications_clear().unwrap();
+    }
+
+    /// The writer thread owns every statement, so this also proves the debounce
+    /// coalesces and that the result arrives as a PUSH (no caller re-read).
+    #[test]
+    fn writer_coalesces_puts_and_pushes_the_snapshot() {
+        let _guard = super::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("qsnative-store-w-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        std::env::set_var("QSNATIVE_DB_DIR", &dir);
+
+        let (tx, rx) = mpsc::channel::<String>();
+        set_push(move |line| {
+            let _ = tx.send(line.to_string());
+        });
+        let a = |s: &str| serde_json::from_str::<Value>(s).unwrap();
+
+        // A write answers with the snapshot, so the caller never re-reads.
+        let seeded = a(&dispatch(
+            "profiles.seed",
+            r#"{"profiles":[{"id":"p1","mode":"balanced","name":"one",
+                 "position":0,"payload":{"blur":true}}],
+                 "selection":{"balanced":"p1"}}"#,
+        )
+        .unwrap());
+        assert_eq!(seeded["rows"].as_array().unwrap().len(), 1);
+        assert_eq!(seeded["seeded"], true);
+
+        // Three puts of the SAME row inside the window = one row write. None of
+        // them carries a payload, so the seeded one must survive.
+        for name in ["a", "b", "c"] {
+            let put = format!(
+                r#"{{"id":"p1","mode":"balanced","name":"{name}","position":0}}"#
+            );
+            assert_eq!(dispatch("profiles.put", &put).unwrap(), r#"{"queued":true}"#);
+        }
+        dispatch("flush", "{}").unwrap();
+        let line = rx.recv_timeout(Duration::from_secs(2)).expect("no push");
+        let snap = a(line.strip_prefix("profiles\t").expect("not a profiles push"));
+        assert_eq!(snap["rows"][0]["name"], "c");
+        assert_eq!(snap["selection"]["balanced"], "p1");
+        assert_eq!(
+            a(&profiles_payload(&a(r#"{"id":"p1"}"#)).unwrap())["payload"]["blur"],
+            true
+        );
+
+        // A delete cancels a pending put of the same row instead of letting the
+        // flush resurrect it.
+        dispatch(
+            "profiles.put",
+            r#"{"id":"p2","mode":"balanced","name":"gone","position":1}"#,
+        )
+        .unwrap();
+        let after = a(&dispatch("profiles.delete", r#"{"id":"p2"}"#).unwrap());
+        assert_eq!(after["rows"].as_array().unwrap().len(), 1);
+        dispatch("flush", "{}").unwrap();
+        let rows = a(&dispatch("profiles.load", "{}").unwrap())["rows"].clone();
+        assert_eq!(rows.as_array().unwrap().len(), 1, "deleted row came back");
+
+        // `notifications.page` honours a limit and prunes to it.
+        for i in 0..5 {
+            let n = format!(r#"{{"nid":"{i}","app":"a","summary":"s{i}"}}"#);
+            dispatch("notifications.put", &n).unwrap();
+        }
+        let page = a(&dispatch("notifications.page", r#"{"limit":2}"#).unwrap());
+        assert_eq!(page["rows"].as_array().unwrap().len(), 2);
+        assert_eq!(page["rows"][0]["summary"], "s4");
+        let page = a(&dispatch("notifications.page", "{}").unwrap());
+        assert_eq!(page["rows"].as_array().unwrap().len(), 2);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -240,9 +240,10 @@ and only its own QML module/plugin is ever loaded.
   deleting every profile must not re-seed them). Reads are ONE store call
   (`profiles.load` returns rows + selection + seeded together), so the
   `UNION ALL` trick and the whole `-json`/PRAGMA class of bugs belong to the
-  store, not to QML. Writes are debounced 250 ms (`flushTimer`), one
-  `profiles.put` per dirty row, and the reload fires when the LAST reply lands,
-  so the DB is the truth and no write path only mutates memory.
+  store, not to QML. Writes are ONE call per change (`Profiles.persist`), the
+  store's writer thread coalesces repeats of the same row inside its 250 ms
+  window and pushes back the snapshot, so the DB is the truth and no write path
+  only mutates memory — and no QML file owns a debounce or a dirty set.
   A profile belongs to ONE mode and stores SPARSE overrides of these keys:
   `animations`, `shadows`, `blur`, `gaps`, `corners`, `roundness`, `borders`,
   `borderWidth`, `barBorderWidth`, `borderOpacity`, `barFloating`, `barHeight`,
@@ -304,11 +305,20 @@ and only its own QML module/plugin is ever loaded.
   the cache is empty; the refresh button is the only update path. A tapped
   cached row stores `pendingConnect` (SSID), starts a scan and connects when
   the network reappears (secured + unknown goes through the editor first).
-- Mullvad VPN (`services/Mullvad.qml` + `components/Networking/MullvadRow|MullvadPage|RelayTree.qml`):
+- Mullvad VPN (`qsnative/src/mullvad.rs` + `services/Mullvad.qml` +
+  `components/Networking/MullvadRow|MullvadPage|BypassPage|RelayTree.qml`):
   the `mullvad` CLI is the only backend — the daemon owns every setting, so
   NOTHING is persisted in settings.json and each value is read back from the
-  CLI after a write. There is no JSON output in the installed CLI build
-  (`status --json` is rejected), so all parsing is on the text output:
+  CLI after a write. THE ADAPTER IS RUST: every CLI invocation, every parser,
+  the per-relay feature sets and the status poll live in `mullvad.rs`;
+  `services/Mullvad.qml` only mirrors two pushed snapshots and sends ops
+  (`Store.rpc("mullvad.<op>", …)`). Twelve `Process` objects and ~300 lines of
+  JS scraping (relay tree, location line, `/proc` names, 1 MB `JSON.parse`) are
+  gone, so the whole StdioCollector class of bug (`onStreamFinished` firing
+  after `onExited` parsed `relay update` output as a relay list and wiped the
+  tree) is unrepresentable: a blocking Rust function returns the text it asked
+  for. There is no JSON output in the installed CLI build (`status --json` is
+  rejected), so all parsing is on the text output:
   `mullvad status` (first line = state: connected/connecting/disconnecting/
   disconnected/blocked/error, then `Relay:`, `Visible location:`),
   `mullvad relay get` (`Location: city hel, fi, hostname fi-hel-wg-101` —
@@ -323,13 +333,25 @@ and only its own QML module/plugin is ever loaded.
   A settings write re-reads state and issues `mullvad reconnect` only if the
   tunnel still reports connected (daemon normally reconnects itself; reconnect
   while disconnected is a documented no-op). Forks are gated: nothing at boot,
-  probe + first reads on the first network-panel open, and the status poll
-  (1.5 s) runs only while `Mullvad.active` (network panel open). The relay tree
-  is cached for the shell's lifetime; only the refresh button runs
-  `mullvad relay update` and then re-lists. `relay update` and `relay list` are
-  TWO `Process` objects on purpose: StdioCollector's `onStreamFinished` can
-  fire after `onExited`, so a shared "which command is this" flag parsed the
-  update output as a relay list and wiped the tree. `RelayTree` flattens
+  the probe (`mullvad.probe`: one PATH lookup, no `sh`, then the first reads)
+  is sent at `Startup.warm` because the launcher/taskbar read `available`
+  without opening anything, and the 1.5 s poll only runs between
+  `mullvad.start` / `mullvad.stop` (`Mullvad.active` = network panel open). The
+  poll thread sleeps between ticks and EXITS on `stop`, so a closed panel costs
+  no forks and no thread. The relay tree is cached in the daemon for the
+  shell's lifetime; only the refresh button runs `mullvad relay update` and
+  then re-lists (`mullvad.relays {update:true}`). Every `mullvad.*` op is
+  answered on its OWN thread by `control::serve` (same as `wallpapers.scan`):
+  `relay update` waits for the network and `pick-window` waits for a click, and
+  neither may queue `wallpaper.set`/`settings.set` behind it on the one socket.
+  The daemon serializes the CLI itself with one op mutex, so a poll tick can
+  never race a write. Two push kinds, both `store\t<kind>\t<json>` so the
+  existing client parser is reused: `mullvad` (tunnel state, constraints,
+  split-tunnel list, `relaysBusy`, `picking`, `notice`, `error`) and
+  `mullvadRelays` (relay tree + the tree already FILTERED for `mode`). Relays
+  are pushed only when the tree/mode/feature cache changes, and the poll
+  compares the small state before pushing, so 1.5 s of identical ticks costs
+  nothing. `RelayTree` flattens
   `relays` + an `expanded` key set into a plain row array (country/city rows
   carry a chevron that only expands; clicking the row selects that level), and
   auto-reveals the branch of the current constraint. `MullvadRow` in the
@@ -342,14 +364,15 @@ and only its own QML module/plugin is ever loaded.
   `Features:` line of `mullvad status` is the ACTIVE connection's feature set
   (LAN sharing + whatever obfuscator is in use), NOT relay capability — do not
   filter on it. The daemon's cached API copy does carry it (world-readable,
-  root-owned, rewritten by `mullvad relay update`, which is why `loadFeatures`
-  runs again after an update): `/var/cache/mullvad-vpn/relays.json`,
+  root-owned, rewritten by `mullvad relay update`, which is why the feature
+  sets are rebuilt after an update): `/var/cache/mullvad-vpn/relays.json`,
   `wireguard.relays[].features.{daita,quic,lwo,lwo_v2}` where an absent/null
   key means UNSUPPORTED and `{}` (or a `{addr_in,token,domain}` object for quic)
   means supported; Shadowsocks support = non-empty `shadowsocks_extra_addr_in`.
-  It is read with one `cat` on first page open and parsed once into three
-  hostname sets (`lwoHosts`/`quicHosts`/`ssHosts`), the 1 MB text is dropped.
-  `Mullvad.filteredRelays`= `relays` minus hosts not in the set of the current
+  The adapter reads it once (`fs::read_to_string`, no `cat` fork) and keeps only
+  three hostname sets, dropping the 1 MB text.
+  `Mullvad.filteredRelays` is computed in RUST and pushed: `relays` minus hosts
+  not in the set of the current
   `modeFeature` (only `lwo`, `quic`, `shadowsocks` filter — `udp2tcp` and
   `wireguard-port` are port-level and work everywhere, `auto`/`off` impose
   nothing), then empty cities/countries are dropped. Nothing is filtered until
@@ -387,8 +410,9 @@ and only its own QML module/plugin is ever loaded.
     launching.
   - LIVE EXCLUSIONS are per PID and VOLATILE: `mullvad split-tunnel add <pid>`
     is forgotten when the process exits. `split-tunnel list` prints bare pids
-    only, so names are read from `/proc/<pid>/comm` inside the same `sh` fork;
-    every action goes through `splitProc` and then re-reads the list. Every
+    only, so names are read from `/proc/<pid>/comm` — in the DAEMON now
+    (`mullvad.split` / `mullvad.excluded`, one op, no `sh` while-read loop).
+    Every action re-reads the list and pushes the new snapshot. Every
     live-exclusion affordance is a TOGGLE (`Mullvad.togglePid` = add or delete,
     decided by `isExcluded`): the picker stops bypassing a window that is
     already bypassed, and the taskbar menu row becomes "stop bypassing vpn" with
@@ -765,6 +789,27 @@ and only its own QML module/plugin is ever loaded.
   hear belongs here, not in a `Process {}` fork. `QSNATIVE_CONTROL_SOCK` and
   `QSNATIVE_SETTINGS` override the paths so the socket round-trip is testable
   without a real shell (`cargo test`).
+- IDLE COST — every wait loop BLOCKS; nothing wakes on a timer. Measured, not
+  guessed: `nightlight` used to poll with a fixed 50 ms timeout (20 wakeups/s
+  forever, ~0.2% CPU) and `clipboard` with 100 ms (10/s); both are `-1` now.
+  Nightlight's timeout is exactly what the state needs: `-1` idle, 20 ms while
+  easing a fade, and `MIN_FRAME - elapsed` while a commit is gated — a skipped
+  commit must still land, so the gate's remainder is the wait, never a tick.
+  Clipboard and `kblayout` add their CLIENT fds to the poll set before blocking
+  (clients are drained non-blocking at the loop top, so the fd only has to be
+  watched) and then wait forever. Control daemon: blocks in `inotify`, `accept`
+  and `read`; the store writer blocks in `recv_timeout` with nothing pending.
+  Only `shell_watchdog` still sleeps 1 s (`/proc/<pid>` existence — a pidfd
+  would cost a raw `syscall()` for one wakeup per second).
+  `control::Hub.clients` DEREGISTERS a client when its `serve` thread exits: it
+  only pruned on the next push before, so a shell that reconnected often left
+  ~200 dead fds in the daemon (219 fds measured) and every push wrote to all of
+  them.
+  QML side: no `Timer { repeat: true }` may run at idle. The survivors all carry
+  a `running:` condition (socket retry, media playing, toast countdown, mullvad
+  page); `Media.flipTimer` additionally gives up after `flipGiveUpMs` (3 s),
+  because a player that never re-pushes Position (mpd-mpris can sit silent for
+  minutes) kept that 10 Hz timer alive for the whole session.
 - STORE (`qsnative/src/store.rs` + `services/Store.qml`) — the ONE owner of the
   SQLite files. Four QML singletons used to fork the `sqlite3` CLI, each with
   its own schema string, `'quote'` helper, write queue and reload dance (~600
@@ -772,19 +817,37 @@ and only its own QML module/plugin is ever loaded.
   back, and no QML file contains SQL, a table name or a DB path.
   Two DBs stay separate (`quickshell.db` = profiles +
   profile_selection/meta + displays, `notifications.db` = notifications +
-  launcher_usage); one connection each, opened lazily behind a `Mutex`.
+  launcher_usage); one connection each, opened lazily behind a `Mutex`, and
+  touched from exactly ONE writer thread (`dispatch` posts a job and waits for
+  its reply, so callers stay synchronous).
   Transport = the control socket's request/response envelope
   `call\t<id>\tstore.<op>\t<json>` → `ret\t<id>\t<json>`, so several ops can be
   in flight and out-of-order replies cannot confuse callers. `store.` is the
-  wire namespace (`Store.qml` adds it, the daemon strips it), so a mistyped op
-  can never reach `settings.set`. Store ops answer `{"error": …}` instead of
-  `err\t`, and `Store.call` logs it WITHOUT running the callback: a failed
-  `profiles.load` must never look like an empty DB and trigger a reseed.
+  wire namespace (`Store.call` adds it, the daemon strips it), so a mistyped op
+  can never reach `settings.set`; `Store.rpc(op, …)` is the same client with NO
+  prefix, for namespaced non-SQL ops (`mime.index`, …). Store ops answer
+  `{"error": …}` instead of `err\t`, and `Store.call` logs it WITHOUT running the
+  callback: a failed `profiles.load` must never look like an empty DB and
+  trigger a reseed.
   Connections are pooled per DB PATH (leaked `Mutex<Connection>`, two entries),
   not per fixed slot, so switching `QSNATIVE_DB_DIR` can never be served by a
   handle opened against the old folder.
   Ops: `profiles.load|payload|put|select|delete|seed`, `notifications.page|
-  put|remove|clear`, `launcher.usage|bump`, `displays.load|save`.
+  put|remove|clear`, `launcher.usage|bump`, `displays.load|save`, plus `flush`
+  (writer barrier). `notifications.page` takes an optional `limit`
+  (default 100, clamped 1..=500) and prunes to the same number.
+  ONE DEBOUNCE, IN THE WRITER THREAD: repeated `profiles.put` of the SAME id
+  inside 250 ms collapse into one row write, and the whole batch is one
+  transaction. Such a put answers `{"queued":true}` immediately and the result
+  arrives as a PUSH — `store\tprofiles\t{rows,selection,seeded}` on the same
+  socket (`control::daemon` installs `store::set_push`), consumed by
+  `Store.on("profiles", …)` → `Profiles.gotRows`. So NO caller re-reads after a
+  write, and `Profiles.qml` has no dirty set, no flush timer and no `flush()`.
+  `profiles.select|delete|seed` run immediately and ANSWER with the same
+  snapshot instead of pushing (`Profiles.remove`/`seed` consume it directly).
+  A pending put is CANCELLED by a delete of the same id and dropped entirely by
+  a seed, or the flush would resurrect a deleted row. A failed flush is
+  `eprintln!`ed, never pushed: the put already answered `queued`.
   Rules learned the hard way:
   - `Store.call` BUFFERS its line while the socket is down and re-sends the
     unacked lines on connect: the daemon is spawned at `Startup.warm`, and a
@@ -803,6 +866,54 @@ and only its own QML module/plugin is ever loaded.
     but is ONE `profiles.seed` transaction in the store, so the `seeded` marker
     cannot be written without the rows.
   `QSNATIVE_DB_DIR` overrides the folder for tests.
+- MIME (`qsnative/src/mime.rs` + `services/MimeApps.qml`) — the XDG index and
+  the `mimeapps.list` writes are Rust. No QML file reads or writes that file
+  any more: `mime.index` answers `{rows:[{mime,desc,exts,handlers,sysDefault}],
+  defaults:{mime:id}}` in ONE round trip, and `mime.setDefault {mime,id}` /
+  `mime.resetDefault {mime}` answer with the defaults they just parsed. This
+  replaced ~100 lines of Python embedded in a QML string array (forked with
+  `python3 -c`, 11 ms to start, ~1100 XML files + `globs2` + `*.desktop` +
+  `mimeinfo.cache`, printed as tab-delimited rows for JS to re-split) plus two
+  more inline scripts patching the list, and the writer Process/queue that
+  followed them. The half that writes now sits next to the half that reads, so
+  a write cannot produce a file the parser cannot read.
+  Reached through `Store.rpc` (the store's socket without the `store.` prefix);
+  the daemon routes `mime.` ops on the control connection's own thread, never
+  the store's writer thread — the index walks ~1100 files.
+  `setDefault` is NOT optimistic: the socket round trip is ~0.2 ms, so the UI
+  waits for the reply instead of guessing and self-correcting afterwards.
+  Lazy contract unchanged: `SettingsWindow` calls `ensureIndex()` when the MIME
+  tab opens (never at boot); `rebuildEntries()` (desktop ids for live
+  names/icons) still runs at boot because it is cheap.
+  The Rust side refuses mime/id values containing whitespace, `=`, `;` or `/`
+  — they are written into a `key=value` line. Env overrides for the fixture
+  test: `QSNATIVE_MIME_DIR`, `QSNATIVE_MIME_APPS` (colon list; the same dirs
+  are searched for `mimeinfo.cache`, later one wins) and `QSNATIVE_MIMEAPPS`.
+- WALLPAPER SCAN (`qsnative/src/wallpapers.rs` + `services/Wallpapers.qml`) —
+  the picker no longer holds a `sh -c` scanner. The daemon does `read_dir`, the
+  thumbnail cache key, the `magick` forks and the prune; QML only renders
+  `{thumb, orig, name}` rows. Cache key = `sha1(path|mtime|SIZE)` — size is in
+  it because two images can share a path and a one-second mtime, which used to
+  keep a stale thumb forever; dir unchanged (`~/.cache/quickshell-wallpapers`),
+  and every finished scan PRUNES `.webp` files no row referenced, so deleting a
+  wallpaper also drops its thumb. Thumb size is fixed at 480x270 q80 (`magick`,
+  not the `image` crate: that one only encodes WebP LOSSLESS, so parity would
+  need libwebp + a C toolchain in CI). Four worker threads — the old loop was
+  serial, which is what made a big folder a multi-second stall.
+  `wallpapers.scan` is one of the ASYNC ops on the control socket (the other
+  family is `mullvad.*`, see that bullet):
+  `control::serve` spawns a thread for it and answers `ret\t<id>` when it
+  finishes, because the same connection also carries `wallpaper.set` and a
+  blocking scan would queue the persist behind it. That is legal only because
+  the envelope already carries the caller's id (replies may arrive out of
+  order) — do not make another op async without the same id matching.
+  `wallpapers.cancel` (sent by `release()` when the picker closes) flips a
+  static `AtomicBool` the workers check between files; a cancelled scan answers
+  `{"cancelled":true}` and `Wallpapers.scanGen` drops any reply whose scan is no
+  longer the current one, so a late answer can never repopulate a closed panel.
+  A scan also RESETS the flag at its start, so a cancel from the previous close
+  cannot kill the next scan. Env overrides for the fixture test:
+  `QSNATIVE_WALLPAPER_DIR`, `QSNATIVE_WALLPAPER_CACHE`.
 - Drag interactions that live inside a Flickable (settings window rows) must set
   `preventStealing: true` on their MouseArea: otherwise the Flickable steals the
   grab as soon as the pointer leaves the thin hit strip, and the drag dies
@@ -879,11 +990,24 @@ and only its own QML module/plugin is ever loaded.
     (Prevents compiling/instantiating all 13 panels per bar at startup and
     keeps each panel alive afterwards, so state survives closing).
   - `MimeApps` indexes on the settings MIME tab (`ensureIndex()`), not at
-    boot. `Launcher` does its index/usage-schema on first panel open
-    (`ensureReady()`); its terminal lookup runs on `Startup.warm` because the
-    taskbar tooltip's "open in terminal" action reads `Launcher.terminal`
-    without opening the launcher. `NetworkStatus` probes `nmcli` on first
+    boot. `Launcher` does its index build + usage read at `Startup.warm`
+    (`ensureReady()`, idempotent, also re-called on first panel open): the
+    store call is BUFFERED by `Store.call` while the daemon socket is still
+    down, so it costs the first frames nothing, and the empty-query list is
+    already ranked on the very first open instead of sorting itself seconds
+    later. `NetworkStatus` probes `nmcli` on first
     network-panel open.
+  - Launcher ranking is COUNT first (`launcher.usage` returns `counts` AND
+    `last`, both from `launcher_usage`): firefox 12 > telegram 11 > chrome 8,
+    and the 11th telegram launch must NOT lift it over firefox. Recency is a
+    TIEBREAK only (equal counts → most recent, then name), never the primary
+    key — a recency sort moved the just-launched app to the top, which is the
+    wrong order and was reverted. `launcher.bump`
+    pushes the committed table back as `store\tusage\t<json>` (a `store\t`
+    event, not a bare `usage\t` line the client parser drops) and `Launcher`
+    registers `Store.on("usage", …)`, so a bump republishes the DB's order
+    immediately — the optimistic local increment is only for the frame before
+    the push lands.
   - `Notifications` defers its history read to `Startup.warm` (one store
     call; the schema belongs to the store, so a notification arriving before
     that read still persists instead of queueing); the NotificationServer

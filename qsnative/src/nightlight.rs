@@ -631,7 +631,18 @@ pub fn daemon() -> Result<(), String> {
         if animating {
             state.dirty = true;
         }
-        poll_fds(&mut fds, if animating { 20 } else { 50 });
+        // Idle is a real block: nothing here needs a tick. A fade needs one
+        // (MIN_FRAME gate below would otherwise stall a skipped commit), and a
+        // pending commit needs exactly the rest of its gate.
+        let wait_ms = if animating {
+            20
+        } else if state.dirty {
+            let left = MIN_FRAME - state.last_apply.elapsed().as_secs_f64();
+            (left * 1000.0).ceil().max(1.0) as i32
+        } else {
+            -1
+        };
+        poll_fds(&mut fds, wait_ms);
 
         // Service client commands (indices 2..).
         let mut dead: Vec<usize> = Vec::new();

@@ -3,37 +3,52 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.services
 
 Singleton {
     id: root
 
-    readonly property string dir: {
-        const home = Quickshell.env("HOME") || "";
-        return home + "/Pictures/Wallpaper";
-    }
-    readonly property string cacheDir: {
-        const home = Quickshell.env("HOME") || "";
-        return home + "/.cache/quickshell-wallpapers";
-    }
-
+    // Both paths live in the daemon (qsnative/src/wallpapers.rs) now: it owns
+    // the folder, the cache key and the thumbnails. Overridable there for tests
+    // via QSNATIVE_WALLPAPER_DIR / QSNATIVE_WALLPAPER_CACHE.
     property var wallpapers: []
     property int selectedIndex: 0
     property string current: ""
     property bool scanning: false
+    // Bumped by every scan AND by release(): a cancelled scan still answers
+    // (the worker checks the cancel flag between files), and its reply must not
+    // repopulate a closed picker.
+    property int scanGen: 0
 
     readonly property int count: wallpapers.length
 
+    // The scan itself is `wallpapers.scan` in the daemon (qsnative/src/
+    // wallpapers.rs): read_dir, the thumbnail cache key, a small pool of
+    // `magick` workers and the prune. It answers on its own thread, so a big
+    // folder never blocks `wallpaper.set` on this same socket.
     function scan() {
         root.scanning = true;
-        scanProc.running = true;
+        const gen = ++root.scanGen;
+        Store.rpc("wallpapers.scan", {}, d => {
+            if (gen !== root.scanGen)
+                return;
+            root.wallpapers = (d.rows || []).map(r => ({
+                thumb: r.thumb,
+                orig: r.orig,
+                name: String(r.orig).split("/").pop()
+            }));
+            const idx = root.indexOfPath(root.current);
+            root.selectedIndex = idx >= 0 ? idx : 0;
+            root.scanning = false;
+        });
     }
 
     // Drop the list (and its thumb paths) while the picker is closed. `current`
     // stays: the background and the restore depend on it. A reopen rescans and
     // re-selects `current` via indexOfPath.
     function release() {
-        scanProc.running = false;
-        scanProc.pending = [];
+        root.scanGen++;
+        Store.rpc("wallpapers.cancel", {});
         root.scanning = false;
         root.wallpapers = [];
         root.selectedIndex = 0;
@@ -135,54 +150,6 @@ Singleton {
         onTriggered: {
             if (!ctl.connected)
                 ctl.connected = true;
-        }
-    }
-
-    Process {
-        id: scanProc
-        running: false
-        command: ["sh", "-c",
-            'CACHE="' + root.cacheDir + '"; WALL="' + root.dir + '"; ' +
-            'mkdir -p "$CACHE"; ' +
-            'for f in "$WALL"/*; do ' +
-            '[ -f "$f" ] || continue; ' +
-            'case "${f##*.}" in ' +
-            'jpg|jpeg|png|webp|bmp|JPG|JPEG|PNG|WEBP|BMP) ;; ' +
-            '*) continue ;; ' +
-            'esac; ' +
-            'key=$(printf "%s|%s" "$f" "$(stat -c %Y "$f")" | sha1sum | cut -d" " -f1); ' +
-            'out="$CACHE/$key.webp"; ' +
-            '[ -s "$out" ] || magick "$f" -strip -thumbnail "480x270^" ' +
-            '-gravity center -extent 480x270 -quality 80 "$out" 2>/dev/null; ' +
-            '[ -s "$out" ] || out="$f"; ' +
-            'printf "%s|%s\\n" "$out" "$f"; ' +
-            'done'
-        ]
-
-        property var pending: []
-
-        stdout: SplitParser {
-            onRead: line => {
-                const t = line.trim();
-                if (t === "")
-                    return;
-                const sep = t.indexOf("|");
-                if (sep < 0)
-                    return;
-                scanProc.pending.push({
-                    thumb: t.slice(0, sep),
-                    orig: t.slice(sep + 1),
-                    name: t.slice(sep + 1).split("/").pop()
-                });
-            }
-        }
-
-        onExited: {
-            root.wallpapers = scanProc.pending.sort((a, b) => a.name.localeCompare(b.name));
-            scanProc.pending = [];
-            const idx = root.indexOfPath(root.current);
-            root.selectedIndex = idx >= 0 ? idx : 0;
-            root.scanning = false;
         }
     }
 

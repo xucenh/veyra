@@ -45,12 +45,14 @@ Singleton {
     property real flipGhost: 0
     property real flipEst: 0
     property double flipLast: 0
+    property double flipStart: 0
     readonly property real position: flipping ? flipEst : rawPosition
 
     function beginFlip() {
         flipGhost = rawPosition;
         flipEst = 0;
         flipLast = Date.now();
+        flipStart = flipLast;
         flipping = true;
         flipTimer.restart();
     }
@@ -63,6 +65,12 @@ Singleton {
             flipping = false;   // real reset below the ghost
     }
 
+    // Runs only while a track flip is being bridged, and gives up after
+    // FLIP_GIVE_UP: a player that never re-pushes Position (mpd-mpris can sit
+    // silent for minutes) would otherwise keep this 10 Hz timer alive for the
+    // rest of the session.
+    readonly property int flipGiveUpMs: 3000
+
     Timer {
         id: flipTimer
         interval: 100
@@ -73,8 +81,9 @@ Singleton {
             if (root.isPlaying)
                 root.flipEst += (now - root.flipLast) / 1000;
             root.flipLast = now;
-            if (Math.abs(root.rawPosition - root.flipEst) < 1.5)
-                root.flipping = false;   // player agrees with our clock
+            if (Math.abs(root.rawPosition - root.flipEst) < 1.5
+                || now - root.flipStart > root.flipGiveUpMs)
+                root.flipping = false;   // player agreed, or we stopped guessing
         }
     }
 

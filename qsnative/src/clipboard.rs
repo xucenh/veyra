@@ -749,7 +749,18 @@ pub fn daemon() -> Result<(), String> {
             events: POLLIN,
             revents: 0,
         });
-        poll_fds(&mut fds, 100);
+        // Client sockets are drained non-blocking at the top of the loop; they
+        // only have to be WATCHED here so a command wakes this poll instead of
+        // a 10 Hz tick doing it. The raw fds are copied, so the borrow ends
+        // before `state` is touched again.
+        for c in state.clients.iter().flatten() {
+            fds.push(PollFd {
+                fd: c.as_raw_fd(),
+                events: POLLIN,
+                revents: 0,
+            });
+        }
+        poll_fds(&mut fds, -1);
 
         if fds[0].revents & POLLIN != 0 {
             // read() consumes the guard; when the fd was not readable the guard
