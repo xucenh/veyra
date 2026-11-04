@@ -42,14 +42,15 @@ FloatingWindow {
     }
 
     function showMime() {
-        MimeApps.ensureIndex();
-        MimeApps.reloadDefaults();
+        MimeApps.open();
     }
 
     onTabChanged: {
         MimeApps.closeCombo();
         if (root.tab === "mime")
             root.showMime();
+        else
+            MimeApps.release();
         if (root.tab === "profiles")
             Profiles.ensureLoaded();
     }
@@ -558,7 +559,7 @@ FloatingWindow {
                             anchors.right: parent.right
                             barHeight: Settings.barHeight
                             activePlaceholder: "search types, extensions, mime…"
-                            countText: MimeApps.ready ? (MimeApps.filtered.length + " / " + MimeApps.totalCount) : "indexing…"
+                            countText: MimeApps.ready ? (MimeApps.rows.length + " / " + MimeApps.total) : (MimeApps.error !== "" ? MimeApps.error : "indexing…")
                             onEdited: (q) => MimeApps.setQuery(q)
                         }
 
@@ -571,7 +572,7 @@ FloatingWindow {
                             spacing: 8
 
                             Repeater {
-                                model: MimeApps.chips
+                                model: MimeApps.groups
 
                                 Rectangle {
                                     required property string modelData
@@ -622,7 +623,7 @@ FloatingWindow {
                             // Locked while a row combo is out: the dropdown
                             // owns the wheel then, the page must not move.
                             interactive: MimeApps.openCombo === ""
-                            model: MimeApps.filtered
+                            model: MimeApps.rows
 
                             delegate: MimeRow {
                                 required property var modelData
@@ -633,7 +634,7 @@ FloatingWindow {
 
                             Text {
                                 anchors.centerIn: parent
-                                visible: MimeApps.ready && MimeApps.filtered.length === 0
+                                visible: MimeApps.ready && MimeApps.rows.length === 0
                                 text: "no types match this search"
                                 color: Colors.on_surface_variant
                                 font.family: Fonts.regular
@@ -643,7 +644,7 @@ FloatingWindow {
                             Text {
                                 anchors.centerIn: parent
                                 visible: !MimeApps.ready
-                                text: "indexing mime database…"
+                                text: MimeApps.error !== "" ? MimeApps.error : "indexing mime database…"
                                 color: Colors.on_surface_variant
                                 font.family: Fonts.regular
                                 font.pixelSize: Math.round(Settings.barHeight * 0.36 * Settings.fontScale)

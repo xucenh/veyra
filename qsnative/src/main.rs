@@ -11,7 +11,9 @@ use std::time::Duration;
 mod clipboard;
 mod colors;
 mod control;
+mod desktop;
 mod kblayout;
+mod look;
 mod mime;
 mod mullvad;
 mod nightlight;
@@ -248,6 +250,7 @@ fn cmd_daemon() -> Result<(), String> {
     let mut workers: Vec<(&str, fn() -> Result<(), String>)> = vec![
         ("control", control::daemon),
         ("clipboard", clipboard::daemon),
+        ("desktop", desktop::daemon),
     ];
     workers.push(("nightlight", nightlight::daemon));
     if !is_niri() {
@@ -333,6 +336,17 @@ fn wallpaper_get() -> Result<(), String> {
     }
 }
 
+/// Temp file + rename: readers never see a half-written file, and a crash
+/// mid-write leaves the previous good file in place. Shared by every file this
+/// daemon owns (settings.json, look state, niri's look files).
+pub fn atomic_write(path: &Path, text: &str) -> Result<(), String> {
+    let mut name = path.file_name().map(|n| n.to_os_string()).unwrap_or_default();
+    name.push(".tmp");
+    let tmp = path.with_file_name(name);
+    fs::write(&tmp, text).map_err(|e| format!("write {}: {e}", tmp.display()))?;
+    fs::rename(&tmp, path).map_err(|e| format!("rename {}: {e}", path.display()))
+}
+
 pub fn wallpaper_set(value: &str) -> Result<(), String> {
     let path = wallpaper_path();
     if let Some(dir) = path.parent() {
@@ -394,6 +408,9 @@ fn main() {
             },
             other => Err(format!("unknown settings mode {other:?} (get|set)")),
         },
+        // Hidden: measured numbers for a commit, never a build gate.
+        "desktop-bench" => desktop::bench::run(env::args().nth(2)),
+        "mime-bench" => mime::bench(),
         "ensure" => {
             let pid = parse_pid(env::args().nth(3));
             if let Some(pid) = pid {
@@ -405,7 +422,7 @@ fn main() {
             }
         }
         other => Err(format!(
-            "unknown mode '{other}' (daemon|wallpaper|nightlight|clipboard|kblayout|settings|ensure|ensure-daemon)"
+            "unknown mode '{other}' (daemon|wallpaper|nightlight|clipboard|kblayout|settings|ensure|ensure-daemon|desktop-bench|mime-bench)"
         )),
     };
     if let Err(e) = result {

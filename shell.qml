@@ -126,10 +126,10 @@ ShellRoot {
     // inert (no fork, no timer) when the session is niri.
     readonly property var hyprLookService: HyprLook
 
-    // Launcher service: instantiate at boot so its `Startup.warm` terminal
-    // lookup runs even if the panel is never opened — the taskbar tooltip's
-    // "open in terminal" action reads Launcher.terminal. The app index and
-    // SQLite usage stay lazy (`Launcher.ensureReady()` on first open).
+    // Launcher service: instantiate at boot so its `Startup.warm`
+    // `desktop.state` call runs even if the panel is never opened — the taskbar
+    // tooltip's "open in terminal" action reads Launcher.terminal. The index,
+    // the ranking and the usage cache live in qsnative's desktop module.
     readonly property var launcherService: Launcher
 
     // Startup staging: keep the singleton (and its phase timers) alive from the
@@ -141,10 +141,10 @@ ShellRoot {
     // the session backend before the first panel open.
     readonly property var displaysService: Displays
 
-    // MIME defaults are NOT instantiated here: the full type index is a python
-    // fork plus ~1100 XML reads, and only the settings window's MIME tab needs
-    // it. SettingsWindow calls `MimeApps.ensureIndex()` when that tab opens
-    // (see services/MimeApps.qml), so startup stays free of it.
+    // MIME defaults are NOT indexed here: qsnative builds the type index (and
+    // ranks it) on the settings window's first `mime.query`, and drops it again
+    // on `mime.release` when that window hides. Startup pays nothing, and the
+    // snapshot never outlives the panel (see services/MimeApps.qml).
 
     // Settings window: created when `Settings.visible` flips true and DESTROYED
     // (not just hidden) when it flips false. A destroyed window destroys its

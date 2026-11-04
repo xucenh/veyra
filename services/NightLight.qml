@@ -103,18 +103,18 @@ Singleton {
         root.apply();
     }
 
-    // Writing the state file forks `sh`; doing that on every slider step was
-    // the drag stutter. Save once the user stops (or on a toggle, immediately).
+    // The state file is written by qsnative (`state.put`): the file path lives
+    // there, so one sh-`printf` fork per debounced slider release is gone. Save
+    // once the user stops (or on a toggle, immediately).
     function persist() {
         persistTimer.restart();
     }
 
     function writeState() {
-        writer.command = ["sh", "-c",
-            'printf "%s %s\\n" "$1" "$2" > "$3"',
-            "sh", root.enabled ? "1" : "0", String(root.temperature),
-            root.stateFile];
-        writer.running = true;
+        Store.rpc("state.put", {
+            name: "nightlight",
+            text: (root.enabled ? "1" : "0") + " " + root.temperature
+        });
     }
 
     property int pendingTemp: -1
@@ -161,12 +161,6 @@ Singleton {
             if (!sock.connected)
                 sock.connected = true;
         }
-    }
-
-    Process {
-        id: writer
-        command: ["true"]
-        running: false
     }
 
     // Restore persisted state at startup, then push it once connected.

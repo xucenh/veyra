@@ -2,68 +2,57 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
+import qs.services
 
-// System MIME database + default-application routing (XDG).
+// System MIME database + default-application routing (XDG) — front end.
 //
-// Universe = ALL mime types: /usr/share/mime/types union every MimeType=
-// declared by installed desktop files (this also pulls in x-scheme-handler/*
-// and other types the freedesktop db never lists). Each row carries a plain-English
-// description (first <comment> from the mime XML), filename extensions
-// (globs2), installed handlers, and the system default (mimeinfo.cache).
-// Quickshell's DesktopEntry exposes no MimeType property, so handlers are
-// parsed from the desktop files directly by qsnative.
+// The universe (every mime type in /usr/share/mime/types union every
+// MimeType= declared by an installed desktop entry), the token scorer, the
+// ranking and the mimeapps.list read/write all live in qsnative's `mime` module
+// (qsnative/src/mime.rs). This file sends {query, group} and renders the page it
+// gets back: no index, no scorer, no O(n) lookups in the shell process.
 //
-// Index AND the mimeapps.list read/write live in qsnative (src/mime.rs, ops
-// `mime.index` / `mime.setDefault` / `mime.resetDefault`) and arrive over the
-// store's request/response socket. This file used to embed ~100 lines of
-// Python in a QML string array and fork `python3 -c` on every tab open, plus
-// two more inline scripts to patch the file. Every write answers with the
-// defaults it just parsed, so nothing re-reads the file and the half that
-// writes can never disagree with the half that reads.
-// Search is tokenized AND with relevance ranking: exact extension / mime
-// subtype first, then prefixes, then description words, then the current
-// default app's name; ties prefer more handlers, then alphabetical.
+// The index is built on the first query and dropped by `mime.release` when the
+// settings window hides — the ~1400-row snapshot must not outlive the panel.
+// Handler names/icons stay here: they are Quickshell's DesktopEntry data, not
+// file data, so rows carry ids only.
+//
+// One query in flight; a keystroke while it runs only updates the queued string.
 Singleton {
     id: root
 
-    // Full index. Plain data only: {mime, group, desc, exts[], handlers[],
-    // sysDefault}. Handler names/icons resolve live via entryById at render
-    // time (never stored — DesktopEntry objects churn on rescan).
-    property var entries: []
+    // Current page, best first: {mime,group,desc,exts[],handlers[],sysDefault,
+    // userDefault}. Plain data, rendered as-is.
+    property var rows: []
+    // Matches, not rows: a search page is capped, the count stays honest.
+    property int total: 0
+    // Chip vocabulary, owned by the scorer's side so the two cannot disagree.
+    property var groups: ["all"]
     property bool ready: false
-
-    // mime -> desktop id, from mimeapps.list [Default Applications].
-    property var userDefaults: ({})
+    property string error: ""
 
     // Filter state (owned here so the row delegates stay dumb).
     property string query: ""
     property string groupFilter: "all"
 
-    readonly property int totalCount: entries.length
-
-    readonly property var chips: ["all", "text", "image", "audio", "video", "application", "font", "model", "other"]
-
-    function groupOf(mime) {
-        const top = String(mime || "").split("/")[0];
-        return ["text", "image", "audio", "video", "application", "font", "model"].indexOf(top) !== -1 ? top : "other";
-    }
+    // Which row's combo is open (mime, "" = none). Owned here so opening one
+    // row closes the others, clicks outside close it, and the list can lock its
+    // own scrolling while a dropdown is out.
+    property string openCombo: ""
 
     function setQuery(t) {
         if (t === root.query)
             return;
         root.query = t;
+        root.request();
     }
 
     function setGroup(g) {
         if (g === root.groupFilter)
             return;
         root.groupFilter = g;
+        root.request();
     }
-
-    // Which row's combo is open (mime, "" = none). Owned here so opening
-    // one row closes the others, clicks outside close it, and the list can
-    // lock its own scrolling while a dropdown is out.
-    property string openCombo: ""
 
     function toggleCombo(mime) {
         root.openCombo = root.openCombo === mime ? "" : mime;
@@ -73,102 +62,133 @@ Singleton {
         root.openCombo = "";
     }
 
-    // Max rows a search ever instantiates (delegate perf). The unfiltered
-    // browse list is uncapped, like before.
-    readonly property int resultLimit: 400
-
-    readonly property var filtered: {
-        const rawQ = root.query.trim().toLowerCase();
-        const g = root.groupFilter;
-        // Depend on these so the list re-evaluates when defaults/handlers change.
-        const list = root.entries;
-        root.userDefaults;
-        root.entryById;
-        const toks = rawQ === "" ? [] : rawQ.split(/\s+/).filter(t => t !== "");
-        const scored = [];
-        for (const e of list) {
-            if (g !== "all" && e.group !== g)
-                continue;
-            let score = 0;
-            if (toks.length > 0) {
-                score = root.matchScore(e, toks);
-                if (score < 0)
-                    continue;
-            }
-            scored.push([score, e]);
-        }
-        scored.sort((a, b) => (a[0] - b[0])
-            || (b[1].handlers.length - a[1].handlers.length)
-            || (a[1].mime < b[1].mime ? -1 : a[1].mime > b[1].mime ? 1 : 0));
-        const cap = toks.length > 0 ? root.resultLimit : scored.length;
-        return scored.slice(0, cap).map(s => s[1]);
+    // ── lifecycle ──
+    // Called by the settings window when its MIME tab is opened.
+    function open() {
+        root.rebuildEntries();
+        root.request();
     }
 
-    // AND over tokens; -1 when any token matches nothing. Lower is better.
-    function matchScore(e, toks) {
-        let total = 0;
-        for (const t of toks) {
-            const s = root.tokenScore(e, t);
-            if (s < 0)
-                return -1;
-            total += s;
-        }
-        return total;
+    // Called when the settings window hides or the tab moves away: the daemon
+    // frees the index, the shell frees the page.
+    function release() {
+        root.closeCombo();
+        root.rows = [];
+        root.total = 0;
+        root.ready = false;
+        root.error = "";
+        root._inFlight = false;
+        root._pending = null;
+        watchdog.stop();
+        if (Store.ready)
+            Store.rpc("mime.release", {});
     }
 
-    // One token, best-field-wins: an exact extension ("txt") or mime
-    // subtype ("csv" = text/csv) outranks every substring hit, so the
-    // obvious type floats above alphabetical neighbours like
-    // application/x-extension-txt. Description word-prefix beats an inner
-    // substring; the current default app's name is a last resort.
-    function tokenScore(e, t) {
-        const mime = String(e.mime || "").toLowerCase();
-        const slash = mime.indexOf("/");
-        const sub = slash !== -1 ? mime.slice(slash + 1) : mime;
-        for (const x of (e.exts || [])) {
-            if (String(x).toLowerCase() === t)
-                return 0;
+    // ── query pipeline ──
+    property bool _inFlight: false
+    property int _requestId: 0
+    // Latest query typed while a request was running; null = nothing queued.
+    property var _pending: null
+
+    function request() {
+        if (!Settings.visible)
+            return;
+        if (!Store.ready) {
+            root.error = "qsnative is not running";
+            return;
         }
-        if (mime === t || sub === t)
-            return 0;
-        for (const x of (e.exts || [])) {
-            if (String(x).toLowerCase().startsWith(t))
-                return 10;
+        if (root._inFlight) {
+            root._pending = { query: root.query, group: root.groupFilter };
+            return;
         }
-        if (mime.startsWith(t) || sub.startsWith(t))
-            return 11;
-        for (const x of (e.exts || [])) {
-            if (String(x).toLowerCase().indexOf(t) !== -1)
-                return 20;
-        }
-        if (mime.indexOf(t) !== -1)
-            return 21;
-        const desc = String(e.desc || "").toLowerCase();
-        const words = desc.split(/[^a-z0-9]+/);
-        for (const w of words) {
-            if (w !== "" && w.startsWith(t))
-                return 30;
-        }
-        if (desc.indexOf(t) !== -1)
-            return 40;
-        if (root.appName(root.effectiveOf(e)).toLowerCase().indexOf(t) !== -1)
-            return 50;
-        return -1;
+        root.send(root.query, root.groupFilter);
     }
 
-    function effectiveOf(e) {
-        if (!e)
-            return "";
-        const u = root.userDefaults[e.mime];
-        if (u && u !== "")
-            return u;
-        return e.sysDefault || "";
+    function send(query, group) {
+        root._inFlight = true;
+        const id = ++root._requestId;
+        watchdog.restart();
+        Store.rpc("mime.query", { request_id: id, query: query, group: group, limit: 400 },
+                  d => root.received(id, d));
     }
 
-    function hasUserDefault(mime) {
-        const u = root.userDefaults[mime];
-        return u !== undefined && u !== "";
+    function received(id, d) {
+        watchdog.stop();
+        root._inFlight = false;
+        // An answer older than the latest request is dropped; the queued query
+        // is always drained, since it is the newest thing the user asked for.
+        if (id === root._requestId && d && Array.isArray(d.rows)) {
+            root.rows = d.rows;
+            root.total = d.total || 0;
+            if (Array.isArray(d.groups) && d.groups.length > 0)
+                root.groups = d.groups;
+            root.ready = true;
+            root.error = "";
+        }
+        const next = root._pending;
+        root._pending = null;
+        if (next && (next.query !== root.query || next.group !== root.groupFilter))
+            root.send(next.query, next.group);
     }
+
+    // A daemon that dies mid-query must not leave the tab on "indexing…".
+    Timer {
+        id: watchdog
+        interval: 2000
+        repeat: false
+        onTriggered: {
+            root._inFlight = false;
+            root._pending = null;
+            root.error = "no answer from qsnative";
+        }
+    }
+
+    // The settings window is destroyed on hide, so the singleton is the only
+    // thing that can still free the index.
+    Connections {
+        target: Settings
+        function onVisibleChanged() {
+            if (!Settings.visible)
+                root.release();
+        }
+    }
+
+    // ── writes (qsnative `mime.setDefault` / `mime.resetDefault`) ──
+    // Rust edits [Default Applications] line-preservingly (set) or drops the
+    // type's line (reset, which xdg-mime cannot express). The refreshed page is
+    // one query away (~0.2 ms), so there is no optimistic patch to undo.
+    function setDefault(mime, id) {
+        if (!mime || !id)
+            return;
+        Store.rpc("mime.setDefault", { mime: mime, id: id }, root.request);
+    }
+
+    function resetDefault(mime) {
+        if (!mime)
+            return;
+        Store.rpc("mime.resetDefault", { mime: mime }, root.request);
+    }
+
+    // ── Desktop-entry index (for live handler names/icons) ──
+    readonly property var apps: DesktopEntries.applications.values
+    property var entryById: ({})
+
+    function rebuildEntries() {
+        const map = {};
+        for (const e of root.apps) {
+            if (e && e.id)
+                map[e.id] = e;
+        }
+        root.entryById = map;
+    }
+
+    Timer {
+        id: rebuildTimer
+        interval: 250
+        repeat: false
+        onTriggered: root.rebuildEntries()
+    }
+    onAppsChanged: rebuildTimer.restart()
 
     function prettyId(id) {
         let s = String(id || "");
@@ -195,100 +215,5 @@ Singleton {
         return "";
     }
 
-    // ── Desktop-entry index (for live names/icons) ──
-    readonly property var apps: DesktopEntries.applications.values
-    property var entryById: ({})
-
-    function rebuildEntries() {
-        const map = {};
-        for (const e of root.apps) {
-            if (e && e.id)
-                map[e.id] = e;
-        }
-        root.entryById = map;
-    }
-
-    Timer {
-        id: rebuildTimer
-        interval: 250
-        repeat: false
-        onTriggered: root.rebuildEntries()
-    }
-    onAppsChanged: rebuildTimer.restart()
-
-    // ── Full MIME index (qsnative `mime.index`) ──
-    // Deliberately NOT started at shell boot: the walk reads ~1100 XML files
-    // and only the settings window's MIME tab uses the result. SettingsWindow
-    // calls this when that tab is opened, so the boot path stays free of it.
-    property bool loading: false
-
-    function ensureIndex() {
-        root.rebuildEntries();
-        if (root.ready || root.loading)
-            return;
-        root.loading = true;
-        Store.rpc("mime.index", {}, d => {
-            root.loading = false;
-            root.applyIndex(d);
-        });
-    }
-
-    // `rows` are plain data (Rust already resolved everything that needs the
-    // filesystem); the group is the one thing derived at render time.
-    function applyIndex(d) {
-        const out = [];
-        for (const r of ((d && d.rows) || [])) {
-            if (!r || String(r.mime || "").indexOf("/") === -1)
-                continue;
-            out.push({
-                mime: r.mime,
-                group: root.groupOf(r.mime),
-                desc: r.desc !== "" ? r.desc : r.mime,
-                exts: r.exts || [],
-                handlers: r.handlers || [],
-                sysDefault: r.sysDefault || ""
-            });
-        }
-        root.entries = out;
-        root.userDefaults = (d && d.defaults) || {};
-        root.ready = true;
-    }
-
-    // ── Writes (qsnative `mime.setDefault` / `mime.resetDefault`) ──
-    // Rust edits [Default Applications] line-preservingly (set) or drops the
-    // type's line (reset, which xdg-mime cannot express) and answers with the
-    // defaults it just parsed. No optimistic update: a socket round trip is
-    // ~0.2 ms, so the UI can simply wait for the truth instead of guessing and
-    // then correcting itself.
-    function setDefault(mime, id) {
-        if (!mime || !id)
-            return;
-        Store.rpc("mime.setDefault", { mime: mime, id: id }, d => {
-            if (d && d.defaults)
-                root.userDefaults = d.defaults;
-        });
-    }
-
-    function resetDefault(mime) {
-        if (!mime)
-            return;
-        Store.rpc("mime.resetDefault", { mime: mime }, d => {
-            if (d && d.defaults)
-                root.userDefaults = d.defaults;
-        });
-    }
-
-    function entryFor(mime) {
-        for (const e of root.entries) {
-            if (e.mime === mime)
-                return e;
-        }
-        return null;
-    }
-
-    Component.onCompleted: {
-        // Cheap desktop-entry map only. The expensive MIME index is lazy
-        // (ensureIndex, called by the settings window's MIME tab).
-        root.rebuildEntries();
-    }
+    Component.onCompleted: root.rebuildEntries()
 }

@@ -129,6 +129,25 @@ fn handle(line: &str, hub: &Hub) -> String {
             Ok(v) => v,
             Err(e) => serde_json::json!({ "error": e }).to_string(),
         },
+        // File writers this daemon owns: niri's look files and the shell's
+        // one-shot state files. Both used to be `sh -c printf` forks from QML.
+        op if op.starts_with("look.") || op.starts_with("state.") => {
+            match crate::look::dispatch(op, payload) {
+                Ok(v) => v,
+                Err(e) => serde_json::json!({ "error": e }).to_string(),
+            }
+        }
+        // Desktop metadata: answered on this thread like `mime.` — a warm
+        // query is microseconds and a cold scan is ~10 ms, once. The watcher's
+        // rebuild runs on the desktop worker thread, so a filesystem rescan can
+        // never sit on this connection. Every reply is JSON with an `error`
+        // field, never `err\t`.
+        op if op.starts_with("desktop.") => {
+            match crate::desktop::dispatch(&op["desktop.".len()..], payload) {
+                Ok(v) => v,
+                Err(e) => serde_json::json!({ "error": e }).to_string(),
+            }
+        }
         // `wallpapers.cancel` (the picker closing). `scan` is answered on its
         // own thread by `serve` — it forks ImageMagick per file and must never
         // block the connection that also carries `wallpaper.set`.

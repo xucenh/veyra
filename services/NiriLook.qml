@@ -2,162 +2,70 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
+import qs.services
 
-// Owner of niri's look toggles AND of niri's whole palette (every colour niri
-// draws comes from here now — shared.kdl includes the generated
-// `quickshell-colors.kdl`, not matugen.kdl). Each toggle in ~/.config/niri is
-// a folder with
-// the variants (`on.kdl`/`off.kdl`, `tab-indicator/{floating,sticky}.kdl`) plus
-// an `active.kdl` that picks one:
+// niri's look toggles and its whole palette — front end.
+//
+// Every colour niri draws comes from the generated `quickshell-colors.kdl`
+// (shared.kdl includes it, matugen.kdl is no longer included). Each toggle in
+// ~/.config/niri is a folder with variants (`on.kdl`/`off.kdl`) plus an
+// `active.kdl` that picks one:
 //
 //     include "<variant>.kdl"
 //
-// Quickshell is the single writer: the Settings booleans below are the source
-// of truth, and every change rewrites the matching `active.kdl`. niri's config
-// watcher sees the include change and reloads by itself — no `niri msg`, no
-// session restart, no state file to drift.
+// The files, their KDL and the colour alphas are built and written by qsnative
+// (qsnative/src/look.rs, op `look.push`): this file only says what the user
+// chose. That deleted a `sh -c "printf … && printf …"` fork per debounced
+// change, and with it the `"undefined"` palette — a bad colour is now a refused
+// write instead of a niri config that fails to load and silently falls back.
 //
-// Shadow behaves like every other knob; appearance PROFILES are what turn it
-// off (the power-saver mode forces it off, an "ultra performance" profile
-// overrides it to false) — not this service.
+// Quickshell is still the single writer: the Settings booleans are the source of
+// truth, niri's watcher reloads on the include change — no `niri msg`, no state
+// file to drift. Shadow behaves like every other knob; appearance PROFILES are
+// what turn it off, not this service.
 //
-// Writes are debounced and batched into ONE `sh` fork (one redirect per knob
-// plus the border width and the palette), and
-// a full push also happens on `Startup.warm` so a hand-edited settings.json
+// A full push also happens on `Startup.warm` so a hand-edited settings.json
 // lands in niri at boot.
 Singleton {
     id: root
 
-    readonly property string dir: (Quickshell.env("XDG_CONFIG_HOME")
-        || (Quickshell.env("HOME") || "") + "/.config") + "/niri"
-
-    // folder, variant when the toggle is ON, variant when it is OFF.
-    // Only the genuinely niri-only knobs are toggles here. Shadow and animations
-    // are the shell's own switches (mapped below), and corners/border are VALUE
-    // knobs written from Settings.effectiveRoundness / Settings.border.
-    // focus-ring/active.kdl and tab-indicator/active.kdl are NOT managed (left
-    // exactly as they are on disk — no UI option for them).
-    readonly property var toggles: [
-        { folder: "gaps", on: "on", off: "off" },
-        { folder: "shadow", on: "on", off: "off" },
-        { folder: "blur", on: "on", off: "off" },
-        { folder: "animations", on: "on", off: "off" }
-    ]
-
-    function valueOf(index: int): bool {
-        switch (index) {
-        case 0: return Settings.niriGaps;
+    // ── what the user chose ──────────────────────────────────────────────
+    readonly property var toggles: ({
+        gaps: Settings.niriGaps,
         // Same flag as the shell shadows: one switch for the whole desktop.
-        case 1: return Settings.shadowsEnabled;
-        case 2: return Settings.niriBlur;
+        shadow: Settings.shadowsEnabled,
+        blur: Settings.niriBlur,
         // Same flag as the shell animations: one switch for the whole desktop.
-        default: return Settings.animationsEnabled;
-        }
-    }
+        animations: Settings.animationsEnabled
+    })
 
-    // Recomputed whenever any toggle changes; its change signal is the trigger.
-    // The corner RADIUS is part of it: niri cannot compute a radius, so the
-    // roundness slider has to re-push `corners/active.kdl` as well.
-    readonly property var snapshot: [root.valueOf(0), root.valueOf(1),
-        root.valueOf(2), root.valueOf(3), root.niriCornerRadius,
-        root.niriBorderWidth, root.borderAlpha, root.niriColors]
+    // Window corners: the SAME knob as every shell radius (`Radii`), 0 => square
+    // (corners/off.kdl). Border width: the same width as the shell's hairline.
+    readonly property int cornerRadius: Settings.windowCorner
+    readonly property int borderWidth: Settings.border
 
-    // ── window corner radius ─────────────────────────────────────────────
-    // The SAME knob as every shell radius (`Radii`): `Settings.roundness`, not
-    // a separate niri setting. `Settings.windowCorner` is the derived value
-    // (18 px at 100%) and is shared with HyprLook, so both compositors round
-    // exactly like the shell.
-    readonly property int niriCornerRadius: Settings.windowCorner
+    // Colour roles mirror the shell's, as QML `color.toString()` (`#rrggbb`).
+    // niri's side owns alpha: only the shape of the value is agreed here.
+    readonly property var palette: ({
+        primary: Colors.primary.toString(),
+        secondary: Colors.secondary.toString(),
+        outline: Colors.outline.toString(),
+        error: Colors.error.toString(),
+        shadow: Colors.shadow.toString(),
+        tertiary: Colors.tertiary.toString(),
+        primaryContainer: Colors.primary_container.toString(),
+        errorContainer: Colors.error_container.toString()
+    })
 
-    // ── window border WIDTH ──────────────────────────────────────────────
-    // The SAME width as the shell's bar/panel hairline (one border setting for
-    // the whole desktop); the palette below supplies the colours.
-    readonly property int niriBorderWidth: Settings.border
-
-    // ── niri palette ─────────────────────────────────────────────────────
-    // EVERY colour niri draws is generated here into
-    // ~/.config/niri/quickshell-colors.kdl, which shared.kdl includes (the
-    // matugen include is gone). Same colour roles the shell uses, so windows,
-    // focus borders, tabs, shadows and the overview all follow matugen.colors
-    // through the shell's Colors singleton — one source, no drift.
-    // Settings.borderOpacity applies to EVERY translucent niri colour, not just
-    // the borders: opacity ON keeps the designed alpha, OFF makes it solid.
-    function alphaOf(base: string): string {
-        return Settings.borderOpacity ? base : "ff";
-    }
-
-    // Border alpha (40% by design).
-    readonly property string borderAlpha: root.alphaOf("66")
-
-    // NOTE: the alpha parameter is deliberately UNTYPED. QML converts omitted
-    // arguments to the declared type, and `undefined` becomes the literal string
-    // "undefined" for a `: string` parameter — that produced
-    // `from="#653e00undefined"` and niri refused the whole config.
-    function hexOf(c: color, alpha): string {
-        const h = v => Math.round(v * 255).toString(16).padStart(2, "0");
-        const a = (alpha === undefined || alpha === null) ? "" : String(alpha);
-        return "#" + h(c.r) + h(c.g) + h(c.b) + a;
-    }
-
-    readonly property string niriColors: [
-        "// generated by quickshell (services/NiriLook.qml) from matugen.colors.",
-        "// Do not edit: rewritten on every colour/toggle change and at startup.",
-        "",
-        "// Keyboard-focused window carries the accent; layout.border.active-color",
-        "// below covers the active window of the OTHER outputs.",
-        "window-rule {",
-        "    match is-focused=true",
-        "    border {",
-        "        active-color \"" + root.hexOf(Colors.primary, root.borderAlpha) + "\"",
-        "    }",
-        "}",
-        "",
-        "layout {",
-        "    border {",
-        "        active-color   \"" + root.hexOf(Colors.secondary, root.borderAlpha) + "\"",
-        "        inactive-color \"" + root.hexOf(Colors.outline, root.borderAlpha) + "\"",
-        "        urgent-color   \"" + root.hexOf(Colors.error, root.borderAlpha) + "\"",
-        "    }",
-        "",
-        "    shadow {",
-        "        color \"" + root.hexOf(Colors.shadow, root.alphaOf("a0")) + "\"",
-        "        inactive-color \"" + root.hexOf(Colors.shadow, root.alphaOf("a0")) + "\"",
-        "    }",
-        "",
-        "    // niri has no shadow for tabs, so the elevation is faked with a",
-        "    // light -> dark bevel per tab, darkest end toward the window.",
-        "    tab-indicator {",
-        "        active-gradient   from=\"" + root.hexOf(Colors.primary)
-            + "\" to=\"" + root.hexOf(Colors.tertiary) + "\" angle=90",
-        "        inactive-gradient from=\"" + root.hexOf(Colors.primary_container)
-            + "\" to=\"" + root.hexOf(Colors.primary_container) + "\" angle=10",
-        "        urgent-gradient   from=\"" + root.hexOf(Colors.error)
-            + "\" to=\"" + root.hexOf(Colors.error_container) + "\" angle=90",
-        "    }",
-        "",
-        "    insert-hint {",
-        "        color \"" + root.hexOf(Colors.primary, root.alphaOf("80")) + "\"",
-        "    }",
-        "}",
-        "",
-        "overview {",
-        "    backdrop-color \"" + root.hexOf(Colors.primary_container) + "\"",
-        "}",
-        "",
-        "recent-windows {",
-        "    highlight {",
-        "        active-color \"" + root.hexOf(Colors.primary) + "\"",
-        "        urgent-color \"" + root.hexOf(Colors.error) + "\"",
-        "    }",
-        "}",
-        ""
-    ].join("\n")
+    // Recomputed whenever a toggle, a value or a colour changes; its change
+    // signal is the trigger.
+    readonly property var snapshot: [root.toggles, root.cornerRadius,
+        root.borderWidth, root.palette]
 
     onSnapshotChanged: root.schedule()
 
     // Colour-only changes are easy to lose from a binding chain; make the
-    // opacity toggle an explicit trigger.
+    // opacity toggle an explicit trigger (it selects translucent vs solid).
     Connections {
         target: Settings
 
@@ -176,71 +84,22 @@ Singleton {
     }
 
     // ── write path ───────────────────────────────────────────────────────
+    // Debounced, then one socket round trip. qsnative refuses the push when this
+    // is not a niri session (no NIRI_SOCKET), so no compositor that is not
+    // running is ever written.
     function schedule(): void {
         pushTimer.restart();
     }
 
     function push(): void {
-        // niri's config is only ours to write in a niri session; on Hyprland
-        // this singleton still exists (shell.qml instantiates it at boot) but
-        // must never fork to rewrite a compositor that is not running.
-        if (!Session.isNiri)
-            return;
-        if (writer.running) {
-            root._pending = true;
-            return;
-        }
-        let parts = [];
-        for (let i = 0; i < root.toggles.length; i++) {
-            const t = root.toggles[i];
-            const on = root.valueOf(i);
-            const dir = root.dir + "/" + t.folder;
-            // Both words come from the table above: no quoting hazards. The two
-            // VALUE knobs (corner radius, border width) are written after the
-            // loop, into on.kdl, with active.kdl still just picking a variant.
-            parts.push("printf 'include \"" + (on ? t.on : t.off)
-                + ".kdl\"\n' > " + dir + "/active.kdl");
-        }
-        // Window corners: radius = effectiveRoundness * 18, the same knob the
-        // shell's Radii use (0 => square, exactly like corners/off.kdl).
-        const cornerDir = root.dir + "/corners";
-        if (root.niriCornerRadius > 0) {
-            parts.push("printf '" + "// generated by quickshell (services/NiriLook.qml): "
-                + "radius = effectiveRoundness * " + Settings.windowCornerBase
-                + "\nwindow-rule {\n    geometry-corner-radius "
-                + root.niriCornerRadius + "\n}\n"
-                + "' > " + cornerDir + "/on.kdl");
-            parts.push("printf 'include \"on.kdl\"\n' > " + cornerDir + "/active.kdl");
-        } else {
-            parts.push("printf 'include \"off.kdl\"\n' > " + cornerDir + "/active.kdl");
-        }
-        // Window border: same width as the shell's hairline, so this file is
-        // regenerated from Settings.border (not a toggle).
-        const borderDir = root.dir + "/border";
-        if (root.niriBorderWidth > 0) {
-            parts.push("printf '" + "// generated by quickshell (services/NiriLook.qml): "
-                + "width = Settings.border\nlayout {\n    border {\n        on\n"
-                + "        width " + root.niriBorderWidth + "\n    }\n}\n"
-                + "' > " + borderDir + "/on.kdl");
-            parts.push("printf 'include \"on.kdl\"\n' > " + borderDir + "/active.kdl");
-        } else {
-            parts.push("printf 'include \"off.kdl\"\n' > " + borderDir + "/active.kdl");
-        }
-        // The whole palette, in one file (shared.kdl includes it). Same fork.
-        // Guard: an "undefined" in here means a malformed colour and niri would
-        // reject the WHOLE config (it fails to load and silently falls back),
-        // so never write a broken palette — keep the previous file instead.
-        if (root.niriColors.indexOf("undefined") < 0) {
-            parts.push("printf '%s' '" + root.niriColors + "' > "
-                + root.dir + "/quickshell-colors.kdl");
-        } else {
-            console.warn("NiriLook: palette contains 'undefined', not writing");
-        }
-        writer.command = ["sh", "-c", parts.join(" && ")];
-        writer.running = true;
+        Store.rpc("look.push", {
+            toggles: root.toggles,
+            cornerRadius: root.cornerRadius,
+            borderWidth: root.borderWidth,
+            opacity: Settings.borderOpacity,
+            palette: root.palette
+        });
     }
-
-    property bool _pending: false
 
     Timer {
         id: pushTimer
@@ -248,17 +107,5 @@ Singleton {
         interval: 150
         repeat: false
         onTriggered: root.push()
-    }
-
-    Process {
-        id: writer
-
-        running: false
-        onExited: {
-            if (root._pending) {
-                root._pending = false;
-                root.push();
-            }
-        }
     }
 }

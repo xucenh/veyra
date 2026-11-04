@@ -561,30 +561,46 @@ fn notifications_clear() -> Result<String, String> {
 }
 
 // ── launcher usage ───────────────────────────────────────────────────────
-/// `counts` (lifetime launches) plus `last` (ms since epoch) — the launcher
-/// orders by recency and only uses the count as a tiebreak, so both travel
-/// together and a caller never has to ask twice.
-fn launcher_usage() -> Result<String, String> {
+/// Raw usage rows: the desktop module seeds its in-memory ranking cache from
+/// this once and keeps it current from `launcher_bump_id`. The SQL (and the
+/// connection mutex) stay here — the desktop module never sees a table name.
+pub fn launcher_usage_rows() -> Result<Vec<(String, i64, i64)>, String> {
     let c = notif()?;
+    let mut rows = Vec::new();
+    let mut st = c
+        .prepare("SELECT app_id,count,last_used FROM launcher_usage")
+        .map_err(|e| e.to_string())?;
+    let mut q = st.query([]).map_err(|e| e.to_string())?;
+    while let Some(r) = q.next().map_err(|e| e.to_string())? {
+        let id: String = r.get(0).unwrap_or_default();
+        if !id.is_empty() {
+            rows.push((
+                id,
+                r.get::<_, i64>(1).unwrap_or(0),
+                r.get::<_, i64>(2).unwrap_or(0),
+            ));
+        }
+    }
+    Ok(rows)
+}
+
+fn launcher_usage() -> Result<String, String> {
     let mut counts = Map::new();
     let mut last = Map::new();
-    {
-        let mut st = c
-            .prepare("SELECT app_id,count,last_used FROM launcher_usage")
-            .map_err(|e| e.to_string())?;
-        let mut q = st.query([]).map_err(|e| e.to_string())?;
-        while let Some(r) = q.next().map_err(|e| e.to_string())? {
-            let id: String = r.get(0).unwrap_or_default();
-            if !id.is_empty() {
-                counts.insert(id.clone(), json!(r.get::<_, i64>(1).unwrap_or(0)));
-                last.insert(id, json!(r.get::<_, i64>(2).unwrap_or(0)));
-            }
-        }
+    for (id, count, at) in launcher_usage_rows()? {
+        counts.insert(id.clone(), json!(count));
+        last.insert(id, json!(at));
     }
     Ok(json!({ "counts": counts, "last": last }).to_string())
 }
 
-fn launcher_bump(a: &Value) -> Result<String, String> {
+/// Counts one launch and answers the committed row. No push any more: the
+/// desktop module is usage's only consumer and updates its own cache from this
+/// answer, so nothing has to re-read the table to learn what the write did.
+pub fn launcher_bump_id(app_id: &str) -> Result<(i64, i64), String> {
+    if app_id.trim().is_empty() {
+        return Err("launcher.bump: empty app_id".into());
+    }
     let c = notif()?;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -593,18 +609,25 @@ fn launcher_bump(a: &Value) -> Result<String, String> {
     c.execute(
         "INSERT INTO launcher_usage (app_id,count,last_used) VALUES (?1,1,?2)
          ON CONFLICT(app_id) DO UPDATE SET count=count+1, last_used=excluded.last_used",
-        rusqlite::params![text(a, "app_id"), now],
+        rusqlite::params![app_id, now],
     )
     .map_err(|e| e.to_string())?;
-    // Push the committed table right away (not debounced): the launcher's order
-    // is a pure function of it, so its sort has to follow a launch immediately
-    // instead of waiting for the next shell start. The guard is dropped first —
-    // `launcher_usage` takes the same connection mutex.
-    drop(c);
-    if let Ok(snap) = launcher_usage() {
-        push(&format!("store\tusage\t{snap}"));
-    }
-    Ok(json!({ "ok": true }).to_string())
+    c.query_row(
+        "SELECT count,last_used FROM launcher_usage WHERE app_id=?1",
+        rusqlite::params![app_id],
+        |r| {
+            Ok((
+                r.get::<_, i64>(0).unwrap_or(0),
+                r.get::<_, i64>(1).unwrap_or(0),
+            ))
+        },
+    )
+    .map_err(|e| e.to_string())
+}
+
+fn launcher_bump(a: &Value) -> Result<String, String> {
+    let (count, last_used) = launcher_bump_id(&text(a, "app_id"))?;
+    Ok(json!({ "count": count, "last_used": last_used }).to_string())
 }
 
 // ── displays ─────────────────────────────────────────────────────────────
@@ -758,8 +781,12 @@ mod tests {
         assert_eq!(a(&notifications_page(&a("{}")).unwrap())["rows"].as_array().unwrap().len(), 0);
 
         launcher_bump(&a(r#"{"app_id":"kitty"}"#)).unwrap();
-        launcher_bump(&a(r#"{"app_id":"kitty"}"#)).unwrap();
+        // The bump answers the committed row, so the desktop module's ranking
+        // cache is updated without a second read.
+        let bumped = a(&launcher_bump(&a(r#"{"app_id":"kitty"}"#)).unwrap());
         assert_eq!(a(&launcher_usage().unwrap())["counts"]["kitty"], 2);
+        assert_eq!(bumped["count"], 2);
+        assert!(bumped["last_used"].as_i64().unwrap_or(0) > 0);
 
         displays_save(&a(
             r#"{"rows":[{"key":"DP-1","name":"dell","width":1920,"refresh":60.0,"is_default":1}]}"#,

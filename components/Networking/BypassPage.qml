@@ -44,7 +44,9 @@ Column {
                 name: name,
                 icon: e.icon || "",
                 // Rules already set are listed FIRST (see the sort below).
-                on: Settings.mullvadBypass.indexOf(e.id) !== -1
+                // `Launcher.isBypassed` normalizes the stored variants; a raw
+                // indexOf on the id missed suffix-less rules.
+                on: Launcher.isBypassed({ id: e.id, name: name, startupClass: e.startupClass || "" })
             });
         }
         out.sort((a, b) => (b.on ? 1 : 0) - (a.on ? 1 : 0)
@@ -274,7 +276,7 @@ Column {
             id: appRow
             required property var modelData
 
-            readonly property bool on: Settings.mullvadBypass.indexOf(appRow.modelData.id) !== -1
+            readonly property bool on: Launcher.isBypassed(appRow.modelData)
 
             width: ListView.view ? ListView.view.width : 0
             height: root.rowH

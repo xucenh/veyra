@@ -284,15 +284,27 @@ Singleton {
         root.schedulePersist();
     }
 
+    // Rule keys compare case-insensitively and ignore a `.desktop` suffix:
+    // rules have been written as a full id, a bare id, or an app name over
+    // time, so "Alacritty" must still match "Alacritty.desktop". ONE
+    // normalizer, used by the launcher marker, the wrap and the bypass page.
+    function bypassKey(value) {
+        return String(value === undefined || value === null ? "" : value)
+            .trim().toLowerCase().replace(/\.desktop$/, "");
+    }
+
     function mullvadBypassSet(id, on) {
-        const has = root.mullvadBypass.indexOf(id) !== -1;
-        if (id === "" || !!on === has)
+        const key = root.bypassKey(id);
+        if (key === "")
             return;
-        const next = root.mullvadBypass.slice();
+        const has = root.mullvadBypass.some(v => root.bypassKey(v) === key);
+        if (!!on === has)
+            return;
+        // Drop EVERY variant of the rule, then store the canonical id: removing
+        // only the exact string left an inert duplicate behind.
+        const next = root.mullvadBypass.filter(v => root.bypassKey(v) !== key);
         if (on)
             next.push(id);
-        else
-            next.splice(next.indexOf(id), 1);
         root.mullvadBypass = next;
         root.schedulePersist();
     }

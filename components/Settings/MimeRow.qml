@@ -19,30 +19,29 @@ Rectangle {
     required property int barHeight
     property var entry: null
 
-    readonly property string eff: entry ? MimeApps.effectiveOf(entry) : ""
-    readonly property string userDef: entry ? (MimeApps.userDefaults[entry.mime] || "") : ""
+    readonly property string eff: entry ? (entry.userDefault !== "" ? entry.userDefault : (entry.sysDefault || "")) : ""
+    readonly property string userDef: entry ? (entry.userDefault || "") : ""
     readonly property string sysDef: entry ? (entry.sysDefault || "") : ""
     readonly property bool comboEnabled: !!entry && (entry.handlers.length > 0 || root.eff !== "")
 
-    // [{id, label, icon, isSystem}]; the "" id is the system-default item.
+    // [{id, label, isSystem}]; the "" id is the system-default item.
+    // Ids come from the daemon's page; names are resolved here
+    // because they belong to Quickshell's DesktopEntry, not to the MIME index.
     readonly property var comboItems: {
         if (!root.entry)
             return [];
-        MimeApps.userDefaults;
         MimeApps.entryById;
         const items = [];
         const sys = root.sysDef;
         items.push({
             id: "",
             label: sys !== "" ? "system default — " + MimeApps.appName(sys) : "system default (none)",
-            icon: MimeApps.appIcon(sys),
             isSystem: true
         });
         for (const h of (root.entry.handlers || [])) {
             items.push({
                 id: h,
                 label: MimeApps.appName(h),
-                icon: MimeApps.appIcon(h),
                 isSystem: false
             });
         }
@@ -51,7 +50,6 @@ Rectangle {
             items.push({
                 id: u,
                 label: MimeApps.appName(u),
-                icon: MimeApps.appIcon(u),
                 isSystem: false
             });
         }
@@ -129,7 +127,6 @@ Rectangle {
             barHeight: root.barHeight
             options: root.comboItems
             textRole: "label"
-            iconRole: "icon"
             targetIndex: root.currentIndex
             enabled: root.comboEnabled
             onActivated: (i) => root.pick(i)

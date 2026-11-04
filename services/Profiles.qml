@@ -562,16 +562,12 @@ Singleton {
         Store.call("profiles.seed", root.seedArgs(), d => {
             root._seeding = false;
             root._seeded = d.seeded === true;
-            // The decoration word is dead: profiles own the look now.
-            rmProc.running = true;
+            // The decoration word is dead: profiles own the look now. The unlink
+            // is qsnative's (`state.drop`, whitelisted cache name) — no `rm -f`
+            // fork, and no path from QML.
+            Store.rpc("state.drop", { name: "power-decor" });
             root.gotRows(d);
         });
-    }
-
-    Process {
-        id: rmProc
-        running: false
-        command: ["rm", "-f", root.decorPath]
     }
 
     // Legacy one-shot migration input (~/.cache/power-decor, deleted right

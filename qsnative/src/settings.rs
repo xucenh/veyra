@@ -37,18 +37,13 @@ pub fn get() -> Result<(), String> {
 /// file survives a crash mid-write.
 pub fn write(json: &str) -> Result<(), String> {
     let path = settings_path();
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).map_err(|e| format!("mkdir {}: {e}", dir.display()))?;
-    }
     // Minimal validation: must look like a JSON object; otherwise refuse so a
     // truncated write can never brick the next startup.
     let t = json.trim();
     if !(t.starts_with('{') && t.ends_with('}')) {
         return Err("settings set: expected a JSON object".into());
     }
-    let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, t).map_err(|e| format!("write {}: {e}", tmp.display()))?;
-    fs::rename(&tmp, &path).map_err(|e| format!("rename {}: {e}", path.display()))
+    crate::atomic_write(&path, t)
 }
 
 pub fn set(json: &str) -> Result<(), String> {

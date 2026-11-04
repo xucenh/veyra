@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Templates as T
 import QtQuick.Controls.Basic as B
-import Quickshell.Widgets
 import qs.services
 
 // Shared dropdown: the Qt "Basic" style's ComboBox, imported qualified (B.*) so
@@ -22,10 +21,10 @@ import qs.services
 // - targetIndex is the caller's source of truth; stray currentIndex changes
 //   (arrow-cycling a closed box, dismiss without picking) are reverted.
 //
-// Layout rule (design rule 6): the button text sits at the same 12px left
-// margin as text fields. The face (icon + label) is drawn by sibling items
-// anchored to the box — NOT by ComboBox.contentItem — so nothing the control
-// does to a custom content item (positioning/sizing) can move the text. Same
+// Layout rule (design rule 6): the face (icon + label) is drawn by sibling
+// items anchored to the box — NOT by ComboBox.contentItem — so nothing the
+// control does to a custom content item (positioning/sizing) can move the
+// text. Text/icon sit flush at the box's left edge (no extra inset). Same
 // for the popup rows: the delegate's children anchor to the delegate itself.
 Item {
     id: root
@@ -34,7 +33,6 @@ Item {
     property string label: ""
     property var options: []
     property string textRole: "label"
-    property string iconRole: ""
     property bool mono: false
     property bool dropUp: false
     property int maxRows: 6
@@ -51,7 +49,6 @@ Item {
     readonly property int boxHeight: Math.round(barHeight * 0.86)
     readonly property int rowH: Math.round(barHeight * 0.78)
     readonly property string displayLabel: root.textOf(combo.currentIndex)
-    readonly property string displayIcon: root.iconOf(combo.currentIndex)
 
     function close() {
         combo.popup.close();
@@ -66,15 +63,6 @@ Item {
         if (root.textRole !== "" && o[root.textRole] !== undefined)
             return String(o[root.textRole]);
         return String(o.label ?? o.name ?? root.fallbackText);
-    }
-
-    function iconOf(i: int): string {
-        if (root.iconRole === "" || i < 0 || i >= root.options.length)
-            return "";
-        const o = root.options[i];
-        if (typeof o === "string")
-            return "";
-        return o[root.iconRole] || "";
     }
 
     function _push() {
@@ -168,19 +156,9 @@ Item {
 
             // Direct children with explicit anchors: geometry comes from the
             // delegate's own rect, never from contentItem sizing.
-            IconImage {
-                id: delIcon
+            Text {
                 anchors.left: parent.left
                 anchors.leftMargin: 12
-                anchors.verticalCenter: parent.verticalCenter
-                implicitSize: Math.round(root.barHeight * 0.44)
-                source: root.iconOf(del.index)
-                visible: source !== ""
-            }
-
-            Text {
-                anchors.left: delIcon.visible ? delIcon.right : parent.left
-                anchors.leftMargin: delIcon.visible ? 8 : 12
                 anchors.right: parent.right
                 anchors.rightMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
@@ -244,23 +222,11 @@ Item {
         }
     }
 
-    // Button face: icon + label anchored to the box's own rect, text at the
-    // 12px field margin. Neither item handles mouse, so clicks fall through
-    // to the ComboBox underneath.
-    IconImage {
-        id: faceIcon
+    // Button face: label anchored to the box's own rect, text at the 12px
+    // field margin. It handles no mouse, so clicks fall through to the ComboBox.
+    Text {
         anchors.left: combo.left
         anchors.leftMargin: 12
-        anchors.verticalCenter: combo.verticalCenter
-        implicitSize: Math.round(root.barHeight * 0.44)
-        source: root.displayIcon
-        opacity: combo.enabled ? 1 : 0.5
-        visible: source !== ""
-    }
-
-    Text {
-        anchors.left: faceIcon.visible ? faceIcon.right : combo.left
-        anchors.leftMargin: faceIcon.visible ? 8 : 12
         anchors.right: combo.right
         anchors.rightMargin: 34
         anchors.verticalCenter: combo.verticalCenter

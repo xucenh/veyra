@@ -2,30 +2,30 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import qs.services
 
-// Application index for the launcher.
+// Launcher front end.
 //
-// The entry list comes from Quickshell's own `DesktopEntries` index, which
-// already gathers every `Type=Application` desktop file from all XDG data dirs
-// and keeps itself up to date via file watchers — so a newly installed app
-// shows up without any rescanning on our side.
+// The application index, the search ranking and the usage cache live in
+// qsnative's `desktop` module (qsnative/src/desktop/): this file sends a query
+// and renders the rows it gets back, so no `.desktop` parsing, sorting, TSV
+// building or `fzf` fork happens in the shell process any more.
 //
-// Ranking is done by the real fzf binary (`--filter`, non-interactive). The
-// candidate list is passed as a positional shell argument, never interpolated
-// into the script, so application names/Exec lines cannot inject anything.
+// One query is in flight at a time — a stalled daemon costs one queued string
+// instead of one message per keystroke. Every request carries a monotonic id
+// and an answer for anything older than the latest request is dropped.
+//
+// Launching stays QML policy: `mullvad-exclude` wrapping, the terminal
+// fallback, and raising an already-open single-instance app all live here.
 Singleton {
     id: root
 
-    // Snapshot of every application entry. `values` keeps the binding reactive.
-    readonly property var apps: DesktopEntries.applications.values
-
-    // Current ordered matches (best first). The panel renders these.
+    // Current ordered rows, best first: {id,name,icon,startupClass,command,
+    // workingDirectory,runInTerminal}. Plain data — the daemon's answer is
+    // rendered as-is.
     property var results: []
     property string query: ""
-    // True while the panel is on screen. Results are only computed then;
-    // see release().
+    // True while the panel is on screen.
     property bool panelOpen: false
     // One-shot Mullvad bypass, armed by ctrl+enter in the panel and consumed by
     // that launch. Persistent per-app rules live in Settings.mullvadBypass.
@@ -36,210 +36,110 @@ Singleton {
     property int selectedIndex: 0
 
     readonly property int count: results.length
-    readonly property bool filtering: filterProc.running
+    // A query is on the wire; the panel shows "searching…" for that frame.
+    readonly property bool filtering: root._inFlight
 
-    // id -> entry, rebuilt whenever the desktop index changes.
-    property var entryById: ({})
-    // Every app, alphabetically — used directly for an empty query (fzf does
-    // not preserve input order for empty queries) and as fzf's input.
-    property var appsSorted: []
-    property string tsv: ""
+    // Resolved by the daemon's PATH scan (`desktop.state`). The taskbar
+    // tooltip reads it without ever opening the launcher.
+    property string terminal: ""
 
-    // Extra searchable tokens beyond the display name: the exec binary name
-    // (so "nautilus" finds Files) and the app-id tail (flatpak-style
-    // commands). Deliberately nothing else — genericName/keywords/comment are
-    // long free text and let fuzzy matching scatter-match unrelated apps.
-    function searchTokens(entry) {
-        const out = [];
-        const push = s => {
-            const t = String(s === undefined || s === null ? "" : s).trim();
-            if (t !== "" && out.indexOf(t) === -1)
-                out.push(t);
-        };
-        const wrappers = ["sh", "bash", "dash", "env", "flatpak", "snap", "nohup", "run"];
-        const cmd = entry.command || [];
-        for (const tok of cmd) {
-            const s = String(tok || "");
-            if (s === "" || s.startsWith("-") || s.startsWith("%"))
-                continue;
-            const base = s.substring(s.lastIndexOf("/") + 1);
-            if (base === "" || wrappers.indexOf(base) !== -1)
-                continue;
-            push(base);
-            if (out.length >= 2)
-                break;
-        }
-        const tail = String(entry.id || "").split(/[.\/]/).pop();
-        if (tail && tail !== entry.id)
-            push(tail);
-        return out;
-    }
-
-    function rebuild() {
-        const map = ({});
-        const lines = [];
-
-        for (const e of root.apps) {
-            if (!e || !e.id)
-                continue;
-            map[e.id] = e;
-            lines.push({
-                id: e.id,
-                name: e.name || e.id,
-                line: sanitize(e.id) + "\t" + sanitize(e.name || e.id)
-                    + "\t" + sanitize(root.searchTokens(e).join(" "))
-            });
-        }
-
-        lines.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
-
-        root.entryById = map;
-        root.appsSorted = lines.map(l => map[l.id]);
-        root.tsv = lines.map(l => l.line).join("\n");
-        root.refilter();
-    }
-
-    // ── Usage history (SQLite) ──
-    // Launches are counted per application id and persisted by the qsnative
-    // store (no SQL or path in QML). With no query the launcher lists the used
-    // apps first, MOST LAUNCHES first (firefox 12 > telegram 11 > chrome 8),
-    // then the rest alphabetically. Recency is only a TIEBREAK for equal counts
-    // — it must never lift a less-used app above a more-used one.
-    property var usageById: ({})
-    // id -> last launch (ms since epoch), same source as usageById.
-    property var usageLast: ({})
-
-    // Empty-query list: used apps by descending count (ties: most recent first,
-    // then name), then the untouched apps in their existing alphabetical order.
-    function rankedApps() {
-        const used = [];
-        const rest = [];
-        for (const e of root.appsSorted) {
-            if ((root.usageById[e.id] || 0) > 0)
-                used.push(e);
-            else
-                rest.push(e);
-        }
-        used.sort((a, b) => (root.usageById[b.id] || 0) - (root.usageById[a.id] || 0)
-            || (root.usageLast[b.id] || 0) - (root.usageLast[a.id] || 0)
-            || (a.name || a.id).toLowerCase().localeCompare((b.name || b.id).toLowerCase()));
-        return used.concat(rest);
-    }
-
-    function recordUsage(id) {
-        if (!id)
-            return;
-        const next = Object.assign({}, root.usageById);
-        next[id] = (next[id] || 0) + 1;
-        root.usageById = next;
-        const stamps = Object.assign({}, root.usageLast);
-        stamps[id] = Date.now();
-        root.usageLast = stamps;
-
-        Store.call("launcher.bump", { app_id: id });
-    }
-
-    function sanitize(value) {
-        return String(value === undefined || value === null ? "" : value)
-            .replace(/\t/g, " ").replace(/\n/g, " ");
-    }
-
-    // Called by the panel once it has closed: drop the result list (delegates
-    // and icons go with it) and stop any fzf run. The index (appsSorted,
-    // entryById, tsv) stays so the next open is instant.
-    function release() {
-        filterProc.running = false;
-        root.dirty = false;
-        root.results = [];
-        root.selectedIndex = 0;
-        root.ctrlHeld = false;
-    }
+    // ── query pipeline ──
+    property bool _inFlight: false
+    property int _requestId: 0
+    property string _inFlightQuery: ""
+    // Latest query typed while a request was running; null = nothing queued.
+    property var _pendingQuery: null
 
     function setQuery(text) {
         if (text === root.query)
             return;
         root.query = text;
         root.selectedIndex = 0;
-        root.refilter();
+        root.request();
     }
 
-    // Used when the panel opens: empty query, first item selected.
-    function reset() {
-        root.query = "";
-        root.selectedIndex = 0;
-        root.bypassOnce = false;
-        root.ctrlHeld = false;
-        root.refilter();
-    }
-
-    // ── fzf ranking ──
-    // The list is small (~hundreds of lines), so one fork per (debounced)
-    // keystroke is cheap; a dirty flag re-runs the newest query when the
-    // previous run has not exited yet.
-    property string pendingQuery: ""
-    property bool dirty: false
-
-    function refilter() {
-        if (!root.panelOpen)
-            return;
-        // Empty query: most-used first, then alphabetical, no fork needed.
-        if (root.query === "") {
-            root.results = root.rankedApps();
-            root.selectedIndex = 0;
+    function request() {
+        if (!Store.ready) {
+            // Before the daemon answers (or while it is down) the launcher is
+            // still usable: a name filter over Quickshell's own index.
+            root.fallback(root.query);
             return;
         }
-        if (root.filterProcBusy) {
-            root.dirty = true;
+        if (root._inFlight) {
+            root._pendingQuery = root.query;
             return;
         }
-        root.runFilter(root.query);
+        root.send(root.query);
     }
 
-    readonly property bool filterProcBusy: filterProc.running
-
-    function runFilter(text) {
-        root.pendingQuery = text;
-        // ponytail: whole list goes through argv (Linux caps a single arg at
-        // ~128 KB); at ~700 apps this would need a temp file instead.
-        filterProc.command = [
-            "sh", "-c",
-            "printf %s \"$1\" | fzf --filter=\"$2\" --delimiter=\"$3\" --nth=2.. --tiebreak=index | cut -f1",
-            "sh", root.tsv, text, "\t"
-        ];
-        filterProc.running = true;
+    function send(text) {
+        root._inFlight = true;
+        root._inFlightQuery = text;
+        const id = ++root._requestId;
+        watchdog.restart();
+        Store.rpc("desktop.query", { request_id: id, query: text, limit: 200 },
+                  d => root.received(id, d));
     }
 
-    function applyResults(text) {
-        if (!root.panelOpen)
-            return;
-        const ids = String(text).split("\n").filter(l => l.length > 0);
+    function received(id, d) {
+        watchdog.stop();
+        root._inFlight = false;
+        // Drop a stale answer, but always drain the queue: the pending query is
+        // the newest thing the user typed.
+        if (id === root._requestId && d && d.query === root._inFlightQuery
+                && Array.isArray(d.rows))
+            root.applyRows(d.rows);
+        const next = root._pendingQuery;
+        root._pendingQuery = null;
+        if (next !== null && next !== root._inFlightQuery)
+            root.send(next);
+    }
+
+    // A reply that never arrives (daemon died mid-query, or an op that answered
+    // `{error}` — Store deliberately does not run the callback for those) must
+    // not leave the panel stuck on "searching…": one one-shot timer, armed only
+    // while a request is outstanding, degrades to the local filter.
+    Timer {
+        id: watchdog
+        interval: 2000
+        repeat: false
+        onTriggered: {
+            root._inFlight = false;
+            root._pendingQuery = null;
+            root.fallback(root.query);
+        }
+    }
+
+    function applyRows(rows) {
+        root.results = rows;
+        if (root.selectedIndex >= rows.length)
+            root.selectedIndex = Math.max(0, rows.length - 1);
+    }
+
+    function fallback(text) {
+        const q = text.trim().toLowerCase();
         const out = [];
-        for (const id of ids) {
-            const e = root.entryById[id];
-            if (e)
-                out.push(e);
+        for (const e of DesktopEntries.applications.values) {
+            if (!e || !e.id)
+                continue;
+            const name = e.name || e.id;
+            if (q !== "" && name.toLowerCase().indexOf(q) === -1)
+                continue;
+            out.push({
+                id: e.id,
+                name: name,
+                icon: e.icon || "",
+                startupClass: e.startupClass || "",
+                command: e.command || [],
+                workingDirectory: e.workingDirectory || "",
+                runInTerminal: !!e.runInTerminal
+            });
         }
-        root.results = out;
-        if (root.selectedIndex >= out.length)
-            root.selectedIndex = Math.max(0, out.length - 1);
+        out.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+        root.applyRows(out);
     }
 
-    Process {
-        id: filterProc
-        running: false
-        command: ["true"]
-        stdout: StdioCollector {
-            onStreamFinished: root.applyResults(this.text)
-        }
-        onExited: {
-            if (root.dirty) {
-                root.dirty = false;
-                Qt.callLater(() => root.runFilter(root.query));
-            }
-        }
-    }
-
-    // ── Selection / launching ──
+    // ── selection / panel lifecycle ──
     function select(index) {
         if (root.count === 0)
             return;
@@ -255,26 +155,57 @@ Singleton {
             ? root.results[root.selectedIndex] : null;
     }
 
-    // Resolve the user's terminal once, lazily (TERMINAL env, else a few
-    // known emulators). DesktopEntry.execute() deliberately ignores
-    // `runInTerminal`, so Terminal=true apps (btop, yazi, …) would run with
-    // no tty and die — we do the wrapping ourselves.
-    property string terminal: ""
+    // Called by the panel once it has closed: drop the result rows (delegates
+    // and icons go with them) and forget a queued query.
+    function release() {
+        root.results = [];
+        root.selectedIndex = 0;
+        root.ctrlHeld = false;
+        root._pendingQuery = null;
+    }
 
-    Process {
-        id: terminalProc
-        // Started by ensureReady() on the first panel open, not at boot: it is
-        // a shell fork whose result is only needed when launching a terminal
-        // app.
-        running: false
-        command: ["sh", "-c",
-            'for t in "$TERMINAL" kitty foot alacritty wezterm ghostty xterm; do '
-            + '[ -n "$t" ] && command -v "$t" >/dev/null && { command -v "$t"; exit 0; }; done']
-        stdout: StdioCollector {
-            onStreamFinished: root.terminal = this.text.trim()
+    // Used when the panel opens: empty query (= usage order), first item
+    // selected.
+    function reset() {
+        root.query = "";
+        root.selectedIndex = 0;
+        root.bypassOnce = false;
+        root.ctrlHeld = false;
+        root.request();
+    }
+
+    // ── boot / usage ──
+    // ONE call at Startup.warm: it starts the daemon's first scan in the
+    // background and resolves the terminal, so the panel's first open is
+    // already ranked and the taskbar tooltip has its terminal.
+    property bool _readyStarted: false
+
+    function ensureReady() {
+        if (root._readyStarted)
+            return;
+        root._readyStarted = true;
+        Store.rpc("desktop.state", {}, d => {
+            root.terminal = (d && d.terminal) || "";
+        });
+    }
+
+    function recordUsage(id) {
+        if (!id)
+            return;
+        // The daemon counts the launch and updates its ranking cache; the panel
+        // is closing, so nothing here needs the new order.
+        Store.rpc("desktop.bump", { app_id: id });
+    }
+
+    Connections {
+        target: Startup
+        function onWarmChanged() {
+            if (Startup.warm)
+                root.ensureReady();
         }
     }
 
+    // ── launching ──
     // WM classes this entry may run under (lowercased).
     function classCandidates(entry) {
         const out = [];
@@ -356,8 +287,24 @@ Singleton {
     // A bypassed app is started as `mullvad-exclude <Exec>`: the process (and
     // everything it spawns) is placed outside the tunnel by the setuid helper.
     // The daemon only remembers PIDs, so the rule itself has to live here.
+    // A rule may have been stored as `Alacritty.desktop`, `alacritty` or the
+    // app's name (`Settings.bypassKey` is the one normalizer). Matching the id
+    // ONLY is what made rule-based rows show no marker after the launcher moved
+    // to the daemon's rows.
     function isBypassed(entry) {
-        return !!entry && Settings.mullvadBypass.indexOf(entry.id) !== -1;
+        if (!entry)
+            return false;
+        const rules = Settings.mullvadBypass;
+        if (!rules || rules.length === 0)
+            return false;
+        const keys = [entry.id, entry.name, entry.startupClass]
+            .map(v => Settings.bypassKey(v))
+            .filter(k => k !== "");
+        for (const rule of rules) {
+            if (keys.indexOf(Settings.bypassKey(rule)) !== -1)
+                return true;
+        }
+        return false;
     }
 
     // Only wrap when the CLI exists: a removed mullvad must never make an app
@@ -373,20 +320,26 @@ Singleton {
 
     function spawn(target) {
         const wrap = root.bypassFor(target) ? ["mullvad-exclude"] : [];
-        if (target.runInTerminal && target.command && target.command.length > 0) {
+        const cmd = target.command || [];
+        if (target.runInTerminal && cmd.length > 0) {
             const term = root.terminal || "xterm";
             Quickshell.execDetached({
-                command: wrap.concat([term, "-e"]).concat(target.command),
+                command: wrap.concat([term, "-e"]).concat(cmd),
                 workingDirectory: target.workingDirectory
             });
-        } else if (target.command && target.command.length > 0) {
+        } else if (cmd.length > 0) {
             Quickshell.execDetached({
-                command: wrap.concat(target.command),
+                command: wrap.concat(cmd),
                 workingDirectory: target.workingDirectory
             });
         } else {
-            // No argv to wrap (DesktopEntry.execute spawns internally).
-            target.execute();
+            // No argv we could expand: Quickshell's own execute() spawns it
+            // (it ignores runInTerminal, which is why the branch above exists).
+            const entry = DesktopEntries.byId(target.id);
+            if (entry)
+                entry.execute();
+            else
+                console.warn("Launcher: no argv and no desktop entry for " + target.id);
         }
     }
 
@@ -413,88 +366,4 @@ Singleton {
         };
         launchWatchTimer.restart();
     }
-
-    // Usage counts live in the shared DB, owned by the qsnative store. Read at
-    // Startup.warm: the store call is queued while the daemon socket is still
-    // down and re-sent on connect, so it costs the first frames nothing, but the
-    // list is already ranked the first time the panel opens instead of sorting
-    // itself seconds later.
-    function ensureUsageSchema() {
-        Store.call("launcher.usage", {}, d => root.applyUsage(d));
-    }
-
-    function applyUsage(d) {
-        const map = ({});
-        const counts = d.counts || {};
-        for (const id in counts) {
-            const n = counts[id];
-            map[id] = typeof n === "number" ? n : 0;
-        }
-        const stamps = ({});
-        const last = d.last || {};
-        for (const id in last) {
-            const t = last[id];
-            stamps[id] = typeof t === "number" ? t : 0;
-        }
-        root.usageById = map;
-        root.usageLast = stamps;
-    }
-
-    // A bump anywhere (this shell's optimistic copy already applied, a second
-    // launcher, …) republishes the committed table; follow it so the order is
-    // always the DB's, never a drifting local tally.
-    Component.onCompleted: Store.on("usage", d => root.applyUsage(d))
-
-    // `DesktopEntries.applications` fills in one entry at a time and notifies
-    // per entry, so rebuilding directly would re-sort and re-fork fzf hundreds
-    // of times. Coalesce into a single rebuild.
-    Timer {
-        id: rebuildTimer
-        interval: 250
-        repeat: false
-        onTriggered: root.rebuild()
-    }
-
-    // The launcher's boot work (desktop-entry index build, sqlite usage read,
-    // terminal lookup) runs at Startup.warm and again on the first panel open
-    // (idempotent), so the panel never shows an unranked list. The index stays
-    // reactive through onAppsChanged, so an app installed while the shell runs
-    // still appears without any extra rescan here.
-    property bool _readyStarted: false
-
-    function ensureReady() {
-        if (root._readyStarted)
-            return;
-        root._readyStarted = true;
-        root.rebuild();
-        root.ensureUsageSchema();
-        root.ensureTerminal();
-    }
-
-    // The taskbar tooltip's "open in terminal" action also reads
-    // `Launcher.terminal` without opening the launcher, so this must resolve
-    // after the first frames even if the panel is never opened. Gated on
-    // Startup.warm (one small `sh` fork), or started early by ensureReady().
-    function ensureTerminal() {
-        if (!terminalProc.running)
-            terminalProc.running = true;
-    }
-
-    Connections {
-        target: Startup
-        function onWarmChanged() {
-            if (Startup.warm)
-                root.ensureReady();
-        }
-    }
-
-    // DesktopEntries fills in progressively at boot; only coalesce rebuilds
-    // once the launcher has actually been opened. Before that there is no
-    // consumer for the index and rebuilding would re-fork fzf during startup.
-    onAppsChanged: {
-        if (root._readyStarted)
-            rebuildTimer.restart();
-    }
-    onUsageByIdChanged: root.refilter()
-    onUsageLastChanged: root.refilter()
 }
