@@ -24,6 +24,12 @@ import qs.services
 // file to drift. Shadow behaves like every other knob; appearance PROFILES are
 // what turn it off, not this service.
 //
+// The generated colours file also carries a `layer-rule` for the shell's layer
+// surfaces (`quickshell-bar` / `quickshell-popups`) that turns their
+// client-requested blur non-xray: niri defaults to xray blur, which shows the
+// wallpaper instead of the window actually behind the bar/panel. The rule only
+// exists while the unified blur toggle is on.
+//
 // A full push also happens on `Startup.warm` so a hand-edited settings.json
 // lands in niri at boot.
 Singleton {

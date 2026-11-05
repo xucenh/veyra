@@ -13,9 +13,10 @@ import qs.services
 // so the pill eases inside it via settledWidth/Height (PopupBase shell
 // method): floating/sticky and bar-height changes grow/shrink symmetrically
 // from the screen center instead of reconfiguring the layer surface. The pill
-// sits at the content top (y = 0); its top shadow is clipped by the surface
-// edge, which is harmless — the bar hugs the screen top, so that shadow is
-// off-screen anyway. Bottom/side shadows keep their full frame.
+// sits at the content top (y = topInset); the TOP part of its symmetric shadow
+// is clipped by the surface/screen edge, which is harmless — the bar hugs the
+// screen top, so that shadow falls off-screen anyway. Left/right/bottom keep
+// their full frame.
 Item {
     id: root
 
@@ -56,8 +57,9 @@ Item {
     // (same role as PopupBase.isOpen gating its shell Behaviors).
     property bool ready: false
 
-    // Transparent frame below/beside the pill for the drop shadow (blur 24 +
-    // offset 10,12). No top frame: the pill sits at y = 0 (see above).
+    // Transparent frame around the pill for the symmetric drop shadow
+    // (blur 14, offset 0,0). The top slice is clipped by the surface edge;
+    // left/right/bottom have the full frame.
     property real elevationMargin: 40
 
     // Mapping base for PopupBase seat math: covers the pill, so x coordinates
@@ -67,12 +69,12 @@ Item {
     // y/width/height animate, so the Region follows the pill).
     readonly property alias blurItem: pill
 
-    // Drop shadow, smaller than every PopupBase panel: short under-glow, no
-    // sideways cast. Narrower than the pill by shadowSideInset per side: the
-    // pill spans the full surface width, so a full-width shadow's blur would
-    // clip hard at the surface edge. Static here (the bar never
-    // opens/closes), so no opacity/offset bindings.
-    property real shadowSideInset: 18
+    // Drop shadow, smaller than every PopupBase panel: same blur on EVERY side
+    // (offset 0,0), so there is no directional cast. Full pill width: the
+    // floating side inset keeps the blur inside the surface; a sticky,
+    // full-width pill clips it at the screen edge, where it is invisible
+    // anyway. Static here (the bar never opens/closes), so no opacity/offset
+    // bindings.
     RectangularShadow {
         anchors {
             // Follows the pill (animated y), so the shadow does not snap when
@@ -80,15 +82,13 @@ Item {
             top: pill.top
             left: pill.left
             right: pill.right
-            leftMargin: root.shadowSideInset
-            rightMargin: root.shadowSideInset
         }
         visible: Settings.shadowsEnabled
         height: pill.height
         radius: root.radius
         blur: 14
         spread: 0
-        offset: Qt.vector2d(0, 6)
+        offset: Qt.vector2d(0, 0)
         color: Qt.rgba(0, 0, 0, 0.4)
     }
 

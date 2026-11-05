@@ -518,7 +518,7 @@ FloatingWindow {
 
                                 Text {
                                     width: parent.width
-                                    text: "blurs behind the bar and panels and behind windows in the compositor. surfaces need transparency above 0% for the shell blur to be visible"
+                                    text: "regular (non-xray) blur behind the bar and panels — it shows what is actually behind them — and composite blur behind windows. surfaces need transparency above 0% for the shell blur to be visible"
                                     color: Colors.on_surface_variant
                                     font.family: Fonts.regular
                                     font.pixelSize: Math.round(Settings.barHeight * 0.32 * Settings.fontScale)

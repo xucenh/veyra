@@ -37,6 +37,9 @@ PanelWindow {
     // which is why the pill lives here and not in a PopupWindow), so the bar
     // stays visible there too.
     aboveWindows: true
+    // Stable layer namespace, matched by niri's shell-blur layer rule (see
+    // qsnative look.rs: xray false for the bar + every panel).
+    WlrLayershell.namespace: "quickshell-bar"
     // Reserve exactly the visible bar: the surface is taller (shadow frame), so
     // implicitHeight would over-reserve. A floating pill's top gap is INSIDE the
     // reservation (windows must start below the pill's bottom edge, otherwise a
@@ -49,19 +52,6 @@ PanelWindow {
     // click-through.
     mask: Region {
         item: barPopup.contentBase
-    }
-
-    // Background blur behind the pill (ext-background-effect-v1). ONE switch
-    // with the compositor's window blur (Settings.blurEnabled); the region is
-    // the pill, never the shadow frame, so the transparent margin stays clean.
-    BackgroundEffect.blurRegion: Settings.shellBlur ? barBlurRegion : null
-
-    Region {
-        id: barBlurRegion
-        item: barPopup.blurItem
-        // Match the pill's rounding, otherwise the blur is a square patch
-        // peeking out of the pill's transparent corners.
-        radius: Math.round(barPopup.radius)
     }
 
     // Output name of this bar's screen (Hyprland monitor name / niri output),
@@ -154,6 +144,32 @@ PanelWindow {
             onActivated: (id) => popupHost.togglePanel(BarWidgets.panelOf(id))
         }
     }
+
+    // Quickshell's Region builds integer rectangles and rounds an item by up
+    // to a pixel PAST its geometry (mapToScene truncation + ceil size), which
+    // showed as a stair-stepped halo just outside the pill's anti-aliased
+    // edge. Inset by 2 px and shrink the radius by the same amount: the hard
+    // blur edge (and its coarsely rounded corners) sits under the fill.
+    Item {
+        id: barBlurProbe
+        readonly property int inset: 2
+        x: barPopup.blurItem.x + inset
+        y: barPopup.blurItem.y + inset
+        width: Math.max(0, barPopup.blurItem.width - inset * 2)
+        height: Math.max(0, barPopup.blurItem.height - inset * 2)
+    }
+
+    Region {
+        id: barBlurRegion
+        item: barBlurProbe
+        // Concentric with the pill's corner (same arc centre), 2 px inward.
+        radius: Math.max(0, Math.round(barPopup.radius) - barBlurProbe.inset)
+    }
+
+    // Background blur behind the pill (ext-background-effect-v1). ONE switch
+    // with the compositor's window blur (Settings.blurEnabled); the region is
+    // the pill, never the shadow frame, so the transparent margin stays clean.
+    BackgroundEffect.blurRegion: Settings.shellBlur ? barBlurRegion : null
 
     // Single shared popup surface for every user-toggled panel. Content and
     // anchors swap inside it (see PopupHost); OSD and Polkit keep their own

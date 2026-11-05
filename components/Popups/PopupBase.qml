@@ -57,8 +57,9 @@ PanelWindow {
     // antialiased edge lands on the last pixel column and the compositor's
     // damage tracking leaves a stale 1px vertical line until the window hides.
     // Inset the shell and let the window be `elevationMargin` larger on all
-    // sides. The margin also hosts the drop shadow: blur (24px) + cast offset
-    // (10, 12) reach ~36px past the shell, so the frame must clear that.
+    // sides. The margin also hosts the drop shadow: a 24px blur reaches ~24px
+    // past the shell on EVERY side (no cast offset), so the frame must clear
+    // that.
     // Seat math (`seatShiftFor`), implicit sizes and the shell anchors
     // below all derive from this one value, so growing it moves nothing.
     property real elevationMargin: 40
@@ -414,33 +415,6 @@ PanelWindow {
         height: 0
     }
 
-    // Background blur behind the visible panel (ext-background-effect-v1), on
-    // the SAME switch as the compositor's window blur. Removed while the panel
-    // is closed or hidden (surfaces stay mapped), so an idle popup asks the
-    // compositor for nothing.
-    BackgroundEffect.blurRegion: (Settings.shellBlur && root.isOpen
-        && !root.frozenOut) ? blurRegion : null
-
-    // Region geometry follows an item's x/y/width/height, but the shell is
-    // seated and glided with a Translate (the surface never moves). Mirror the
-    // shell's final scene rect in a plain item so every glide/slide tick
-    // rebuilds the blur region instead of leaving it at the previous seat.
-    Item {
-        id: blurProbe
-        x: shell.x + root.shellShiftX
-        y: shell.y + root.slideOffset
-        width: shell.width
-        height: shell.height
-    }
-
-    Region {
-        id: blurRegion
-        item: blurProbe
-        // Round the blur region with the panel; a square patch would peek out
-        // of the panel's transparent corners.
-        radius: Math.round(root.radius)
-    }
-
     // niri click-outside catcher: `z: -1` puts it under `shell`, so only clicks
     // OUTSIDE the panel (transparent frame, area below it) reach here — the
     // same net effect as a Hyprland grab clear. Clicks on the panel itself,
@@ -463,13 +437,13 @@ PanelWindow {
     // tool for round-rectangle shadows (quickshell FAQ "Add a drop-shadow";
     // same pattern as end-4's StyledRectangularShadow): a single item with the
     // shell's geometry draws the blurred shadow itself — no silhouette rect,
-    // no source texture, nothing to misalign. Light comes from the top-left,
-    // so the shadow is cast toward the bottom-right (`offset`). Follows the
-    // shell's height/offset/opacity bindings, so open/close fades and height
-    // eases carry the shadow along. The input `mask` still targets the shell
-    // only, so the halo is click-through. `cached` stays false (default):
-    // the shell height animates, and the docs recommend against caching
-    // animated effects.
+    // no source texture, nothing to misalign. The offset is (0, 0): the shadow
+    // is EQUAL on every side (up/down/left/right), with no directional cast.
+    // Follows the shell's height/offset/opacity bindings, so open/close fades
+    // and height eases carry the shadow along. The input `mask` still targets
+    // the shell only, so the halo is click-through. `cached` stays false
+    // (default): the shell height animates, and the docs recommend against
+    // caching animated effects.
     RectangularShadow {
         anchors {
             top: parent.top
@@ -490,7 +464,7 @@ PanelWindow {
         radius: root.radius
         blur: 24
         spread: 0
-        offset: Qt.vector2d(10, 12)
+        offset: Qt.vector2d(0, 0)
         color: Qt.rgba(0, 0, 0, 0.4)
     }
 
@@ -566,4 +540,34 @@ PanelWindow {
         focus: true
         Keys.onEscapePressed: root.close()
     }
+
+    // Region geometry follows an item's x/y/width/height, but the shell is
+    // seated and glided with a Translate (the surface never moves). Mirror the
+    // shell's final scene rect in a plain item so every glide/slide tick
+    // rebuilds the blur region instead of leaving it at the previous seat.
+    // The 2 px inset compensates for Region's integer rects (mapToScene
+    // truncation + ceil size) and its coarse corner rounding, which otherwise
+    // left a stair-stepped halo outside the panel's anti-aliased edge; the
+    // radius shrinks by the same amount so the corners stay concentric.
+    Item {
+        id: blurProbe
+        readonly property int inset: 2
+        x: shell.x + root.shellShiftX + inset
+        y: shell.y + root.slideOffset + inset
+        width: Math.max(0, shell.width - inset * 2)
+        height: Math.max(0, shell.height - inset * 2)
+    }
+
+    Region {
+        id: blurRegion
+        item: blurProbe
+        radius: Math.max(0, Math.round(root.radius) - blurProbe.inset)
+    }
+
+    // Background blur behind the visible panel (ext-background-effect-v1), on
+    // the SAME switch as the compositor's window blur. Removed while the panel
+    // is closed or hidden (surfaces stay mapped), so an idle popup asks the
+    // compositor for nothing.
+    BackgroundEffect.blurRegion: (Settings.shellBlur && root.isOpen
+        && !root.frozenOut) ? blurRegion : null
 }
