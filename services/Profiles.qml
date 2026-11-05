@@ -24,7 +24,7 @@ import qs.services
 //     (below), never a reset of the rest of the desktop beyond those keys.
 //   * the selected profile cannot be deleted.
 //
-// Power-saver is special ON PURPOSE: animations, shadows and niri blur cost
+// Power-saver is special ON PURPOSE: animations, shadows and blur cost
 // GPU for nothing in that mode, so they are forced off for EVERY profile of
 // power-saver, their editor rows are locked ("forced off") and the settings
 // window's own rows for them go inert while the mode is active. Nothing else
@@ -231,7 +231,7 @@ Singleton {
         switch (key) {
         case "animations": return Settings.animationsEnabled;
         case "shadows": return Settings.shadowsEnabled;
-        case "blur": return Settings.niriBlur;
+        case "blur": return Settings.blurEnabled;
         case "gaps": return Settings.niriGaps;
         case "corners": return Settings.cornersEnabled;
         case "roundness": return Settings.roundness;
@@ -287,7 +287,7 @@ Singleton {
         if (typeof values.shadows === "boolean")
             Settings.setShadowsEnabled(values.shadows);
         if (typeof values.blur === "boolean")
-            Settings.niriBlur = values.blur;
+            Settings.setBlurEnabled(values.blur);
         if (typeof values.gaps === "boolean")
             Settings.niriGaps = values.gaps;
         if (typeof values.corners === "boolean")
@@ -314,7 +314,7 @@ Singleton {
         if (mode === "power-saver") {
             Settings.setAnimationsEnabled(false);
             Settings.setShadowsEnabled(false);
-            Settings.niriBlur = false;
+            Settings.setBlurEnabled(false);
         }
         Settings.schedulePersist();
     }
@@ -328,11 +328,11 @@ Singleton {
     // effects rule still holds, so only the three locked keys are forced.
     function applySaverLock() {
         if (!Settings.animationsEnabled && !Settings.shadowsEnabled
-                && !Settings.niriBlur)
+                && !Settings.blurEnabled)
             return;
         Settings.setAnimationsEnabled(false);
         Settings.setShadowsEnabled(false);
-        Settings.niriBlur = false;
+        Settings.setBlurEnabled(false);
         Settings.schedulePersist();
     }
 

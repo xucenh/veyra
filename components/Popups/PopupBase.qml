@@ -414,6 +414,33 @@ PanelWindow {
         height: 0
     }
 
+    // Background blur behind the visible panel (ext-background-effect-v1), on
+    // the SAME switch as the compositor's window blur. Removed while the panel
+    // is closed or hidden (surfaces stay mapped), so an idle popup asks the
+    // compositor for nothing.
+    BackgroundEffect.blurRegion: (Settings.shellBlur && root.isOpen
+        && !root.frozenOut) ? blurRegion : null
+
+    // Region geometry follows an item's x/y/width/height, but the shell is
+    // seated and glided with a Translate (the surface never moves). Mirror the
+    // shell's final scene rect in a plain item so every glide/slide tick
+    // rebuilds the blur region instead of leaving it at the previous seat.
+    Item {
+        id: blurProbe
+        x: shell.x + root.shellShiftX
+        y: shell.y + root.slideOffset
+        width: shell.width
+        height: shell.height
+    }
+
+    Region {
+        id: blurRegion
+        item: blurProbe
+        // Round the blur region with the panel; a square patch would peek out
+        // of the panel's transparent corners.
+        radius: Math.round(root.radius)
+    }
+
     // niri click-outside catcher: `z: -1` puts it under `shell`, so only clicks
     // OUTSIDE the panel (transparent frame, area below it) reach here — the
     // same net effect as a Hyprland grab clear. Clicks on the panel itself,
@@ -489,7 +516,7 @@ PanelWindow {
             x: root.shellShiftX
             y: root.slideOffset
         }
-        color: root.contentColor
+        color: Settings.surface(root.contentColor)
         radius: root.radius
         border.width: root.contentBorderWidth
         border.color: root.contentBorderColor

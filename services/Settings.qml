@@ -111,13 +111,38 @@ Singleton {
     readonly property color borderColor: Qt.rgba(Colors.primary.r,
         Colors.primary.g, Colors.primary.b, root.borderOpacity ? 0.4 : 1.0)
 
+    // ── transparency + blur ──────────────────────────────────────────────
+    // ONE transparency switch for every shell surface: the bar pill and every
+    // panel (shared popup host, OSD, taskbar tip, polkit, ...). `transparency`
+    // is the level (0 = opaque, max = nearly transparent); components apply it
+    // through `surface()` so a theme role keeps its own hue.
+    property bool transparencyEnabled: true
+    property real transparency: 0.25
+    readonly property real transparencyMin: 0.0
+    readonly property real transparencyMax: 0.9
+    readonly property real surfaceOpacity:
+        root.transparencyEnabled ? 1.0 - root.transparency : 1.0
+
+    // ONE blur switch for the whole desktop. services/NiriLook.qml and
+    // services/HyprLook.qml map it onto the compositor's window blur, and the
+    // bar/panels request ext-background-effect blur for their own surfaces.
+    // `shellBlur` is the derived "visible" flag: an opaque surface has nothing
+    // to show behind it, so no blur is requested (and no GPU spent).
+    property bool blurEnabled: true
+    readonly property bool shellBlur: root.blurEnabled
+        && root.surfaceOpacity < 0.999
+    // Apply the transparency level to a shell surface colour (bar + panels
+    // keep their theme roles, only the alpha changes).
+    function surface(c) {
+        return Qt.rgba(c.r, c.g, c.b, c.a * root.surfaceOpacity);
+    }
+
     // ── niri look toggles ────────────────────────────────────────────────
     // Quickshell OWNS these: each boolean rewrites
     // ~/.config/niri/<folder>/active.kdl through services/NiriLook.qml, and
     // niri's config watcher reloads by itself. Defaults mirror the variant
     // files, so a fresh settings.json reproduces the current desktop.
     property bool niriGaps: false
-    property bool niriBlur: true
 
     // ── mullvad split tunneling ──────────────────────────────────────────
     // Desktop-entry ids the launcher starts through `mullvad-exclude`. Only
@@ -245,6 +270,27 @@ Singleton {
         if (b === root.shadowsEnabled)
             return;
         root.shadowsEnabled = b;
+        root.schedulePersist();
+    }
+    function setTransparencyEnabled(v) {
+        const b = !!v;
+        if (b === root.transparencyEnabled)
+            return;
+        root.transparencyEnabled = b;
+        root.schedulePersist();
+    }
+    function setTransparency(v) {
+        const c = root.clampReal(v, root.transparencyMin, root.transparencyMax);
+        if (Math.abs(c - root.transparency) < 0.005)
+            return;
+        root.transparency = c;
+        root.schedulePersist();
+    }
+    function setBlurEnabled(v) {
+        const b = !!v;
+        if (b === root.blurEnabled)
+            return;
+        root.blurEnabled = b;
         root.schedulePersist();
     }
     function setBarFloating(v) {
@@ -401,6 +447,9 @@ Singleton {
         root.fontIcons = "IosevkaTerm Nerd Font";
         root.animationsEnabled = true;
         root.shadowsEnabled = true;
+        root.transparencyEnabled = true;
+        root.transparency = 0.25;
+        root.blurEnabled = true;
         root.barFloating = true;
         root.cornersEnabled = true;
         root.roundness = 1.0;
@@ -409,7 +458,6 @@ Singleton {
         root.barBorderWidth = 1;
         root.borderOpacity = true;
         root.niriGaps = false;
-        root.niriBlur = true;
         root.schedulePersist();
     }
 
@@ -427,6 +475,9 @@ Singleton {
             fontIcons: root.fontIcons,
             animationsEnabled: root.animationsEnabled,
             shadowsEnabled: root.shadowsEnabled,
+            transparencyEnabled: root.transparencyEnabled,
+            transparency: root.transparency,
+            blurEnabled: root.blurEnabled,
             barFloating: root.barFloating,
             cornersEnabled: root.cornersEnabled,
             roundness: root.roundness,
@@ -435,7 +486,6 @@ Singleton {
             barBorderWidth: root.barBorderWidth,
             borderOpacity: root.borderOpacity,
             niriGaps: root.niriGaps,
-            niriBlur: root.niriBlur,
             mullvadBypass: root.mullvadBypass,
             mullvadBypassEnabled: root.mullvadBypassEnabled,
         });
@@ -471,6 +521,16 @@ Singleton {
             root.animationsEnabled = data.animationsEnabled;
         if (typeof data.shadowsEnabled === "boolean")
             root.shadowsEnabled = data.shadowsEnabled;
+        if (typeof data.transparencyEnabled === "boolean")
+            root.transparencyEnabled = data.transparencyEnabled;
+        if (typeof data.transparency === "number")
+            root.transparency = root.clampReal(data.transparency,
+                root.transparencyMin, root.transparencyMax);
+        // Migration: the blur switch used to be compositor-only (`niriBlur`).
+        if (typeof data.blurEnabled === "boolean")
+            root.blurEnabled = data.blurEnabled;
+        else if (typeof data.niriBlur === "boolean")
+            root.blurEnabled = data.niriBlur;
         if (typeof data.barFloating === "boolean")
             root.barFloating = data.barFloating;
         if (typeof data.roundness === "number")
@@ -494,8 +554,6 @@ Singleton {
             root.cornersEnabled = data.cornersEnabled;
         else if (typeof data.niriCorners === "boolean")
             root.cornersEnabled = data.niriCorners;
-        if (typeof data.niriBlur === "boolean")
-            root.niriBlur = data.niriBlur;
         if (Array.isArray(data.mullvadBypass))
             root.mullvadBypass = data.mullvadBypass.filter(v => typeof v === "string");
         if (typeof data.mullvadBypassEnabled === "boolean")

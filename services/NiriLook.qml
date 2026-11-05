@@ -34,7 +34,7 @@ Singleton {
         gaps: Settings.niriGaps,
         // Same flag as the shell shadows: one switch for the whole desktop.
         shadow: Settings.shadowsEnabled,
-        blur: Settings.niriBlur,
+        blur: Settings.blurEnabled,
         // Same flag as the shell animations: one switch for the whole desktop.
         animations: Settings.animationsEnabled
     })

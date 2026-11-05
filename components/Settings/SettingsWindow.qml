@@ -355,21 +355,9 @@ FloatingWindow {
                                     }
                                 }
 
-                                CheckRow {
-                                    width: parent.width
-                                    barHeight: Settings.barHeight
-                                    label: "background blur"
-                                    checked: Settings.niriBlur
-                                    enabled: !PowerMode.saver
-                                    onToggled: {
-                                        Settings.niriBlur = !Settings.niriBlur;
-                                        Settings.schedulePersist();
-                                    }
-                                }
-
                                 Text {
                                     width: parent.width
-                                    text: "one switch per concept for whichever compositor is running: niri rewrites ~/.config/niri/<name>/active.kdl and reloads by itself, Hyprland gets the same value from hyprctl. shadow and animations follow the effects section, corners and border follow the shape section — there are no compositor-only twins. focus ring and tab indicator are not managed: edit their active.kdl by hand if you need them"
+                                    text: "one switch per concept for whichever compositor is running: niri rewrites ~/.config/niri/<name>/active.kdl and reloads by itself, Hyprland gets the same value from hyprctl. shadow, animations and blur follow the effects section, corners and border follow the shape section — there are no compositor-only twins. focus ring and tab indicator are not managed: edit their active.kdl by hand if you need them"
                                     color: Colors.on_surface_variant
                                     font.family: Fonts.regular
                                     font.pixelSize: Math.round(Settings.barHeight * 0.32 * Settings.fontScale)
@@ -479,6 +467,58 @@ FloatingWindow {
                                 Text {
                                     width: parent.width
                                     text: "off = flat bar and popups, no drop shadows"
+                                    color: Colors.on_surface_variant
+                                    font.family: Fonts.regular
+                                    font.pixelSize: Math.round(Settings.barHeight * 0.32 * Settings.fontScale)
+                                    wrapMode: Text.WordWrap
+                                }
+
+                                CheckRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    label: "transparency"
+                                    checked: Settings.transparencyEnabled
+                                    onToggled: Settings.setTransparencyEnabled(!Settings.transparencyEnabled)
+                                }
+
+                                SliderRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    label: "transparency level"
+                                    valueText: Math.round(Settings.transparency * 100) + "%"
+                                    from: Settings.transparencyMin
+                                    to: Settings.transparencyMax
+                                    stepSize: 0.05
+                                    value: Settings.transparency
+                                    enabled: Settings.transparencyEnabled
+                                    onMoved: (v) => Settings.setTransparency(v)
+                                }
+
+                                Text {
+                                    width: parent.width
+                                    text: "bar and panels: 0% = opaque, higher = more of the desktop shows through"
+                                    color: Colors.on_surface_variant
+                                    font.family: Fonts.regular
+                                    font.pixelSize: Math.round(Settings.barHeight * 0.32 * Settings.fontScale)
+                                    wrapMode: Text.WordWrap
+                                }
+
+                                // ONE blur switch for the whole desktop: shell
+                                // surfaces request ext-background-effect blur and
+                                // the compositor's window blur (niri/Hyprland)
+                                // reads the same flag.
+                                CheckRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    label: "background blur"
+                                    checked: Settings.blurEnabled
+                                    enabled: !PowerMode.saver
+                                    onToggled: Settings.setBlurEnabled(!Settings.blurEnabled)
+                                }
+
+                                Text {
+                                    width: parent.width
+                                    text: "blurs behind the bar and panels and behind windows in the compositor. surfaces need transparency above 0% for the shell blur to be visible"
                                     color: Colors.on_surface_variant
                                     font.family: Fonts.regular
                                     font.pixelSize: Math.round(Settings.barHeight * 0.32 * Settings.fontScale)

@@ -84,7 +84,7 @@ Singleton {
         "      enabled = " + (Settings.shadowsEnabled ? "true" : "false") + ",",
         "      color = \"" + root.rgbaOf(Colors.shadow, root.alphaOf("a0")) + "\"",
         "    },",
-        "    blur = { enabled = " + (Settings.niriBlur ? "true" : "false") + " }",
+        "    blur = { enabled = " + (Settings.blurEnabled ? "true" : "false") + " }",
         "  },",
         "  animations = { enabled = " + (Settings.animationsEnabled ? "true" : "false") + " }",
         "})",

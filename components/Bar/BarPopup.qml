@@ -63,6 +63,9 @@ Item {
     // Mapping base for PopupBase seat math: covers the pill, so x coordinates
     // measured here equal panel-local ones.
     readonly property alias contentBase: foreground
+    // The pill itself, for the bar's ext-background-effect blur region (its
+    // y/width/height animate, so the Region follows the pill).
+    readonly property alias blurItem: pill
 
     // Drop shadow, smaller than every PopupBase panel: short under-glow, no
     // sideways cast. Narrower than the pill by shadowSideInset per side: the
@@ -97,7 +100,7 @@ Item {
         y: root.topInset
         width: root.settledWidth
         height: root.settledHeight
-        color: Colors.surface
+        color: Settings.surface(Colors.surface)
         radius: root.radius
         // Floating gets the all-round Rectangle border; sticky is drawn by
         // BarBorder below (bottom edge + sides only, never across the top).

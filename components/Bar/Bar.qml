@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Wayland
 import qs.services
 import qs.components.Popups
 
@@ -48,6 +49,19 @@ PanelWindow {
     // click-through.
     mask: Region {
         item: barPopup.contentBase
+    }
+
+    // Background blur behind the pill (ext-background-effect-v1). ONE switch
+    // with the compositor's window blur (Settings.blurEnabled); the region is
+    // the pill, never the shadow frame, so the transparent margin stays clean.
+    BackgroundEffect.blurRegion: Settings.shellBlur ? barBlurRegion : null
+
+    Region {
+        id: barBlurRegion
+        item: barPopup.blurItem
+        // Match the pill's rounding, otherwise the blur is a square patch
+        // peeking out of the pill's transparent corners.
+        radius: Math.round(barPopup.radius)
     }
 
     // Output name of this bar's screen (Hyprland monitor name / niri output),
