@@ -35,7 +35,7 @@ Item {
         width: Math.round(root.barHeight * 2.4)
         height: width
         radius: Radii.fixed(16)
-        color: Colors.surface_container_highest
+        color: Settings.innerSurface(Colors.surface_container_highest)
 
         Text {
             anchors.centerIn: parent
@@ -96,7 +96,7 @@ Item {
             width: parent.width
             height: 5
             radius: Radii.pill(height)
-            color: Colors.surface_container_highest
+            color: Settings.innerSurface(Colors.surface_container_highest)
 
             Rectangle {
                 width: parent.width * root.frac

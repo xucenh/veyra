@@ -172,7 +172,7 @@ Item {
             width: layout.width
             height: 8
             radius: Radii.pill(height)
-            color: Colors.surface_container_highest
+            color: Settings.innerSurface(Colors.surface_container_highest)
 
             Rectangle {
                 anchors.left: parent.left
@@ -372,7 +372,7 @@ Item {
                 glyph: Settings.barFloating ? "\u{f10ac}" : "\u{f1513}"
                 tint: Settings.barFloating ? Colors.on_primary : Colors.on_surface
                 baseColor: Settings.barFloating ? Colors.primary : "transparent"
-                hoverColor: Settings.barFloating ? Colors.primary : Colors.surface_container_high
+                hoverColor: Settings.barFloating ? Colors.primary : Settings.innerSurface(Colors.surface_container_high)
                 onActivated: Settings.setBarFloating(!Settings.barFloating)
             }
         }

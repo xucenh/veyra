@@ -39,7 +39,7 @@ Item {
         width: parent.width
         height: layout.implicitHeight + 20
         radius: Radii.fixed(24)
-        color: entry && entry.isCritical ? Qt.rgba(Colors.error.r, Colors.error.g, Colors.error.b, 0.12) : Colors.surface_container_high
+        color: entry && entry.isCritical ? Qt.rgba(Colors.error.r, Colors.error.g, Colors.error.b, 0.12) : Settings.innerSurface(Colors.surface_container_high)
         border.width: root.selected || (entry && entry.isCritical) ? 1 : 0
         border.color: root.selected ? Colors.primary : Colors.error
 
@@ -115,7 +115,7 @@ Item {
                     height: 22
                     radius: Radii.pill(width)
                     anchors.verticalCenter: parent.verticalCenter
-                    color: expandArea.containsMouse ? Colors.surface_container_highest : "transparent"
+                    color: expandArea.containsMouse ? Settings.innerSurface(Colors.surface_container_highest) : "transparent"
                     visible: root.canExpand || root.expanded
 
                     Text {
@@ -142,7 +142,7 @@ Item {
                     height: 22
                     radius: Radii.pill(width)
                     anchors.verticalCenter: parent.verticalCenter
-                    color: removeArea.containsMouse ? Colors.surface_container_highest : "transparent"
+                    color: removeArea.containsMouse ? Settings.innerSurface(Colors.surface_container_highest) : "transparent"
 
                     Text {
                         anchors.centerIn: parent
@@ -204,7 +204,7 @@ Item {
                 height: Math.round(width * 9 / 16)
                 radius: Radii.fixed(8)
                 clip: true
-                color: Colors.surface_container
+                color: Settings.innerSurface(Colors.surface_container)
                 visible: root.expanded && root.hasImage
 
                 Image {
@@ -232,7 +232,7 @@ Item {
                 width: parent.width
                 height: 3
                 radius: Radii.pill(height)
-                color: Colors.surface_container_highest
+                color: Settings.innerSurface(Colors.surface_container_highest)
                 visible: root.entry && !root.entry.isCritical && !root.entry.resident && root.entry.toastState === "visible" && root.entry.progress >= 0
 
                 Rectangle {
@@ -257,7 +257,7 @@ Item {
                         height: 26
                         width: actionText.implicitWidth + 18
                         radius: Radii.pill(height)
-                        color: actionArea.containsMouse ? Colors.primary : Colors.surface_container_highest
+                        color: actionArea.containsMouse ? Colors.primary : Settings.innerSurface(Colors.surface_container_highest)
 
                         Behavior on color {
                             enabled: Settings.animationsEnabled
@@ -301,7 +301,7 @@ Item {
                     width: parent.width - replySend.width - 6
                     height: 28
                     radius: Radii.pill(height)
-                    color: Colors.surface_container
+                    color: Settings.innerSurface(Colors.surface_container)
                     border.width: 1
                     border.color: replyInput.activeFocus ? Colors.primary : Colors.outline_variant
 

@@ -281,7 +281,7 @@ Column {
             width: ListView.view ? ListView.view.width : 0
             height: root.rowH
             radius: Radii.pill(height)
-            color: rowHover.containsMouse ? Colors.surface_container_high : "transparent"
+            color: rowHover.containsMouse ? Settings.innerSurface(Colors.surface_container_high) : "transparent"
 
             MouseArea {
                 id: rowHover

@@ -21,7 +21,7 @@ Rectangle {
             return Colors.primary;
         if (root.isToday)
             return Colors.primary_container;
-        return hover.containsMouse ? Colors.surface_container_high : "transparent";
+        return hover.containsMouse ? Settings.innerSurface(Colors.surface_container_high) : "transparent";
     }
 
     Text {

@@ -32,7 +32,7 @@ Rectangle {
     width: parent.width
     height: Math.round(barHeight * 1.05)
     radius: Radii.pill(height)
-    color: Colors.surface_container_high
+    color: Settings.innerSurface(Colors.surface_container_high)
     border.width: active ? 1 : 0
     border.color: Colors.primary
 

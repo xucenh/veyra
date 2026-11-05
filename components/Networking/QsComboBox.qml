@@ -116,7 +116,7 @@ Item {
 
         background: Rectangle {
             radius: Radii.pill(root.boxHeight)
-            color: combo.enabled && combo.hovered ? Colors.surface_container_highest : Colors.surface_container_high
+            color: combo.enabled && combo.hovered ? Settings.innerSurface(Colors.surface_container_highest) : Settings.innerSurface(Colors.surface_container_high)
             border.width: 1
             border.color: root.open ? Colors.primary : Colors.outline_variant
         }
@@ -151,7 +151,7 @@ Item {
             background: Rectangle {
                 radius: Radii.pill(del.height)
                 color: (del.hovered || del.highlighted || del.down)
-                    ? Colors.surface_container_high : "transparent"
+                    ? Settings.innerSurface(Colors.surface_container_high) : "transparent"
             }
 
             // Direct children with explicit anchors: geometry comes from the
@@ -182,7 +182,7 @@ Item {
 
             background: Rectangle {
                 radius: Radii.fixed(10)
-                color: Colors.surface_container_highest
+                color: Settings.innerSurface(Colors.surface_container_highest)
                 border.width: 1
                 border.color: Colors.outline_variant
             }

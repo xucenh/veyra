@@ -12,7 +12,7 @@ Rectangle {
     // Hover state layer. Overridable so a button sitting on a coloured row (e.g.
     // the connected-network row) can tint with on_primary instead of a grey
     // container fill that would swallow its glyph.
-    property color hoverColor: Colors.surface_container_highest
+    property color hoverColor: Settings.innerSurface(Colors.surface_container_highest)
     // Resting fill for a toggle-style button (e.g. `primary` while selected).
     property color baseColor: "transparent"
     property real sizeFactor: 1.0

@@ -161,7 +161,7 @@ WlSessionLockSurface {
                 width: kbText.implicitWidth + 28
                 height: 30
                 radius: Radii.pill(height)
-                color: Colors.surface_container_high
+                color: Settings.innerSurface(Colors.surface_container_high)
 
                 Text {
                     id: kbText

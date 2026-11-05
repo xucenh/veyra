@@ -43,7 +43,7 @@ Rectangle {
 
     height: Math.max(root.minHeight, chipsCol.implicitHeight + 34)
     radius: Radii.fixed(20)
-    color: Colors.surface_container_low
+    color: Settings.innerSurface(Colors.surface_container_low)
     border.width: Settings.border
     border.color: Settings.borderColor
 

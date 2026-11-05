@@ -202,7 +202,7 @@ PanelWindow {
             width: label.implicitWidth + 16
             height: 22
             radius: Radii.pill(height)
-            color: Colors.surface_container
+            color: Settings.innerSurface(Colors.surface_container)
             opacity: 0.95
 
             Text {

@@ -76,7 +76,7 @@ Item {
                 width: Math.round(root.barHeight * 2.2)
                 height: width
                 radius: Radii.fixed(16)
-                color: Colors.surface_container_highest
+                color: Settings.innerSurface(Colors.surface_container_highest)
 
                 Text {
                     anchors.centerIn: parent

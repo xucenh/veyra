@@ -217,7 +217,7 @@ Item {
                 width: root.listWidth
                 height: parent.height
                 radius: Radii.fixed(20)
-                color: Colors.surface_container_low
+                color: Settings.innerSurface(Colors.surface_container_low)
 
                 ScriptModel {
                     id: clipModel
@@ -270,7 +270,7 @@ Item {
                 width: parent.width - root.listWidth - root.gap
                 height: parent.height
                 radius: Radii.fixed(20)
-                color: Colors.surface_container_low
+                color: Settings.innerSurface(Colors.surface_container_low)
                 clip: true
 
                 // Text preview: scrollable, wraps, selectable.

@@ -20,7 +20,7 @@ Rectangle {
     radius: Radii.pill(height)
     color: root.accent
         ? (hover.containsMouse ? Qt.lighter(Colors.primary, 1.18) : Colors.primary)
-        : (hover.containsMouse ? Colors.surface_container_highest : Colors.surface_container_high)
+        : (hover.containsMouse ? Settings.innerSurface(Colors.surface_container_highest) : Settings.innerSurface(Colors.surface_container_high))
     border.width: 1
     border.color: root.accent ? Colors.primary : Colors.outline_variant
 

@@ -141,7 +141,8 @@ FloatingWindow {
                             width: rail.width
                             height: Math.round(Settings.barHeight * 1.0)
                             radius: Radii.pill(height)
-                            color: selected ? Colors.primary : (tabHover.containsMouse ? Colors.surface_container_high : "transparent")
+                            color: selected ? Colors.primary
+                                : (tabHover.containsMouse ? Settings.innerSurface(Colors.surface_container_high) : "transparent")
 
                             Behavior on color {
                                 enabled: Settings.animationsEnabled
@@ -503,6 +504,24 @@ FloatingWindow {
                                     wrapMode: Text.WordWrap
                                 }
 
+                                CheckRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    label: "transparent inner surfaces"
+                                    checked: Settings.transparencyInner
+                                    enabled: Settings.transparencyEnabled
+                                    onToggled: Settings.setTransparencyInner(!Settings.transparencyInner)
+                                }
+
+                                Text {
+                                    width: parent.width
+                                    text: "input fields, list rows, content panels, buttons and hover surfaces use the same level; accent-colored selections stay solid"
+                                    color: Colors.on_surface_variant
+                                    font.family: Fonts.regular
+                                    font.pixelSize: Math.round(Settings.barHeight * 0.32 * Settings.fontScale)
+                                    wrapMode: Text.WordWrap
+                                }
+
                                 // ONE blur switch for the whole desktop: shell
                                 // surfaces request ext-background-effect blur and
                                 // the compositor's window blur (niri/Hyprland)
@@ -621,7 +640,10 @@ FloatingWindow {
                                     width: chipText.implicitWidth + 26
                                     height: 30
                                     radius: Radii.fixed(15)
-                                    color: selected ? Colors.primary : (chipHover.containsMouse ? Colors.surface_container_high : Colors.surface_container_low)
+                                    color: selected ? Colors.primary
+                                        : (chipHover.containsMouse
+                                            ? Settings.innerSurface(Colors.surface_container_high)
+                                            : Settings.innerSurface(Colors.surface_container_low))
 
                                     Behavior on color {
                                         enabled: Settings.animationsEnabled

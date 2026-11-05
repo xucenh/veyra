@@ -284,7 +284,7 @@ Item {
                 x: root.slotX(index)
                 y: (slots.height - height) / 2
                 radius: Radii.pill(height)
-                color: !isActive && hover.containsMouse ? Colors.surface_container_high : "transparent"
+                color: !isActive && hover.containsMouse ? Settings.innerSurface(Colors.surface_container_high) : "transparent"
 
                 Behavior on x {
                     enabled: Settings.animationsEnabled

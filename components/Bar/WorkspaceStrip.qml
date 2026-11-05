@@ -173,7 +173,7 @@ Item {
             radius: Radii.pill(height)
             // Material state layer: inactive pills get a surface tint on hover.
             // The pill is already a full pill/circle (radius = height/2).
-            color: (!pill.active && pillArea.containsMouse) ? Colors.surface_container_highest : "transparent"
+            color: (!pill.active && pillArea.containsMouse) ? Settings.innerSurface(Colors.surface_container_highest) : "transparent"
 
             Behavior on color {
                 enabled: Settings.animationsEnabled

@@ -98,7 +98,7 @@ Column {
                 height: Math.round(root.barHeight * 0.86)
                 radius: Radii.pill(height)
                 color: selected ? Colors.primary
-                    : (modeHover.containsMouse ? Colors.surface_container_high
+                    : (modeHover.containsMouse ? Settings.innerSurface(Colors.surface_container_high)
                         : "transparent")
                 border.width: selected ? 0 : Settings.border
                 border.color: Colors.outline_variant
@@ -149,8 +149,8 @@ Column {
                 height: Math.round(root.barHeight * 0.96)
                 radius: Radii.pill(height)
                 color: active ? Colors.primary
-                    : (selected ? Colors.surface_container_high
-                        : (rowHover.containsMouse ? Colors.surface_container_high
+                    : (selected ? Settings.innerSurface(Colors.surface_container_high)
+                        : (rowHover.containsMouse ? Settings.innerSurface(Colors.surface_container_high)
                             : "transparent"))
                 border.width: selected && !active ? Settings.border : 0
                 border.color: Colors.primary

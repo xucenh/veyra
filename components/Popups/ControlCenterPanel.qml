@@ -201,7 +201,7 @@ Item {
             width: layout.width
             implicitHeight: media.implicitHeight + root.padding * 2
             radius: Radii.fixed(24)
-            color: Colors.surface_container_low
+            color: Settings.innerSurface(Colors.surface_container_low)
 
             MediaBlock {
                 id: media

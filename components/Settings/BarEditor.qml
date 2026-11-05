@@ -269,7 +269,7 @@ Item {
         width: Math.round(Settings.barHeight * 4.4)
         height: menuCol.implicitHeight + 12
         radius: Radii.fixed(16)
-        color: Colors.surface_container_high
+        color: Settings.innerSurface(Colors.surface_container_high)
         border.width: Settings.border
         border.color: Settings.borderColor
         z: 10

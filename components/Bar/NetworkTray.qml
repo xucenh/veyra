@@ -23,7 +23,7 @@ Item {
         anchors.fill: parent
         anchors.margins: Math.round(root.barHeight * 0.14)
         radius: Radii.pill(height)
-        color: hover.containsMouse ? Colors.surface_container_high : "transparent"
+        color: hover.containsMouse ? Settings.innerSurface(Colors.surface_container_high) : "transparent"
     }
 
     TintedIcon {

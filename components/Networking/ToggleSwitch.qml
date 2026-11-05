@@ -12,7 +12,7 @@ Rectangle {
     implicitWidth: Math.round(barHeight * 1.05)
     implicitHeight: Math.round(barHeight * 0.56)
     radius: Radii.pill(height)
-    color: root.checked ? Colors.primary : Colors.surface_container_highest
+    color: root.checked ? Colors.primary : Settings.innerSurface(Colors.surface_container_highest)
     opacity: enabled ? 1 : 0.5
 
     Behavior on color {

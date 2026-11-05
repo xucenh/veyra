@@ -20,7 +20,7 @@ Rectangle {
     opacity: enabled ? 1 : 0.5
     color: root.selected
         ? Colors.primary
-        : (hover.containsMouse ? Colors.surface_container_high : "transparent")
+        : (hover.containsMouse ? Settings.innerSurface(Colors.surface_container_high) : "transparent")
 
     Behavior on color {
         enabled: Settings.animationsEnabled

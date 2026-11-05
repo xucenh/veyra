@@ -11,7 +11,7 @@ Item {
     ClippingRectangle {
         anchors.fill: parent
         radius: Radii.fixed(Math.round(root.height * 0.05))
-        color: Colors.surface_container_highest
+        color: Settings.innerSurface(Colors.surface_container_highest)
         border.width: root.selected ? 3 : 1
         border.color: root.selected ? Colors.primary
             : Qt.rgba(Colors.outline_variant.r, Colors.outline_variant.g,

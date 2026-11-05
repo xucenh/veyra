@@ -78,7 +78,7 @@ Item {
         anchors.bottom: parent.bottom
         height: Math.round(root.barHeight * 0.28)
         radius: Radii.pill(height)
-        color: Colors.surface_container_highest
+        color: Settings.innerSurface(Colors.surface_container_highest)
 
         Rectangle {
             id: fill

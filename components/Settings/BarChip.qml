@@ -20,7 +20,7 @@ Rectangle {
 
     height: Math.round(Settings.barHeight * 1.1)
     radius: Radii.pill(height)
-    color: mouse.containsMouse ? Colors.surface_container_highest : Colors.surface_container_high
+    color: mouse.containsMouse ? Settings.innerSurface(Colors.surface_container_highest) : Settings.innerSurface(Colors.surface_container_high)
     opacity: root.editor && root.editor.dragging === root.kind ? 0.35 : 1
 
     Behavior on color {

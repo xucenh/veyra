@@ -144,7 +144,7 @@ Item {
             radius: Radii.pill(height)
             color: root.isSelected(row.modelData) ? Colors.primary
                 : rowHover.containsMouse || chevron.hovered
-                    ? Colors.surface_container_high
+                    ? Settings.innerSurface(Colors.surface_container_high)
                     : "transparent"
 
             readonly property bool hasChildren: row.modelData.kind === "country"
@@ -176,7 +176,7 @@ Item {
                 tint: row.selected ? Colors.on_primary : Colors.on_surface_variant
                 hoverColor: row.selected
                     ? Qt.rgba(Colors.on_primary.r, Colors.on_primary.g, Colors.on_primary.b, 0.12)
-                    : Colors.surface_container_highest
+                    : Settings.innerSurface(Colors.surface_container_highest)
                 onActivated: root.toggle(row.modelData.key)
             }
 

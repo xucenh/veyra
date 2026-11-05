@@ -199,7 +199,7 @@ Item {
             width: root.canvasW
             height: root.canvasH
             radius: Radii.fixed(12)
-            color: Colors.surface_container_low
+            color: Settings.innerSurface(Colors.surface_container_low)
             clip: true
 
             // 0,0 crosshair
@@ -260,7 +260,7 @@ Item {
                     x: canvas.width / 2 + (entry ? entry.x + lw / 2 : 0) * ek - width / 2
                     y: canvas.height / 2 + (entry ? entry.y + lh / 2 : 0) * ek - height / 2
                     radius: Radii.fixed(10)
-                    color: entry && entry.key === Displays.selectedKey ? Colors.primary : Colors.surface_container_high
+                    color: entry && entry.key === Displays.selectedKey ? Colors.primary : Settings.innerSurface(Colors.surface_container_high)
                     border.width: entry && entry.isDefault ? 2 : 0
                     border.color: Colors.primary
 

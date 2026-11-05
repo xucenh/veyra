@@ -9,7 +9,7 @@ Rectangle {
     property string title: ""
     default property alias content: col.data
 
-    color: Colors.surface_container_low
+    color: Settings.innerSurface(Colors.surface_container_low)
     radius: Radii.fixed(24)
     implicitHeight: col.implicitHeight + 32
 

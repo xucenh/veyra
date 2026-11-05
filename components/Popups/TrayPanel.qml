@@ -75,7 +75,7 @@ Item {
                 Rectangle {
                     anchors.fill: parent
                     radius: Radii.pill(height)
-                    color: cellHover.containsMouse ? Colors.surface_container_high : "transparent"
+                    color: cellHover.containsMouse ? Settings.innerSurface(Colors.surface_container_high) : "transparent"
                 }
 
                 IconImage {

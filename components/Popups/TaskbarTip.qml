@@ -393,7 +393,7 @@ PopupBase {
                         width: menuCol.width - 24
                         x: 12
                         height: 1
-                        color: Colors.surface_container_high
+                        color: Settings.innerSurface(Colors.surface_container_high)
                     }
                 }
 
@@ -404,7 +404,7 @@ PopupBase {
                         width: menuCol.width
                         height: 34
                         radius: Radii.pill(height)
-                        color: rowHover.containsMouse ? Colors.surface_container_high : "transparent"
+                        color: rowHover.containsMouse ? Settings.innerSurface(Colors.surface_container_high) : "transparent"
 
                         Behavior on color {
                             enabled: Settings.animationsEnabled

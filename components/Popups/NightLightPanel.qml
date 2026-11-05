@@ -122,8 +122,8 @@ Item {
                     radius: Radii.pill(height)
                     color: selected
                         ? Colors.primary
-                        : (chipHover.containsMouse ? Colors.surface_container_highest
-                                                   : Colors.surface_container_high)
+                        : (chipHover.containsMouse ? Settings.innerSurface(Colors.surface_container_highest)
+                                                   : Settings.innerSurface(Colors.surface_container_high))
 
                     readonly property bool selected:
                         NightLight.temperature === modelData.temp

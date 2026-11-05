@@ -41,7 +41,7 @@ Rectangle {
     // primary and ignore it.
     color: root.connected ? Colors.primary
         : (rowHover.containsMouse || editButton.hovered || forgetButton.hovered)
-            ? Colors.surface_container_high
+            ? Settings.innerSurface(Colors.surface_container_high)
             : "transparent"
 
     // Declared before `content` so it sits underneath; the action buttons in
@@ -120,7 +120,7 @@ Rectangle {
                 tint: root.connected ? Colors.on_primary : Colors.on_surface_variant
                 hoverColor: root.connected
                     ? Qt.rgba(Colors.on_primary.r, Colors.on_primary.g, Colors.on_primary.b, 0.12)
-                    : Colors.surface_container_highest
+                    : Settings.innerSurface(Colors.surface_container_highest)
                 visible: (root.connected || root.known) && !root.stale
                 onActivated: root.editRequested()
             }
@@ -132,7 +132,7 @@ Rectangle {
                 tint: root.connected ? Colors.on_primary : Colors.error
                 hoverColor: root.connected
                     ? Qt.rgba(Colors.on_primary.r, Colors.on_primary.g, Colors.on_primary.b, 0.12)
-                    : Colors.surface_container_highest
+                    : Settings.innerSurface(Colors.surface_container_highest)
                 visible: root.known && !root.stale
                 onActivated: root.forgetRequested()
             }

@@ -54,7 +54,7 @@ PopupBase {
             Layout.preferredHeight: root.trackHeight
             Layout.alignment: Qt.AlignVCenter
             radius: Radii.pill(height)
-            color: Colors.surface_container_highest
+            color: Settings.innerSurface(Colors.surface_container_highest)
 
             Rectangle {
                 anchors.left: parent.left

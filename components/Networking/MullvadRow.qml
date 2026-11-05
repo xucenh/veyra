@@ -14,7 +14,7 @@ Rectangle {
     implicitHeight: Math.round(barHeight * 1.05)
     radius: Radii.pill(height)
     color: rowHover.containsMouse || power.hovered || openButton.hovered
-        ? Colors.surface_container_high : "transparent"
+        ? Settings.innerSurface(Colors.surface_container_high) : "transparent"
 
     MouseArea {
         id: rowHover

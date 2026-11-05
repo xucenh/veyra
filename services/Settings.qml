@@ -118,10 +118,21 @@ Singleton {
     // through `surface()` so a theme role keeps its own hue.
     property bool transparencyEnabled: true
     property real transparency: 0.25
+    // Child of the transparency switch: also fade every NEUTRAL inner surface
+    // (input fields, list rows, content panels, buttons, hover state layers)
+    // to the same level. Accent fills (primary/secondary selection pills,
+    // active tiles) stay solid: fading those reads as a washed-out colour,
+    // not as a transparent surface. Off = inner surfaces keep their solid
+    // palette colour.
+    property bool transparencyInner: false
     readonly property real transparencyMin: 0.0
     readonly property real transparencyMax: 0.9
     readonly property real surfaceOpacity:
         root.transparencyEnabled ? 1.0 - root.transparency : 1.0
+    // Alpha for inner surfaces: the parent level, or fully opaque when the
+    // parent or the child option is off.
+    readonly property real innerOpacity:
+        (root.transparencyEnabled && root.transparencyInner) ? root.surfaceOpacity : 1.0
 
     // ONE blur switch for the whole desktop. services/NiriLook.qml and
     // services/HyprLook.qml map it onto the compositor's window blur, and the
@@ -133,8 +144,14 @@ Singleton {
         && root.surfaceOpacity < 0.999
     // Apply the transparency level to a shell surface colour (bar + panels
     // keep their theme roles, only the alpha changes).
-    function surface(c) {
+    function surface(c: color): color {
         return Qt.rgba(c.r, c.g, c.b, c.a * root.surfaceOpacity);
+    }
+    // Same for an INNER surface (the child transparency option). Reads
+    // `innerOpacity`, so every background that goes through here stays solid
+    // until the option is enabled.
+    function innerSurface(c: color): color {
+        return Qt.rgba(c.r, c.g, c.b, c.a * root.innerOpacity);
     }
 
     // ── niri look toggles ────────────────────────────────────────────────
@@ -284,6 +301,13 @@ Singleton {
         if (Math.abs(c - root.transparency) < 0.005)
             return;
         root.transparency = c;
+        root.schedulePersist();
+    }
+    function setTransparencyInner(v) {
+        const b = !!v;
+        if (b === root.transparencyInner)
+            return;
+        root.transparencyInner = b;
         root.schedulePersist();
     }
     function setBlurEnabled(v) {
@@ -449,6 +473,7 @@ Singleton {
         root.shadowsEnabled = true;
         root.transparencyEnabled = true;
         root.transparency = 0.25;
+        root.transparencyInner = false;
         root.blurEnabled = true;
         root.barFloating = true;
         root.cornersEnabled = true;
@@ -477,6 +502,7 @@ Singleton {
             shadowsEnabled: root.shadowsEnabled,
             transparencyEnabled: root.transparencyEnabled,
             transparency: root.transparency,
+            transparencyInner: root.transparencyInner,
             blurEnabled: root.blurEnabled,
             barFloating: root.barFloating,
             cornersEnabled: root.cornersEnabled,
@@ -526,6 +552,8 @@ Singleton {
         if (typeof data.transparency === "number")
             root.transparency = root.clampReal(data.transparency,
                 root.transparencyMin, root.transparencyMax);
+        if (typeof data.transparencyInner === "boolean")
+            root.transparencyInner = data.transparencyInner;
         // Migration: the blur switch used to be compositor-only (`niriBlur`).
         if (typeof data.blurEnabled === "boolean")
             root.blurEnabled = data.blurEnabled;

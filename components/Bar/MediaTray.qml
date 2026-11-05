@@ -21,7 +21,7 @@ Item {
         anchors.margins: Math.round(root.barHeight * 0.14)
         radius: Radii.pill(height)
         color: hover.containsMouse || root.open
-            ? Colors.surface_container_high : "transparent"
+            ? Settings.innerSurface(Colors.surface_container_high) : "transparent"
 
         Behavior on color {
             enabled: Settings.animationsEnabled
@@ -39,7 +39,7 @@ Item {
             width: Math.round(root.barHeight * 0.52)
             height: width
             radius: Radii.pill(height)
-            color: Colors.surface_container_highest
+            color: Settings.innerSurface(Colors.surface_container_highest)
 
             Text {
                 anchors.centerIn: parent

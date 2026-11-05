@@ -41,7 +41,7 @@ Item {
         // content height when the card is not yet in a layout.
         height: root.height > 0 ? root.height : root.targetHeight
         radius: Radii.fixed(24)
-        color: Colors.surface_container_high
+        color: Settings.innerSurface(Colors.surface_container_high)
         border.width: root.entry && root.entry.isCritical ? 2 : 0
         border.color: Colors.error
         clip: true
@@ -117,7 +117,7 @@ Item {
                     height: 20
                     radius: Radii.pill(width)
                     anchors.verticalCenter: parent.verticalCenter
-                    color: closeArea.containsMouse ? Colors.surface_container_highest : "transparent"
+                    color: closeArea.containsMouse ? Settings.innerSurface(Colors.surface_container_highest) : "transparent"
 
                     Text {
                         anchors.centerIn: parent
@@ -175,7 +175,7 @@ Item {
                     radius: Radii.fixed(6)
                     anchors.verticalCenter: parent.verticalCenter
                     clip: true
-                    color: Colors.surface_container
+                    color: Settings.innerSurface(Colors.surface_container)
                     visible: root.entry && root.entry.imageSource() !== ""
 
                     Image {
@@ -215,7 +215,7 @@ Item {
                         height: 26
                         width: actionLabel.implicitWidth + 18
                         radius: Radii.pill(height)
-                        color: actionArea.containsMouse ? Colors.primary : Colors.surface_container_highest
+                        color: actionArea.containsMouse ? Colors.primary : Settings.innerSurface(Colors.surface_container_highest)
 
                         Behavior on color {
                             enabled: Settings.animationsEnabled
@@ -256,7 +256,7 @@ Item {
                     width: parent.width - replySend.width - 6
                     height: 28
                     radius: Radii.pill(height)
-                    color: Colors.surface_container
+                    color: Settings.innerSurface(Colors.surface_container)
                     border.width: 1
                     border.color: replyInput.activeFocus ? Colors.primary : Colors.outline_variant
 
