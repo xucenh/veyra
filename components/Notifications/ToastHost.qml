@@ -90,6 +90,59 @@ PanelWindow {
     // Queue non-empty (newest first). Only gates the MASK — see above.
     readonly property bool showing: Notifications.toastModel.length > 0
 
+    // Card items by index, for the per-card compositor blur regions further
+    // down. The host owns ONE layer surface, but the compositor can blur any
+    // number of rounded regions inside it; matching each card (instead of the
+    // whole column) keeps the blur exactly under the visible cards and leaves
+    // the gaps between them unblurred.
+    property var toastCards: []
+
+    function setToastCard(index, item) {
+        const next = root.toastCards.slice();
+        for (let i = 0; i < next.length; i++) {
+            if (next[i] === item)
+                next[i] = null;
+        }
+        next[index] = item;
+        root.toastCards = next;
+    }
+
+    function clearToastCard(index, item) {
+        if (root.toastCards[index] !== item)
+            return;
+        const next = root.toastCards.slice();
+        next[index] = null;
+        root.toastCards = next;
+    }
+
+    // Only a card that is actually on screen contributes a blur region;
+    // fading-out cards drop theirs with their opacity.
+    function blurCardAt(index) {
+        const card = root.toastCards[index];
+        return (card && card.visible && card.opacity > 0.05) ? card : null;
+    }
+
+    // Same 2 px inset every PopupBase panel uses: Region builds integer rects,
+    // so a region exactly on the anti-aliased edge leaves a stair-stepped halo
+    // outside the translucent card. The probe follows the slot/card geometry
+    // (x, y, width, height are all reactive, including the y animations).
+    readonly property int toastBlurInset: 2
+
+    function toastBlurX(card) {
+        return (card && card.parent)
+            ? column.x + card.parent.x + card.x + root.toastBlurInset : 0;
+    }
+    function toastBlurY(card) {
+        return (card && card.parent)
+            ? column.y + card.parent.y + card.y + root.toastBlurInset : 0;
+    }
+    function toastBlurWidth(card) {
+        return card ? Math.max(0, card.width - root.toastBlurInset * 2) : 0;
+    }
+    function toastBlurHeight(card) {
+        return card ? Math.max(0, card.height - root.toastBlurInset * 2) : 0;
+    }
+
     // Mapped on the FIRST toast, then never unmapped (crash rule: cycles are
     // the hazard, the first map is not). A strip that is empty for hours must
     // not add a QQuickWindow + GL context to the boot surface set.
@@ -102,7 +155,9 @@ PanelWindow {
     exclusionMode: ExclusionMode.Ignore
 
     WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.namespace: "quickshell-toasts"
+    // Shares the panel namespace on purpose: niri's shell-blur layer rule
+    // (bar|popups, non-xray) then applies to toasts exactly as to every panel.
+    WlrLayershell.namespace: "quickshell-popups"
     // ONLY writer of the layer keyboard interactivity: `focusable` would write
     // the same property (setFocusable(true) => OnDemand) and niri focuses a
     // mapped on-demand surface, stealing the keyboard at startup.
@@ -198,8 +253,78 @@ PanelWindow {
                 }
 
                 property bool entered: false
-                Component.onCompleted: entered = true
+
+                // The blur regions at the bottom of this file follow the
+                // card items, so every card publishes itself here and
+                // republishes when the model reorders its index.
+                property int registeredIndex: -1
+
+                function syncCardRegistration() {
+                    if (slot.registeredIndex >= 0 && slot.registeredIndex !== slot.index)
+                        root.clearToastCard(slot.registeredIndex, card);
+                    slot.registeredIndex = slot.index;
+                    root.setToastCard(slot.index, card);
+                }
+
+                Component.onCompleted: {
+                    entered = true;
+                    slot.syncCardRegistration();
+                }
+                onIndexChanged: slot.syncCardRegistration()
+                Component.onDestruction: {
+                    if (slot.registeredIndex >= 0)
+                        root.clearToastCard(slot.registeredIndex, card);
+                }
             }
+        }
+    }
+
+    // Compositor blur for the toast stack (ext-background-effect-v1), the same
+    // protocol the bar and every PopupBase panel use — nothing is blurred by
+    // QML. One rounded region per card (Notifications.maxToasts = 3), each
+    // following the card's animated y/opacity, so the blur is exactly under
+    // the card and not a painted column behind the gaps.
+    BackgroundEffect.blurRegion: (Settings.shellBlur && root.shown.length > 0
+        && !Screenshot.regionActive) ? toastBlurRegion : null
+
+    Item {
+        id: toastBlurProbe0
+        readonly property var card: root.toastCards[0] || null
+        x: root.toastBlurX(card)
+        y: root.toastBlurY(card)
+        width: root.toastBlurWidth(card)
+        height: root.toastBlurHeight(card)
+    }
+    Item {
+        id: toastBlurProbe1
+        readonly property var card: root.toastCards[1] || null
+        x: root.toastBlurX(card)
+        y: root.toastBlurY(card)
+        width: root.toastBlurWidth(card)
+        height: root.toastBlurHeight(card)
+    }
+    Item {
+        id: toastBlurProbe2
+        readonly property var card: root.toastCards[2] || null
+        x: root.toastBlurX(card)
+        y: root.toastBlurY(card)
+        width: root.toastBlurWidth(card)
+        height: root.toastBlurHeight(card)
+    }
+
+    Region {
+        id: toastBlurRegion
+        Region {
+            item: root.blurCardAt(0) ? toastBlurProbe0 : null
+            radius: Math.max(0, Math.round(Radii.fixed(24)) - root.toastBlurInset)
+        }
+        Region {
+            item: root.blurCardAt(1) ? toastBlurProbe1 : null
+            radius: Math.max(0, Math.round(Radii.fixed(24)) - root.toastBlurInset)
+        }
+        Region {
+            item: root.blurCardAt(2) ? toastBlurProbe2 : null
+            radius: Math.max(0, Math.round(Radii.fixed(24)) - root.toastBlurInset)
         }
     }
 }

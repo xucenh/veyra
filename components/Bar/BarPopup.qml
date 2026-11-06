@@ -28,8 +28,7 @@ Item {
     // is a full-width bar flush to the edge: nothing left to round, so the
     // pill goes square. `sideInset` is declared below; the binding stays
     // reactive to it.
-    property real radius: (Settings.barFloating || Settings.barSideMargin > 0)
-        ? Radii.pill(root.barHeight) : 0
+    property real radius: (Settings.barFloating || Settings.barSideMargin > 0) ? Radii.pill(root.barHeight) : 0
 
     // Floating geometry lives HERE, inside the (always full-width, top-flush)
     // bar surface — never in layer-shell margins, which are not reliably

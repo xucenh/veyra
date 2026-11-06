@@ -7,9 +7,9 @@ import qs.components.Networking
 
 // One notification toast. Height is driven by its content (the host lays the
 // column out from `entry.cardHeight`, reported by the Binding below, so card
-// size and slot size can never disagree). Low and Normal look identical (no
-// border, countdown bar); Critical gets an error-colored border and never
-// counts down.
+// size and slot size can never disagree). The card uses the SAME border tuple
+// as every panel (Settings.border / borderColor); Critical only swaps the
+// colour to the error role and never counts down.
 Item {
     id: root
 
@@ -41,9 +41,9 @@ Item {
         // content height when the card is not yet in a layout.
         height: root.height > 0 ? root.height : root.targetHeight
         radius: Radii.fixed(24)
-        color: Settings.innerSurface(Colors.surface_container_high)
-        border.width: root.entry && root.entry.isCritical ? 2 : 0
-        border.color: Colors.error
+        color: Settings.surface(Colors.surface_container_high)
+        border.width: Settings.border
+        border.color: root.entry && root.entry.isCritical ? Colors.error : Settings.borderColor
         clip: true
 
         Column {

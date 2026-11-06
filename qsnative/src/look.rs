@@ -25,7 +25,8 @@
 //!
 //! `quickshell-colors.kdl` (included by the user's shared.kdl) also carries the
 //! shell layer-rule that makes client-requested blur on `quickshell-bar` /
-//! `quickshell-popups` non-xray; it is emitted only while `toggles.blur` is on.
+//! `quickshell-popups` (toasts share that namespace) non-xray; it is emitted
+//! only while `toggles.blur` is on.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -163,7 +164,7 @@ impl Palette {
         let layer_rule = if blur_layers {
             concat!(
                 "\n",
-                "// Shell layer surfaces: non-xray blur behind the bar and panels.\n",
+                "// Shell layer surfaces: non-xray blur behind the bar, panels and notifications.\n",
                 "layer-rule {\n",
                 "    match namespace=\"^quickshell-(bar|popups)$\"\n",
                 "\n",
