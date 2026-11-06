@@ -20,47 +20,127 @@ Item {
     property var anchorItem: null
     property var anchorWindow: null
     property bool menuOpen: false
+    property bool revealed: false
+    property bool closing: false
 
-    // Transparent frame around the visible card, large enough for the shadow
-    // and blur. The popup's input region covers this frame; the backdrop
-    // MouseArea turns clicks there into close, while the card's own sink
-    // prevents clicks on empty card padding from dismissing.
-    property real shadowMargin: 16
+    // The popup window itself is FIXED for the whole menu session: it covers
+    // the usable screen area below the bar. Everything visible (card position,
+    // width, height, slide) animates inside that window. Resizing/repositioning
+    // an xdg popup every frame is what caused the flicker; this mirrors the
+    // fixed-surface + animated-shell model the panels use.
+    property real popupWidth: 1
+    property real popupHeight: 1
+    property real anchorCellX: 0
+    property real anchorCellY: 0
+    property real anchorCellW: 0
+    property real anchorCellH: 0
+
     property real gap: 5
     property int cardPadding: 8
 
-    signal closed()
+    // Set by TrayPanel while the pointer is over a tray cell in the backdrop.
+    property bool hoverOnTrayCell: false
+
+    // Geometry animations are enabled only after the first reveal. Before
+    // that the card must land at its final size without a transition.
+    property bool animateGeometry: false
+
+    // Single animated offset shared by the card, shadow and blur probe. The
+    // blur Region follows item geometry (not transforms), so the probe's
+    // y must include this property directly rather than a Translate.
+    property real slideOffset: root.revealed ? 0 : -root.gap
+
+    Behavior on slideOffset {
+        enabled: Settings.animationsEnabled
+        NumberAnimation {
+            duration: 300
+            easing.type: Easing.OutCubic
+        }
+    }
+
+    signal closed
+    // Backdrop click in popup-local coordinates. The tray panel maps this
+    // back onto its cells so clicking another icon while the menu is open
+    // morphs into that menu instead of being swallowed.
+    signal backgroundClicked(real x, real y, int button)
+    // Same mapping for hover, so tray icons keep their hover highlight while
+    // the fixed modal popup is above them.
+    signal backgroundHovered(real x, real y)
+    signal backgroundHoverExited()
 
     readonly property real menuWidth: contentLoader.item ? contentLoader.item.implicitWidth + root.cardPadding * 2 : 216
     readonly property real naturalHeight: contentLoader.item ? contentLoader.item.implicitHeight + root.cardPadding * 2 : 40
     readonly property real menuHeight: {
         const scr = root.anchorWindow && root.anchorWindow.screen ? root.anchorWindow.screen : null;
-        const maxH = Math.max(120, (scr ? scr.height : 720) - 24 - root.shadowMargin * 2);
+        const maxH = Math.max(120, (scr ? scr.height : 720) - 16);
         return Math.min(root.naturalHeight, maxH);
     }
 
-    function updateAnchorRect() {
-        if (!root.anchorItem || !root.anchorWindow)
-            return;
-        const surface = root.anchorWindow.contentItem;
-        if (!surface)
-            return;
-        const pos = root.anchorItem.mapToItem(surface, 0, 0);
-        const popupW = root.menuWidth + root.shadowMargin * 2;
-        const popupH = root.menuHeight + root.shadowMargin * 2;
-        // The visible card's top edge is `gap` below the icon. The popup
-        // frame starts a shadowMargin above that, so the card (not the
-        // transparent frame) owns the visual gap.
-        const x = pos.x + root.anchorItem.width / 2 - popupW / 2;
-        const y = pos.y + root.anchorItem.height + root.gap - root.shadowMargin;
-        popup.anchor.rect = Qt.rect(Math.round(x), Math.round(y), Math.round(popupW), Math.round(popupH));
+    readonly property real cardX: {
+        const minX = 8;
+        const maxX = Math.max(minX, root.popupWidth - 8 - root.menuWidth);
+        const x = root.anchorCellX + root.anchorCellW / 2 - root.menuWidth / 2;
+        return Math.max(minX, Math.min(x, maxX));
     }
 
-    function showPopup() {
-        if (!root.menuOpen || !root.anchorWindow || !contentLoader.item)
+    readonly property real cardY: {
+        const minY = 8;
+        const maxY = Math.max(minY, root.popupHeight - 8 - root.menuHeight);
+        let y = root.anchorCellY + root.anchorCellH + root.gap;
+        if (y + root.menuHeight > root.popupHeight - 8)
+            y = root.anchorCellY - root.gap - root.menuHeight;
+        return Math.max(minY, Math.min(y, maxY));
+    }
+
+    function preparePopupGeometry() {
+        const win = root.anchorWindow;
+        const scr = win && win.screen ? win.screen : null;
+        const surface = win ? win.contentItem : null;
+        if (!scr || !surface)
+            return false;
+        const origin = surface.mapToGlobal(0, 0);
+        if (!origin)
+            return false;
+        // Popup origin == host surface origin. Cover the rest of this output;
+        // card coordinates below are surface-local and therefore popup-local.
+        root.popupWidth = Math.max(1, Math.min(scr.width, scr.width - (origin.x - scr.x)));
+        root.popupHeight = Math.max(1, Math.min(scr.height, scr.height - (origin.y - scr.y)));
+        popup.anchor.rect = Qt.rect(0, 0, Math.round(root.popupWidth), Math.round(root.popupHeight));
+        return true;
+    }
+
+    function updateAnchorCell(cell, win) {
+        if (!cell || !win || !win.contentItem)
             return;
-        root.updateAnchorRect();
+        const pos = cell.mapToItem(win.contentItem, 0, 0);
+        root.anchorCellX = pos.x;
+        root.anchorCellY = pos.y;
+        root.anchorCellW = cell.width;
+        root.anchorCellH = cell.height;
+    }
+
+    function revealMenu() {
+        if (!root.menuOpen || root.closing || popup.visible)
+            return;
+        if (!root.anchorWindow || !contentLoader.item)
+            return;
+        if (!root.preparePopupGeometry())
+            return;
         popup.visible = true;
+        // The card is prepared at its final size/position before it maps.
+        // Only after the window exists do we flip the reveal flag, so the
+        // panel-style slide/fade runs from correct geometry.
+        Qt.callLater(() => {
+            if (!root.menuOpen || root.closing || !popup.visible)
+                return;
+            root.revealed = true;
+            Qt.callLater(() => {
+                if (root.menuOpen)
+                    root.animateGeometry = true;
+                if (popup.visible)
+                    root.focusContent();
+            });
+        });
     }
 
     function focusContent() {
@@ -76,46 +156,87 @@ Item {
             return false;
 
         closeTimer.stop();
+        closeAnimTimer.stop();
+        root.closing = false;
         root.trayItem = item;
         root.anchorItem = cell;
         root.anchorWindow = win;
+        root.updateAnchorCell(cell, win);
         root.menuOpen = true;
         if (contentLoader.item && typeof contentLoader.item.resetMenu === "function")
             contentLoader.item.resetMenu();
-        // Let the content materialize and measure before mapping; the first
-        // width/height pass also feeds the anchor rect.
-        Qt.callLater(() => {
-            if (root.menuOpen)
-                root.showPopup();
-        });
+
+        if (popup.visible) {
+            // Already up: keep the fixed popup window; only the card's
+            // geometry/content morphs to the new target.
+            root.revealed = true;
+            root.animateGeometry = true;
+            root.focusContent();
+        } else {
+            // Wait for TrayMenuContent.ready (first children layout). This is
+            // what keeps the initial height identical before and after open.
+            root.revealed = false;
+            root.animateGeometry = false;
+        }
         return true;
     }
 
     function closeSoon() {
-        if (root.menuOpen)
+        if (root.menuOpen && !root.closing)
             closeTimer.restart();
     }
 
-    function close() {
+    function requestClose() {
+        if (!root.menuOpen || root.closing)
+            return;
         closeTimer.stop();
+        if (!popup.visible) {
+            root.finishClose();
+            return;
+        }
+        root.closing = true;
+        root.revealed = false;
+        closeAnimTimer.interval = Settings.animationsEnabled ? 300 : 0;
+        closeAnimTimer.restart();
+    }
+
+    function finishClose() {
+        closeTimer.stop();
+        closeAnimTimer.stop();
         if (!root.menuOpen)
             return;
         root.menuOpen = false;
         popup.visible = false;
+        root.closing = false;
+        root.revealed = false;
+        root.animateGeometry = false;
         root.trayItem = null;
         root.anchorItem = null;
         root.anchorWindow = null;
         root.closed();
     }
 
-    onMenuWidthChanged: root.updateAnchorRect()
-    onMenuHeightChanged: root.updateAnchorRect()
+    // Immediate close for host teardown / item removal; Esc and item actions
+    // use the animated requestClose() path instead.
+    function close() {
+        closeTimer.stop();
+        closeAnimTimer.stop();
+        if (root.menuOpen)
+            root.finishClose();
+    }
 
     Timer {
         id: closeTimer
         interval: 80
         repeat: false
-        onTriggered: root.close()
+        onTriggered: root.requestClose()
+    }
+
+    Timer {
+        id: closeAnimTimer
+        interval: 300
+        repeat: false
+        onTriggered: root.finishClose()
     }
 
     PopupWindow {
@@ -125,12 +246,16 @@ Item {
         visible: false
         grabFocus: true
         anchor.window: root.anchorWindow
-        anchor.adjustment: PopupAdjustment.Flip | PopupAdjustment.Slide
-        anchor.onAnchoring: root.updateAnchorRect()
-        width: Math.max(1, root.menuWidth + root.shadowMargin * 2)
-        height: Math.max(1, root.menuHeight + root.shadowMargin * 2)
+        // The popup window is manually placed once, covering the output area
+        // below the host surface. Never let the positioner move/resize it
+        // during a card animation.
+        anchor.adjustment: PopupAdjustment.None
+        anchor.onAnchoring: popup.anchor.rect = Qt.rect(0, 0, Math.round(root.popupWidth), Math.round(root.popupHeight))
+        width: Math.max(1, root.popupWidth)
+        height: Math.max(1, root.popupHeight)
 
-        BackgroundEffect.blurRegion: (Settings.shellBlur && popup.visible) ? blurRegion : null
+        BackgroundEffect.blurRegion: (Settings.shellBlur && popup.visible && root.revealed)
+            ? blurRegion : null
 
         onVisibleChanged: {
             if (popup.visible) {
@@ -139,20 +264,25 @@ Item {
                         root.focusContent();
                 });
             } else if (root.menuOpen) {
-                // Dismissed by the compositor / click outside. Route through
-                // close() so the host can release its suspended grab.
-                root.close();
+                // Dismissed by the compositor / click outside. The window is
+                // already gone, so finish immediately instead of animating.
+                root.finishClose();
             }
         }
 
-        // Clicks in the transparent frame (shadow margin) dismiss. The card
-        // is declared later and covers its own area, with a sink below its
-        // children so empty card space does not fall through to this.
+        // The whole popup is a modal backdrop. Only the card is real content;
+        // clicks anywhere else inside this fixed window dismiss the menu.
         MouseArea {
+            id: backdrop
             anchors.fill: parent
             z: -1
+            hoverEnabled: true
             acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
-            onClicked: root.close()
+            cursorShape: root.hoverOnTrayCell ? Qt.PointingHandCursor : Qt.ArrowCursor
+            onClicked: mouse => root.backgroundClicked(mouse.x, mouse.y, mouse.button)
+            onEntered: root.backgroundHovered(mouseX, mouseY)
+            onPositionChanged: root.backgroundHovered(mouseX, mouseY)
+            onExited: root.backgroundHoverExited()
         }
 
         RectangularShadow {
@@ -167,13 +297,17 @@ Item {
             color: Qt.rgba(0, 0, 0, 0.4)
             opacity: card.opacity
             visible: Settings.shadowsEnabled && popup.visible
+
+            transform: Translate {
+                y: root.slideOffset
+            }
         }
 
         Rectangle {
             id: card
 
-            x: root.shadowMargin
-            y: root.shadowMargin
+            x: root.cardX
+            y: root.cardY
             width: root.menuWidth
             height: root.menuHeight
             radius: Radii.fixed(20)
@@ -181,36 +315,52 @@ Item {
             border.width: Settings.border
             border.color: Settings.borderColor
             clip: true
-            opacity: popup.visible ? 1 : 0
+            opacity: root.revealed ? 1 : 0
 
+            // Card geometry is the ONLY animated size/position. The popup
+            // window stays fixed, which is what removes the xdg-popup
+            // reconfigure flicker during submenu changes.
+            Behavior on x {
+                enabled: root.animateGeometry && Settings.animationsEnabled
+                NumberAnimation {
+                    duration: 260
+                    easing.type: Easing.OutCubic
+                }
+            }
+            Behavior on y {
+                enabled: root.animateGeometry && Settings.animationsEnabled
+                NumberAnimation {
+                    duration: 260
+                    easing.type: Easing.OutCubic
+                }
+            }
+            Behavior on width {
+                enabled: root.animateGeometry && Settings.animationsEnabled
+                NumberAnimation {
+                    duration: 260
+                    easing.type: Easing.OutCubic
+                }
+            }
+            Behavior on height {
+                enabled: root.animateGeometry && Settings.animationsEnabled
+                NumberAnimation {
+                    duration: 260
+                    easing.type: Easing.OutCubic
+                }
+            }
             Behavior on opacity {
                 enabled: Settings.animationsEnabled
                 NumberAnimation {
-                    duration: 140
+                    duration: 300
                     easing.type: Easing.OutCubic
                 }
             }
 
-            transform: Scale {
-                origin.x: card.width / 2
-                origin.y: 0
-                xScale: popup.visible ? 1 : 0.96
-                yScale: xScale
-
-                Behavior on xScale {
-                    enabled: Settings.animationsEnabled
-                    NumberAnimation {
-                        duration: 140
-                        easing.type: Easing.OutCubic
-                    }
-                }
-                Behavior on yScale {
-                    enabled: Settings.animationsEnabled
-                    NumberAnimation {
-                        duration: 140
-                        easing.type: Easing.OutCubic
-                    }
-                }
+            // Same opening motion as PopupBase: fade in while sliding down
+            // from the bar gap. No scale here; the menu's internal views do
+            // the scale/morph during a level swap.
+            transform: Translate {
+                y: root.slideOffset
             }
 
             // Swallow clicks on the card's padding/background. Declared first
@@ -225,6 +375,7 @@ Item {
                 anchors.fill: parent
                 anchors.margins: root.cardPadding
                 active: root.menuOpen
+                enabled: !root.closing
                 source: "TrayMenuContent.qml"
 
                 onLoaded: {
@@ -233,14 +384,10 @@ Item {
                     // padding is always respected.
                     item.width = Qt.binding(() => contentLoader.width);
                     item.height = Qt.binding(() => contentLoader.height);
-                    item.trayItem = Qt.binding(() => root.trayItem);
-                    item.closeRequested.connect(() => root.close());
+                    item.closeRequested.connect(() => root.requestClose());
                     item.actionTriggered.connect(() => root.closeSoon());
-                    if (root.menuOpen)
-                        Qt.callLater(() => {
-                            if (root.menuOpen)
-                                root.showPopup();
-                        });
+                    item.ready.connect(() => root.revealMenu());
+                    item.trayItem = Qt.binding(() => root.trayItem);
                 }
             }
         }
@@ -248,7 +395,7 @@ Item {
         Item {
             id: blurProbe
             x: card.x + 2
-            y: card.y + 2
+            y: card.y + root.slideOffset + 2
             width: Math.max(0, card.width - 4)
             height: Math.max(0, card.height - 4)
         }

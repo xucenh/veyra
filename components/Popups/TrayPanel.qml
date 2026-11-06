@@ -15,6 +15,10 @@ Item {
     property int barHeight: 36
     property bool active: false
 
+    // Delegate currently under the pointer through the menu backdrop. The
+    // real MouseArea cannot see hover while the fixed popup is above us.
+    property var menuHoveredCell: null
+
     readonly property int maxColumns: 4
     readonly property int padding: 12
     readonly property int iconSize: Math.round(barHeight * 0.62 / 1.5)
@@ -38,6 +42,75 @@ Item {
         root.host.suspendGrab(true);
         if (!trayMenu.open(item, cell))
             root.host.suspendGrab(false);
+    }
+
+    // The menu popup is a fixed, modal backdrop that sits above this panel.
+    // Map a click in popup/surface coordinates back onto the tray cells, so
+    // right-clicking another icon while the menu is open morphs to that menu
+    // instead of being swallowed by the backdrop.
+    function cellAtWindowPoint(x, y) {
+        if (!root.host || !root.host.contentItem)
+            return null;
+        const surface = root.host.contentItem;
+        const children = grid.children;
+        for (let i = 0; i < children.length; i++) {
+            const cell = children[i];
+            if (!cell || !cell.modelData || !cell.visible)
+                continue;
+            const pos = cell.mapToItem(surface, 0, 0);
+            if (x >= pos.x && x < pos.x + cell.width
+                    && y >= pos.y && y < pos.y + cell.height)
+                return cell;
+        }
+        return null;
+    }
+
+    function handleTrayClick(item, cell, button) {
+        if (!item)
+            return;
+
+        if (button === Qt.LeftButton) {
+            if (item.onlyMenu && item.hasMenu) {
+                if (trayMenu.trayItem === item)
+                    trayMenu.requestClose();
+                else
+                    root.openMenu(item, cell);
+            } else {
+                item.activate();
+                trayMenu.requestClose();
+            }
+        } else if (button === Qt.MiddleButton) {
+            item.secondaryActivate();
+            trayMenu.requestClose();
+        } else if (button === Qt.RightButton) {
+            if (item.hasMenu) {
+                if (trayMenu.trayItem === item)
+                    trayMenu.requestClose();
+                else
+                    root.openMenu(item, cell);
+            } else {
+                trayMenu.requestClose();
+            }
+        }
+    }
+
+    function handleBackgroundClick(x, y, button) {
+        const cell = root.cellAtWindowPoint(x, y);
+        if (cell)
+            root.handleTrayClick(cell.modelData, cell, button);
+        else
+            trayMenu.requestClose();
+    }
+
+    function handleBackgroundHover(x, y) {
+        const cell = root.cellAtWindowPoint(x, y);
+        root.menuHoveredCell = cell;
+        trayMenu.hoverOnTrayCell = cell !== null;
+    }
+
+    function handleBackgroundHoverExit() {
+        root.menuHoveredCell = null;
+        trayMenu.hoverOnTrayCell = false;
     }
 
     function focusFirst() {
@@ -73,7 +146,9 @@ Item {
                 Rectangle {
                     anchors.fill: parent
                     radius: Radii.pill(height)
-                    color: cellHover.containsMouse ? Settings.innerSurface(Colors.surface_container_high) : "transparent"
+                    color: (cellHover.containsMouse || root.menuHoveredCell === cell)
+                        ? Settings.innerSurface(Colors.surface_container_high)
+                        : "transparent"
                 }
 
                 IconImage {
@@ -103,18 +178,7 @@ Item {
                     acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
                     cursorShape: Qt.PointingHandCursor
 
-                    onClicked: mouse => {
-                        if (mouse.button === Qt.LeftButton) {
-                            if (cell.modelData.onlyMenu && cell.modelData.hasMenu)
-                                root.openMenu(cell.modelData, cell);
-                            else
-                                cell.modelData.activate();
-                        } else if (mouse.button === Qt.MiddleButton) {
-                            cell.modelData.secondaryActivate();
-                        } else if (mouse.button === Qt.RightButton && cell.modelData.hasMenu) {
-                            root.openMenu(cell.modelData, cell);
-                        }
-                    }
+                    onClicked: mouse => root.handleTrayClick(cell.modelData, cell, mouse.button)
                 }
             }
         }
@@ -126,9 +190,13 @@ Item {
     TrayMenu {
         id: trayMenu
         onClosed: {
+            root.handleBackgroundHoverExit();
             if (root.host)
                 root.host.suspendGrab(false);
         }
+        onBackgroundClicked: (x, y, button) => root.handleBackgroundClick(x, y, button)
+        onBackgroundHovered: (x, y) => root.handleBackgroundHover(x, y)
+        onBackgroundHoverExited: root.handleBackgroundHoverExit()
     }
 
     // The menu holds a live SystemTrayItem + its QsMenuHandle. If the item
@@ -152,8 +220,10 @@ Item {
     }
 
     onActiveChanged: {
-        if (!active)
+        if (!active) {
+            root.handleBackgroundHoverExit();
             trayMenu.close();
+        }
         if (!active && root.host)
             root.host.suspendGrab(false);
     }
