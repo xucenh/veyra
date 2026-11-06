@@ -1,11 +1,13 @@
 import QtQuick
-import Quickshell
 import Quickshell.Services.SystemTray
 import Quickshell.Widgets
 import qs.services
 
 // Host content inside PopupHost (not a window): the focus grab belongs to
 // the host and is suspended while a tray menu is open; see PopupHost.
+// Right-click menus are our own QML renderer (TrayMenu/TrayMenuContent), not
+// a native platform menu. The popup stays a child of this host's surface so
+// niri keeps the host as its keyboard-focus root.
 Item {
     id: root
 
@@ -30,16 +32,12 @@ Item {
     // clear the Hyprland grab. On niri this is a no-op by design: its keyboard
     // focus stays on this surface (see PopupBase.niriKeyboardHeld) because any
     // focus change there ungrabs every popup of the surface.
-    property var currentMenuAnchor: null
-    property bool menuOpen: false
-
-    function openMenu(anchor) {
-        if (currentMenuAnchor && currentMenuAnchor !== anchor)
-            currentMenuAnchor.close();
-        currentMenuAnchor = anchor;
-        menuOpen = true;
+    function openMenu(item, cell) {
+        if (!item || !item.hasMenu || !cell || !root.host)
+            return;
         root.host.suspendGrab(true);
-        anchor.open();
+        if (!trayMenu.open(item, cell))
+            root.host.suspendGrab(false);
     }
 
     function focusFirst() {
@@ -108,36 +106,39 @@ Item {
                     onClicked: mouse => {
                         if (mouse.button === Qt.LeftButton) {
                             if (cell.modelData.onlyMenu && cell.modelData.hasMenu)
-                                root.openMenu(menuAnchor);
+                                root.openMenu(cell.modelData, cell);
                             else
                                 cell.modelData.activate();
                         } else if (mouse.button === Qt.MiddleButton) {
                             cell.modelData.secondaryActivate();
                         } else if (mouse.button === Qt.RightButton && cell.modelData.hasMenu) {
-                            root.openMenu(menuAnchor);
+                            root.openMenu(cell.modelData, cell);
                         }
-                    }
-                }
-
-                QsMenuAnchor {
-                    id: menuAnchor
-                    menu: cell.modelData.menu
-                    anchor.window: cell.QsWindow.window
-                    anchor.adjustment: PopupAdjustment.Flip
-                    anchor.onAnchoring: {
-                        const win = cell.QsWindow.window;
-                        menuAnchor.anchor.rect = win.contentItem.mapFromItem(
-                            cell, 0, cell.height, cell.width, cell.height);
-                    }
-                    onClosed: {
-                        if (root.currentMenuAnchor === menuAnchor) {
-                            root.currentMenuAnchor = null;
-                            root.menuOpen = false;
-                        }
-                        root.host.suspendGrab(false);
                     }
                 }
             }
+        }
+    }
+
+    // ONE custom menu per tray panel. It is a PopupWindow inside the host
+    // surface (see TrayMenu), anchored to whichever cell was clicked, so a
+    // menu open never adds a second layer-shell focus surface.
+    TrayMenu {
+        id: trayMenu
+        onClosed: {
+            if (root.host)
+                root.host.suspendGrab(false);
+        }
+    }
+
+    // The menu holds a live SystemTrayItem + its QsMenuHandle. If the item
+    // vanishes while the menu is up, close before the handle is torn down.
+    Connections {
+        target: SystemTray.items
+
+        function onObjectRemovedPost(object) {
+            if (trayMenu.trayItem === object)
+                trayMenu.close();
         }
     }
 
@@ -151,12 +152,9 @@ Item {
     }
 
     onActiveChanged: {
-        if (!active && root.currentMenuAnchor) {
-            root.currentMenuAnchor.close();
-            root.currentMenuAnchor = null;
-            root.menuOpen = false;
-        }
         if (!active)
+            trayMenu.close();
+        if (!active && root.host)
             root.host.suspendGrab(false);
     }
 }
