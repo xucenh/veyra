@@ -314,7 +314,7 @@ Column {
         Text {
             width: parent.width
             visible: root.editorMode === "power-saver"
-            text: "power-saver always forces animations, shadows and blur off"
+            text: "power-saver always forces animations, shadows, transparency and blur off"
             color: Colors.on_surface_variant
             font.family: Fonts.regular
             font.pixelSize: root.smallSize

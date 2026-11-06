@@ -479,6 +479,8 @@ FloatingWindow {
                                     barHeight: Settings.barHeight
                                     label: "transparency"
                                     checked: Settings.transparencyEnabled
+                                    // Power-saver forces it off (Profiles.qml).
+                                    enabled: !PowerMode.saver
                                     onToggled: Settings.setTransparencyEnabled(!Settings.transparencyEnabled)
                                 }
 
@@ -491,7 +493,7 @@ FloatingWindow {
                                     to: Settings.transparencyMax
                                     stepSize: 0.05
                                     value: Settings.transparency
-                                    enabled: Settings.transparencyEnabled
+                                    enabled: Settings.transparencyEnabled && !PowerMode.saver
                                     onMoved: (v) => Settings.setTransparency(v)
                                 }
 
@@ -509,7 +511,7 @@ FloatingWindow {
                                     barHeight: Settings.barHeight
                                     label: "transparent inner surfaces"
                                     checked: Settings.transparencyInner
-                                    enabled: Settings.transparencyEnabled
+                                    enabled: Settings.transparencyEnabled && !PowerMode.saver
                                     onToggled: Settings.setTransparencyInner(!Settings.transparencyInner)
                                 }
 
@@ -553,7 +555,13 @@ FloatingWindow {
                                     width: (parent.width - 10) / 2
                                     barHeight: Settings.barHeight
                                     label: "reset defaults"
-                                    onActivated: Settings.resetDefaults()
+                                    onActivated: {
+                                        Settings.resetDefaults();
+                                        // Reset re-enables the effects; in power-saver
+                                        // the mode invariant still wins.
+                                        if (PowerMode.saver)
+                                            Profiles.applySaverLock();
+                                    }
                                 }
 
                                 ActionButton {

@@ -23,6 +23,7 @@ singleton BarWidgets 1.0 BarWidgets.qml
 singleton NiriLook 1.0 NiriLook.qml
 singleton HyprLook 1.0 HyprLook.qml
 singleton Settings 1.0 Settings.qml
+singleton KittyLook 1.0 KittyLook.qml
 singleton Displays 1.0 Displays.qml
 singleton MimeApps 1.0 MimeApps.qml
 singleton Session 1.0 Session.qml

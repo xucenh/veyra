@@ -120,6 +120,11 @@ ShellRoot {
     // even if the settings window is never opened.
     readonly property var niriLookService: NiriLook
 
+    // kitty terminal opacity: the shell transparency written into kitty's
+    // config. Instantiated at boot for its `Startup.warm` push; qsnative also
+    // signals running kitty to reload, since includes are not watched.
+    readonly property var kittyLookService: KittyLook
+
     // Hyprland twin: the same Settings knobs, pushed with one `hyprctl eval`
     // because Hyprland keeps runtime config in memory only and re-reads
     // hyprland.lua at boot. Instantiated at boot for its `Startup.warm` push;

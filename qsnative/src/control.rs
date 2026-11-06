@@ -137,6 +137,12 @@ fn handle(line: &str, hub: &Hub) -> String {
                 Err(e) => serde_json::json!({ "error": e }).to_string(),
             }
         }
+        // kitty's generated config + the SIGUSR1 reload. Same request/response
+        // client, own files (the niri writer must never grow terminal code).
+        op if op.starts_with("kitty.") => match crate::kitty::dispatch(op, payload) {
+            Ok(v) => v,
+            Err(e) => serde_json::json!({ "error": e }).to_string(),
+        },
         // Desktop metadata: answered on this thread like `mime.` — a warm
         // query is microseconds and a cold scan is ~10 ms, once. The watcher's
         // rebuild runs on the desktop worker thread, so a filesystem rescan can

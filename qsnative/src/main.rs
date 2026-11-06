@@ -13,6 +13,7 @@ mod colors;
 mod control;
 mod desktop;
 mod kblayout;
+mod kitty;
 mod look;
 mod mime;
 mod mullvad;

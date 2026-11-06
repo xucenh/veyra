@@ -24,11 +24,12 @@ import qs.services
 //     (below), never a reset of the rest of the desktop beyond those keys.
 //   * the selected profile cannot be deleted.
 //
-// Power-saver is special ON PURPOSE: animations, shadows and blur cost
-// GPU for nothing in that mode, so they are forced off for EVERY profile of
-// power-saver, their editor rows are locked ("forced off") and the settings
-// window's own rows for them go inert while the mode is active. Nothing else
-// is locked (gaps, borders, radius and the bar cost no continuous GPU).
+// Power-saver is special ON PURPOSE: animations, shadows, transparency and
+// blur cost GPU for nothing in that mode, so they are forced off for EVERY
+// profile of power-saver, their editor rows are locked ("forced off") and the
+// settings window's own rows for them go inert while the mode is active.
+// Nothing else is locked (gaps, borders, radius and the bar cost no continuous
+// GPU).
 //
 // The rows live in a QML model loaded at boot (measured: a row is 1-2 KB of
 // JSON, a handful of profiles is a few KB) and are re-read from the DB after
@@ -48,6 +49,7 @@ Singleton {
         { key: "animations", label: "animations", kind: "bool", group: "effects" },
         { key: "shadows", label: "shadows", kind: "bool", group: "effects" },
         { key: "blur", label: "background blur", kind: "bool", group: "effects" },
+        { key: "transparency", label: "transparency", kind: "bool", group: "effects" },
         { key: "gaps", label: "window gaps", kind: "bool", group: "effects" },
         { key: "corners", label: "rounded corners", kind: "bool", group: "shape" },
         { key: "roundness", label: "corner roundness", kind: "number",
@@ -78,6 +80,13 @@ Singleton {
     // mode -> profile id
     property var selection: ({})
     property bool loaded: false
+
+    // Power-saver forces transparency off. Remember the live value the first
+    // time that lock engages, so leaving the mode can put it back for profiles
+    // that do not override the key (absent = inherit, and the inherited value
+    // would otherwise be the forced false). Cleared as soon as a non-saver
+    // profile is applied.
+    property var _saverTransparency: undefined
 
     property bool _seeding: false
     property bool _seeded: false
@@ -170,7 +179,8 @@ Singleton {
 
     function isLocked(key, mode) {
         return mode === "power-saver"
-            && (key === "animations" || key === "shadows" || key === "blur");
+            && (key === "animations" || key === "shadows" || key === "blur"
+                || key === "transparency");
     }
 
     // ── payload cache (lazy, one fork per profile) ───────────────────────
@@ -208,6 +218,7 @@ Singleton {
             animations: true,
             shadows: true,
             blur: true,
+            transparency: true,
             gaps: false,
             corners: true,
             roundness: Settings.roundnessMax,
@@ -232,6 +243,7 @@ Singleton {
         case "animations": return Settings.animationsEnabled;
         case "shadows": return Settings.shadowsEnabled;
         case "blur": return Settings.blurEnabled;
+        case "transparency": return Settings.transparencyEnabled;
         case "gaps": return Settings.niriGaps;
         case "corners": return Settings.cornersEnabled;
         case "roundness": return Settings.roundness;
@@ -288,6 +300,8 @@ Singleton {
             Settings.setShadowsEnabled(values.shadows);
         if (typeof values.blur === "boolean")
             Settings.setBlurEnabled(values.blur);
+        if (typeof values.transparency === "boolean")
+            Settings.setTransparencyEnabled(values.transparency);
         if (typeof values.gaps === "boolean")
             Settings.niriGaps = values.gaps;
         if (typeof values.corners === "boolean")
@@ -312,9 +326,18 @@ Singleton {
             root.applyLayout(values.barLayout);
         // Power-saver: forced off whatever the profile says.
         if (mode === "power-saver") {
+            if (root._saverTransparency === undefined)
+                root._saverTransparency = Settings.transparencyEnabled;
             Settings.setAnimationsEnabled(false);
             Settings.setShadowsEnabled(false);
             Settings.setBlurEnabled(false);
+            Settings.setTransparencyEnabled(false);
+        } else if (root._saverTransparency !== undefined) {
+            // A profile that names the key owns it (already applied above);
+            // an inherited one gets the pre-saver value back.
+            if (values.transparency === undefined)
+                Settings.setTransparencyEnabled(root._saverTransparency);
+            root._saverTransparency = undefined;
         }
         Settings.schedulePersist();
     }
@@ -325,14 +348,17 @@ Singleton {
 
     // Mode invariant, NOT a profile apply: booting into power-saver must leave
     // settings.json alone (boot = restore only, no DB re-apply) but the saver's
-    // effects rule still holds, so only the three locked keys are forced.
+    // effects rule still holds, so only the four locked keys are forced.
     function applySaverLock() {
         if (!Settings.animationsEnabled && !Settings.shadowsEnabled
-                && !Settings.blurEnabled)
+                && !Settings.blurEnabled && !Settings.transparencyEnabled)
             return;
+        if (root._saverTransparency === undefined)
+            root._saverTransparency = Settings.transparencyEnabled;
         Settings.setAnimationsEnabled(false);
         Settings.setShadowsEnabled(false);
         Settings.setBlurEnabled(false);
+        Settings.setTransparencyEnabled(false);
         Settings.schedulePersist();
     }
 
@@ -514,14 +540,17 @@ Singleton {
         v.corners = !square;
         v.barFloating = !square;
         // The old profiles: "lite" (saver, ultra performance) zeroed shadows,
-        // animations and the border opacity; the saver additionally locked blur.
+        // animations and the border opacity; the saver additionally locked blur
+        // and transparency.
         if (mode === "power-saver" || (mode === "performance" && square)) {
             v.animations = false;
             v.shadows = false;
             v.borderOpacity = false;
         }
-        if (mode === "power-saver")
+        if (mode === "power-saver") {
             v.blur = false;
+            v.transparency = false;
+        }
         return v;
     }
 
