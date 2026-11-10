@@ -20,7 +20,8 @@ import qs.services
 // profile is a preset, not a second layer.
 //
 // Power-saver's GPU effects lockdown is NOT here either: it belongs to the
-// profiles (every power-saver profile is forced flat, see Profiles.qml).
+// profiles (every power-saver profile is forced off for shadows, blur and
+// transparency; animations stay profile-controlled, see Profiles.qml).
 Singleton {
     id: root
 

@@ -57,9 +57,9 @@ PanelWindow {
     // antialiased edge lands on the last pixel column and the compositor's
     // damage tracking leaves a stale 1px vertical line until the window hides.
     // Inset the shell and let the window be `elevationMargin` larger on all
-    // sides. The margin also hosts the drop shadow: a 24px blur reaches ~24px
-    // past the shell on EVERY side (no cast offset), so the frame must clear
-    // that.
+    // sides. The margin also hosts the drop shadow: its softness + spread +
+    // offset are capped at this 40px by Settings, so the frame always clears
+    // it.
     // Seat math (`seatShiftFor`), implicit sizes and the shell anchors
     // below all derive from this one value, so growing it moves nothing.
     property real elevationMargin: 40
@@ -437,10 +437,10 @@ PanelWindow {
     // tool for round-rectangle shadows (quickshell FAQ "Add a drop-shadow";
     // same pattern as end-4's StyledRectangularShadow): a single item with the
     // shell's geometry draws the blurred shadow itself — no silhouette rect,
-    // no source texture, nothing to misalign. The offset is (0, 0): the shadow
-    // is EQUAL on every side (up/down/left/right), with no directional cast.
-    // Follows the shell's height/offset/opacity bindings, so open/close fades
-    // and height eases carry the shadow along. The input `mask` still targets
+    // no source texture, nothing to misalign. Softness, spread and offset are
+    // the shared Settings values (offset 0 = equal on every side). Follows the
+    // shell's height/offset/opacity bindings, so open/close fades and height
+    // eases carry the shadow along. The input `mask` still targets
     // the shell only, so the halo is click-through. `cached` stays false
     // (default): the shell height animates, and the docs recommend against
     // caching animated effects.
@@ -462,9 +462,9 @@ PanelWindow {
             y: root.slideOffset
         }
         radius: root.radius
-        blur: 24
-        spread: 0
-        offset: Qt.vector2d(0, 0)
+        blur: Settings.shadowSoftness
+        spread: Settings.shadowSpread
+        offset: Qt.vector2d(Settings.shadowOffsetX, Settings.shadowOffsetY)
         color: Qt.rgba(0, 0, 0, 0.4)
     }
 

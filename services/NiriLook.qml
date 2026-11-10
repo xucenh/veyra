@@ -45,6 +45,28 @@ Singleton {
         animations: Settings.animationsEnabled
     })
 
+    // Blur tuning shared with services/HyprLook.qml: passes/noise/saturation
+    // are one value on both compositors, offset is niri-only. qsnative writes
+    // these into blur/on.kdl; the blur toggle above still picks on/off.
+    readonly property var blur: ({
+        passes: Settings.blurPasses,
+        offset: Settings.niriBlurOffset,
+        noise: Settings.blurNoise,
+        saturation: Settings.blurSaturation
+    })
+
+    // Shadow tuning shared with services/HyprLook.qml (softness/offset) and
+    // the shell's RectangularShadow (softness/spread/offset). `behindWindow`
+    // is niri-only. qsnative writes these into shadow/on.kdl; the shadow toggle
+    // above still picks on/off.
+    readonly property var shadow: ({
+        softness: Settings.shadowSoftness,
+        spread: Settings.shadowSpread,
+        offsetX: Settings.shadowOffsetX,
+        offsetY: Settings.shadowOffsetY,
+        behindWindow: Settings.niriShadowBehindWindow
+    })
+
     // Window corners: the SAME knob as every shell radius (`Radii`), 0 => square
     // (corners/off.kdl). Border width: the same width as the shell's hairline.
     readonly property int cornerRadius: Settings.windowCorner
@@ -65,8 +87,8 @@ Singleton {
 
     // Recomputed whenever a toggle, a value or a colour changes; its change
     // signal is the trigger.
-    readonly property var snapshot: [root.toggles, root.cornerRadius,
-        root.borderWidth, root.palette]
+    readonly property var snapshot: [root.toggles, root.blur, root.shadow,
+        root.cornerRadius, root.borderWidth, root.palette]
 
     onSnapshotChanged: root.schedule()
 
@@ -100,6 +122,8 @@ Singleton {
     function push(): void {
         Store.rpc("look.push", {
             toggles: root.toggles,
+            blur: root.blur,
+            shadow: root.shadow,
             cornerRadius: root.cornerRadius,
             borderWidth: root.borderWidth,
             opacity: Settings.borderOpacity,

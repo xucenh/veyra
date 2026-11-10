@@ -26,8 +26,10 @@ Column {
 
     property string query: ""
 
-    // Desktop-entry index (Quickshell's own, already watched for new apps).
-    readonly property var apps: DesktopEntries.applications.values
+    // Desktop-entry index — the daemon's, which is the only one that includes
+    // the flatpak export dirs (Quickshell's own index omits them unless the
+    // session exported them before the shell started).
+    readonly property var apps: Apps.all
 
     readonly property var matches: {
         const q = root.query.trim().toLowerCase();
@@ -55,10 +57,9 @@ Column {
     }
 
     // Live exclusions carry only the process name (`comm`), so the icon comes
-    // from a heuristic desktop-entry lookup — missing is normal, not an error.
+    // from a heuristic lookup — missing is normal, not an error.
     function iconFor(name) {
-        const entry = DesktopEntries.heuristicLookup(String(name || ""));
-        return entry && entry.icon ? String(entry.icon) : "";
+        return Apps.iconFor(String(name || ""));
     }
 
     readonly property var excludedRowsModel: Mullvad.excluded
@@ -67,7 +68,10 @@ Column {
 
     signal pickRequested()
 
-    Component.onCompleted: Mullvad.refreshExcluded()
+    Component.onCompleted: {
+        Apps.load();
+        Mullvad.refreshExcluded();
+    }
     // Opening the tab refreshes the live list AND forces focus into the search
     // field: the field inherits `visible`, so its own onVisibleChanged never
     // fires and the cursor stayed hidden until the first keystroke. The layer

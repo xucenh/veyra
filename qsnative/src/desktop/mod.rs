@@ -2,8 +2,10 @@
 //!
 //! One module owns discovery, parsing, indexing, ranking and the usage cache.
 //! The shell asks for rows and renders them; it never parses a `.desktop` file
-//! or sorts an application list. Taskbar and MIME consumers still read
-//! Quickshell's `DesktopEntries` and are expected to migrate here later.
+//! or sorts an application list. Taskbar icon lookups still read Quickshell's
+//! `DesktopEntries`; every other consumer (launcher, Mullvad bypass list, MIME
+//! handlers) goes through here, because Quickshell's index has no flatpak
+//! export dirs (`services/Apps.qml`).
 //!
 //! Wire ops (all on the control connection's own thread, like `mime.*`):
 //!   `desktop.state` → {ready, count, terminal}
@@ -25,10 +27,11 @@ mod index;
 mod parse;
 mod query;
 
+use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use serde_json::{json, Value};
 
@@ -160,8 +163,39 @@ fn rebuild() -> Arc<Index> {
     current().unwrap_or(built)
 }
 
+/// True when the directory list, or the mtime of any directory in it, differs
+/// from the last check.
+///
+/// A directory CREATED after `watch::dir_changed` armed its watches (a first
+/// `flatpak install --user` makes one) fires no event we are subscribed to, so
+/// the index would serve a stale list until the daemon restarted. Re-statging
+/// costs a handful of stats per query and makes a new install appear the next
+/// time a panel opens.
+fn changed_on_disk() -> bool {
+    static LAST: OnceLock<Mutex<Vec<(PathBuf, Option<SystemTime>)>>> = OnceLock::new();
+    let now: Vec<(PathBuf, Option<SystemTime>)> = dirs()
+        .into_iter()
+        .map(|d| {
+            let m = fs::metadata(&d).and_then(|m| m.modified()).ok();
+            (d, m)
+        })
+        .collect();
+    let mut last = LAST
+        .get_or_init(|| Mutex::new(Vec::new()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if *last == now {
+        return false;
+    }
+    *last = now;
+    true
+}
+
 fn ensure() -> Arc<Index> {
-    current().unwrap_or_else(rebuild)
+    match current() {
+        Some(index) if !changed_on_disk() => index,
+        _ => rebuild(),
+    }
 }
 
 /// Background rebuild on a directory change. Blocks in inotify at idle: no

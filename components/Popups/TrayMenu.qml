@@ -291,9 +291,9 @@ Item {
             width: card.width
             height: card.height
             radius: card.radius
-            blur: 14
-            spread: 0
-            offset: Qt.vector2d(0, 0)
+            blur: Settings.shadowSoftness
+            spread: Settings.shadowSpread
+            offset: Qt.vector2d(Settings.shadowOffsetX, Settings.shadowOffsetY)
             color: Qt.rgba(0, 0, 0, 0.4)
             opacity: card.opacity
             visible: Settings.shadowsEnabled && popup.visible

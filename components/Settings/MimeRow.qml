@@ -25,12 +25,13 @@ Rectangle {
     readonly property bool comboEnabled: !!entry && (entry.handlers.length > 0 || root.eff !== "")
 
     // [{id, label, isSystem}]; the "" id is the system-default item.
-    // Ids come from the daemon's page; names are resolved here
-    // because they belong to Quickshell's DesktopEntry, not to the MIME index.
+    // Ids come from the daemon's page; names are resolved here, from the
+    // daemon's application index (`Apps`), which unlike Quickshell's own also
+    // knows the flatpak handlers.
     readonly property var comboItems: {
         if (!root.entry)
             return [];
-        MimeApps.entryById;
+        Apps.byId;
         const items = [];
         const sys = root.sysDef;
         items.push({

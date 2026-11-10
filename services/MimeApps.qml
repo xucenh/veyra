@@ -65,7 +65,7 @@ Singleton {
     // ── lifecycle ──
     // Called by the settings window when its MIME tab is opened.
     function open() {
-        root.rebuildEntries();
+        Apps.load();
         root.request();
     }
 
@@ -170,25 +170,9 @@ Singleton {
     }
 
     // ── Desktop-entry index (for live handler names/icons) ──
-    readonly property var apps: DesktopEntries.applications.values
-    property var entryById: ({})
-
-    function rebuildEntries() {
-        const map = {};
-        for (const e of root.apps) {
-            if (e && e.id)
-                map[e.id] = e;
-        }
-        root.entryById = map;
-    }
-
-    Timer {
-        id: rebuildTimer
-        interval: 250
-        repeat: false
-        onTriggered: root.rebuildEntries()
-    }
-    onAppsChanged: rebuildTimer.restart()
+    // The daemon's index, not Quickshell's: it is the only one that includes
+    // the flatpak export dirs, so a flatpak handler has a name and an icon here.
+    // (Named in the same order the page uses it.)
 
     function prettyId(id) {
         let s = String(id || "");
@@ -200,7 +184,7 @@ Singleton {
     function appName(id) {
         if (!id)
             return "";
-        const e = root.entryById[id];
+        const e = Apps.get(id);
         if (e && e.name)
             return e.name;
         return root.prettyId(id);
@@ -209,11 +193,11 @@ Singleton {
     function appIcon(id) {
         if (!id)
             return "";
-        const e = root.entryById[id];
+        const e = Apps.get(id);
         if (e && e.icon)
             return Quickshell.iconPath(e.icon, true);
         return "";
     }
 
-    Component.onCompleted: root.rebuildEntries()
+    Component.onCompleted: Apps.load()
 }

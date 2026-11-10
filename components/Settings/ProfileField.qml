@@ -5,8 +5,8 @@ import qs.components.Networking
 // One sparse profile key: a label + an inherit/custom chip above the real
 // control (checkbox or slider). A key that is absent from the profile is
 // INHERITED: the control shows the live value but editing it starts an
-// override. `locked` keys (power-saver effects) show "forced off" and ignore
-// input.
+// override. `locked` keys (power-saver shadows/blur/transparency) show
+// "forced off" and ignore input.
 Column {
     id: root
 

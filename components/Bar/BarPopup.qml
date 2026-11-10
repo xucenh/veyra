@@ -56,9 +56,10 @@ Item {
     // (same role as PopupBase.isOpen gating its shell Behaviors).
     property bool ready: false
 
-    // Transparent frame around the pill for the symmetric drop shadow
-    // (blur 14, offset 0,0). The top slice is clipped by the surface edge;
-    // left/right/bottom have the full frame.
+    // Transparent frame around the pill for the drop shadow. The tuning
+    // (softness + spread + offset) is capped so it fits this frame. The top
+    // slice is clipped by the surface edge; left/right/bottom have the full
+    // frame.
     property real elevationMargin: 40
 
     // Mapping base for PopupBase seat math: covers the pill, so x coordinates
@@ -68,12 +69,11 @@ Item {
     // y/width/height animate, so the Region follows the pill).
     readonly property alias blurItem: pill
 
-    // Drop shadow, smaller than every PopupBase panel: same blur on EVERY side
-    // (offset 0,0), so there is no directional cast. Full pill width: the
-    // floating side inset keeps the blur inside the surface; a sticky,
-    // full-width pill clips it at the screen edge, where it is invisible
-    // anyway. Static here (the bar never opens/closes), so no opacity/offset
-    // bindings.
+    // Drop shadow, smaller than every PopupBase panel: the shared
+    // softness/spread/offset from Settings. Full pill width: the floating side
+    // inset keeps the blur inside the surface; a sticky, full-width pill clips
+    // it at the screen edge, where it is invisible anyway. Static here (the bar
+    // never opens/closes), so no opacity/transform bindings.
     RectangularShadow {
         anchors {
             // Follows the pill (animated y), so the shadow does not snap when
@@ -85,9 +85,9 @@ Item {
         visible: Settings.shadowsEnabled
         height: pill.height
         radius: root.radius
-        blur: 14
-        spread: 0
-        offset: Qt.vector2d(0, 0)
+        blur: Settings.shadowSoftness
+        spread: Settings.shadowSpread
+        offset: Qt.vector2d(Settings.shadowOffsetX, Settings.shadowOffsetY)
         color: Qt.rgba(0, 0, 0, 0.4)
     }
 

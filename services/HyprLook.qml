@@ -5,10 +5,11 @@ import Quickshell
 import Quickshell.Io
 
 // Hyprland twin of services/NiriLook.qml: the SAME Settings knobs that shape
-// niri's config — gaps, blur, shadow, animations, window corner radius, window
-// border width, window palette — are applied to Hyprland from here, but NEVER
-// by writing a file: ~/.config/hypr belongs to the user, so everything goes
-// through ONE `hyprctl eval` of a single `hl.config({...})`.
+// niri's config — gaps, blur, shadow (including the shared shadow tuning),
+// animations, window corner radius, window border width, window palette — are
+// applied to Hyprland from here, but NEVER by writing a file: ~/.config/hypr
+// belongs to the user, so everything goes through ONE `hyprctl eval` of a
+// single `hl.config({...})`.
 //
 // `hyprctl keyword` is NOT an option: since 0.55 Hyprland's config is Lua
 // (hyprland.lua + hl.config) and keyword answers "keyword can't work with
@@ -55,6 +56,11 @@ Singleton {
 
     readonly property string borderAlpha: root.alphaOf("66")
 
+    // Lua number without float noise from the slider steps (0.15000000000000002).
+    function num(v): string {
+        return String(Math.round(Number(v) * 10000) / 10000);
+    }
+
     // The whole config in ONE Lua call; its change signal is the trigger (the
     // equivalent of NiriLook.snapshot). Colour roles mirror NiriLook's palette:
     // focused window = primary, active on another output = secondary, inactive
@@ -82,9 +88,29 @@ Singleton {
         "    rounding = " + root.windowCorner + ",",
         "    shadow = {",
         "      enabled = " + (Settings.shadowsEnabled ? "true" : "false") + ",",
-        "      color = \"" + root.rgbaOf(Colors.shadow, root.alphaOf("a0")) + "\"",
+        "      color = \"" + root.rgbaOf(Colors.shadow, root.alphaOf("a0")) + "\",",
+        // softness/offset are the SAME Settings values niri and the shell
+        // use; range is Hyprland's name for the shared softness. falloff,
+        // scale and sharp are Hyprland-only.
+        "      range = " + Settings.shadowSoftness + ",",
+        "      render_power = " + Settings.hyprShadowRenderPower + ",",
+        "      scale = " + root.num(Settings.hyprShadowScale) + ",",
+        "      sharp = " + (Settings.hyprShadowSharp ? "true" : "false") + ",",
+        "      offset = { " + root.num(Settings.shadowOffsetX) + ", "
+            + root.num(Settings.shadowOffsetY) + " },",
         "    },",
-        "    blur = { enabled = " + (Settings.blurEnabled ? "true" : "false") + " }",
+        "    blur = {",
+        "      enabled = " + (Settings.blurEnabled ? "true" : "false") + ",",
+        // passes/noise/saturation are the SAME Settings values niri gets.
+        // Hyprland's vibrancy only adds saturation, so the shared multiplier
+        // contributes its excess above 1.
+        "      size = " + Settings.hyprBlurSize + ",",
+        "      passes = " + Settings.blurPasses + ",",
+        "      noise = " + root.num(Settings.blurNoise) + ",",
+        "      vibrancy = " + root.num(Settings.blurVibrancy) + ",",
+        "      contrast = " + root.num(Settings.hyprBlurContrast) + ",",
+        "      brightness = " + root.num(Settings.hyprBlurBrightness),
+        "    }",
         "  },",
         "  animations = { enabled = " + (Settings.animationsEnabled ? "true" : "false") + " }",
         "})",

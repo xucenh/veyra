@@ -68,9 +68,40 @@ Singleton {
     // everywhere, no niri-only twin switch.
     property bool animationsEnabled: true
     // Kill-switch for EVERY drop shadow in the desktop: the bar pill, every
-    // popup (RectangularShadow) and niri's window shadow (NiriLook writes
-    // shadow/active.kdl from this same flag). One switch, no niri-only twin.
+    // popup (RectangularShadow) and the compositor's window shadow (NiriLook /
+    // HyprLook). One switch, no compositor-only twin.
     property bool shadowsEnabled: true
+    // ── shadow tuning ────────────────────────────────────────────────────
+    // ONE set of sliders for the whole desktop. Options the targets share are
+    // ONE stored value, exactly like the blur tuning above:
+    //   softness  niri layout.shadow.softness  Hyprland decoration.shadow.range
+    //             shell RectangularShadow.blur
+    //   spread    niri layout.shadow.spread     shell RectangularShadow.spread
+    //             (Hyprland has `scale`, which is a different unit; below)
+    //   offset    niri layout.shadow.offset     Hyprland decoration.shadow.offset
+    //             shell RectangularShadow.offset
+    // Hyprland-only: shadow falloff (render power), scale and sharp.
+    // niri-only: draw-behind-window.
+    // The 24/8/8 maxima keep blur + spread + offset inside the 40px shadow
+    // frame the bar pill and every panel already reserve.
+    property int shadowSoftness: 14
+    property int shadowSpread: 2
+    property int shadowOffsetX: 0
+    property int shadowOffsetY: 0
+    property int hyprShadowRenderPower: 3
+    property real hyprShadowScale: 1.0
+    property bool hyprShadowSharp: false
+    property bool niriShadowBehindWindow: true
+    readonly property int shadowSoftnessMin: 0
+    readonly property int shadowSoftnessMax: 24
+    readonly property int shadowSpreadMin: 0
+    readonly property int shadowSpreadMax: 8
+    readonly property int shadowOffsetMin: -8
+    readonly property int shadowOffsetMax: 8
+    readonly property int hyprShadowRenderPowerMin: 1
+    readonly property int hyprShadowRenderPowerMax: 4
+    readonly property real hyprShadowScaleMin: 0.05
+    readonly property real hyprShadowScaleMax: 2.0
     // ONE rounding control for the whole desktop: `cornersEnabled` is the
     // on/off switch (sharp vs round everywhere) and `roundness` how round.
     // Radii.* in the shell and niri's geometry-corner-radius both read
@@ -140,6 +171,41 @@ Singleton {
     // `shellBlur` is the derived "visible" flag: an opaque surface has nothing
     // to show behind it, so no blur is requested (and no GPU spent).
     property bool blurEnabled: true
+    // ── compositor blur tuning ───────────────────────────────────────────
+    // ONE set of sliders for whichever compositor is running. Options that
+    // exist on both sides are ONE stored value:
+    //   passes          niri blur.passes      Hyprland decoration.blur.passes
+    //   noise           niri blur.noise       Hyprland decoration.blur.noise
+    //   saturation      niri blur.saturation  Hyprland decoration.blur.vibrancy
+    // Hyprland's vibrancy only BOOSTS saturation, so the shared value is a
+    // multiplier (1 = unchanged) and the Hyprland side uses the part above 1.
+    // Options only one compositor has are separate and the settings window
+    // hides them on the other session.
+    property int blurPasses: 5
+    property real blurNoise: 0.0
+    property real blurSaturation: 1.0
+    // niri-only: pixel offset multiplier for each blur pass.
+    property real niriBlurOffset: 0.0
+    // Hyprland-only: blur radius in px, plus its colour modulation.
+    property int hyprBlurSize: 4
+    property real hyprBlurContrast: 0.8916
+    property real hyprBlurBrightness: 1.0
+    readonly property int blurPassesMin: 1
+    readonly property int blurPassesMax: 10
+    readonly property real blurNoiseMin: 0.0
+    readonly property real blurNoiseMax: 1.0
+    readonly property real blurSaturationMin: 0.0
+    readonly property real blurSaturationMax: 2.0
+    readonly property real niriBlurOffsetMin: 0.0
+    readonly property real niriBlurOffsetMax: 10.0
+    readonly property int hyprBlurSizeMin: 0
+    readonly property int hyprBlurSizeMax: 40
+    readonly property real hyprBlurContrastMin: 0.0
+    readonly property real hyprBlurContrastMax: 2.0
+    readonly property real hyprBlurBrightnessMin: 0.0
+    readonly property real hyprBlurBrightnessMax: 2.0
+    readonly property real blurVibrancy:
+        Math.max(0, Math.min(1, root.blurSaturation - 1))
     readonly property bool shellBlur: root.blurEnabled
         && root.surfaceOpacity < 0.999
     // Apply the transparency level to a shell surface colour (bar + panels
@@ -289,6 +355,63 @@ Singleton {
         root.shadowsEnabled = b;
         root.schedulePersist();
     }
+    function setShadowSoftness(v) {
+        const c = root.clampInt(v, root.shadowSoftnessMin, root.shadowSoftnessMax);
+        if (c === root.shadowSoftness)
+            return;
+        root.shadowSoftness = c;
+        root.schedulePersist();
+    }
+    function setShadowSpread(v) {
+        const c = root.clampInt(v, root.shadowSpreadMin, root.shadowSpreadMax);
+        if (c === root.shadowSpread)
+            return;
+        root.shadowSpread = c;
+        root.schedulePersist();
+    }
+    function setShadowOffsetX(v) {
+        const c = root.clampInt(v, root.shadowOffsetMin, root.shadowOffsetMax);
+        if (c === root.shadowOffsetX)
+            return;
+        root.shadowOffsetX = c;
+        root.schedulePersist();
+    }
+    function setShadowOffsetY(v) {
+        const c = root.clampInt(v, root.shadowOffsetMin, root.shadowOffsetMax);
+        if (c === root.shadowOffsetY)
+            return;
+        root.shadowOffsetY = c;
+        root.schedulePersist();
+    }
+    function setHyprShadowRenderPower(v) {
+        const c = root.clampInt(v, root.hyprShadowRenderPowerMin,
+            root.hyprShadowRenderPowerMax);
+        if (c === root.hyprShadowRenderPower)
+            return;
+        root.hyprShadowRenderPower = c;
+        root.schedulePersist();
+    }
+    function setHyprShadowScale(v) {
+        const c = root.clampReal(v, root.hyprShadowScaleMin, root.hyprShadowScaleMax);
+        if (Math.abs(c - root.hyprShadowScale) < 0.005)
+            return;
+        root.hyprShadowScale = c;
+        root.schedulePersist();
+    }
+    function setHyprShadowSharp(v) {
+        const b = !!v;
+        if (b === root.hyprShadowSharp)
+            return;
+        root.hyprShadowSharp = b;
+        root.schedulePersist();
+    }
+    function setNiriShadowBehindWindow(v) {
+        const b = !!v;
+        if (b === root.niriShadowBehindWindow)
+            return;
+        root.niriShadowBehindWindow = b;
+        root.schedulePersist();
+    }
     function setTransparencyEnabled(v) {
         const b = !!v;
         if (b === root.transparencyEnabled)
@@ -315,6 +438,55 @@ Singleton {
         if (b === root.blurEnabled)
             return;
         root.blurEnabled = b;
+        root.schedulePersist();
+    }
+    function setBlurPasses(v) {
+        const c = root.clampInt(v, root.blurPassesMin, root.blurPassesMax);
+        if (c === root.blurPasses)
+            return;
+        root.blurPasses = c;
+        root.schedulePersist();
+    }
+    function setBlurNoise(v) {
+        const c = root.clampReal(v, root.blurNoiseMin, root.blurNoiseMax);
+        if (Math.abs(c - root.blurNoise) < 0.0005)
+            return;
+        root.blurNoise = c;
+        root.schedulePersist();
+    }
+    function setBlurSaturation(v) {
+        const c = root.clampReal(v, root.blurSaturationMin, root.blurSaturationMax);
+        if (Math.abs(c - root.blurSaturation) < 0.0005)
+            return;
+        root.blurSaturation = c;
+        root.schedulePersist();
+    }
+    function setNiriBlurOffset(v) {
+        const c = root.clampReal(v, root.niriBlurOffsetMin, root.niriBlurOffsetMax);
+        if (Math.abs(c - root.niriBlurOffset) < 0.005)
+            return;
+        root.niriBlurOffset = c;
+        root.schedulePersist();
+    }
+    function setHyprBlurSize(v) {
+        const c = root.clampInt(v, root.hyprBlurSizeMin, root.hyprBlurSizeMax);
+        if (c === root.hyprBlurSize)
+            return;
+        root.hyprBlurSize = c;
+        root.schedulePersist();
+    }
+    function setHyprBlurContrast(v) {
+        const c = root.clampReal(v, root.hyprBlurContrastMin, root.hyprBlurContrastMax);
+        if (Math.abs(c - root.hyprBlurContrast) < 0.005)
+            return;
+        root.hyprBlurContrast = c;
+        root.schedulePersist();
+    }
+    function setHyprBlurBrightness(v) {
+        const c = root.clampReal(v, root.hyprBlurBrightnessMin, root.hyprBlurBrightnessMax);
+        if (Math.abs(c - root.hyprBlurBrightness) < 0.005)
+            return;
+        root.hyprBlurBrightness = c;
         root.schedulePersist();
     }
     function setBarFloating(v) {
@@ -471,10 +643,25 @@ Singleton {
         root.fontIcons = "IosevkaTerm Nerd Font";
         root.animationsEnabled = true;
         root.shadowsEnabled = true;
+        root.shadowSoftness = 14;
+        root.shadowSpread = 2;
+        root.shadowOffsetX = 0;
+        root.shadowOffsetY = 0;
+        root.hyprShadowRenderPower = 3;
+        root.hyprShadowScale = 1.0;
+        root.hyprShadowSharp = false;
+        root.niriShadowBehindWindow = true;
         root.transparencyEnabled = true;
         root.transparency = 0.25;
         root.transparencyInner = false;
         root.blurEnabled = true;
+        root.blurPasses = 5;
+        root.blurNoise = 0.0;
+        root.blurSaturation = 1.0;
+        root.niriBlurOffset = 0.0;
+        root.hyprBlurSize = 4;
+        root.hyprBlurContrast = 0.8916;
+        root.hyprBlurBrightness = 1.0;
         root.barFloating = true;
         root.cornersEnabled = true;
         root.roundness = 1.0;
@@ -500,10 +687,25 @@ Singleton {
             fontIcons: root.fontIcons,
             animationsEnabled: root.animationsEnabled,
             shadowsEnabled: root.shadowsEnabled,
+            shadowSoftness: root.shadowSoftness,
+            shadowSpread: root.shadowSpread,
+            shadowOffsetX: root.shadowOffsetX,
+            shadowOffsetY: root.shadowOffsetY,
+            hyprShadowRenderPower: root.hyprShadowRenderPower,
+            hyprShadowScale: root.hyprShadowScale,
+            hyprShadowSharp: root.hyprShadowSharp,
+            niriShadowBehindWindow: root.niriShadowBehindWindow,
             transparencyEnabled: root.transparencyEnabled,
             transparency: root.transparency,
             transparencyInner: root.transparencyInner,
             blurEnabled: root.blurEnabled,
+            blurPasses: root.blurPasses,
+            blurNoise: root.blurNoise,
+            blurSaturation: root.blurSaturation,
+            niriBlurOffset: root.niriBlurOffset,
+            hyprBlurSize: root.hyprBlurSize,
+            hyprBlurContrast: root.hyprBlurContrast,
+            hyprBlurBrightness: root.hyprBlurBrightness,
             barFloating: root.barFloating,
             cornersEnabled: root.cornersEnabled,
             roundness: root.roundness,
@@ -547,6 +749,28 @@ Singleton {
             root.animationsEnabled = data.animationsEnabled;
         if (typeof data.shadowsEnabled === "boolean")
             root.shadowsEnabled = data.shadowsEnabled;
+        if (typeof data.shadowSoftness === "number")
+            root.shadowSoftness = root.clampInt(data.shadowSoftness,
+                root.shadowSoftnessMin, root.shadowSoftnessMax);
+        if (typeof data.shadowSpread === "number")
+            root.shadowSpread = root.clampInt(data.shadowSpread,
+                root.shadowSpreadMin, root.shadowSpreadMax);
+        if (typeof data.shadowOffsetX === "number")
+            root.shadowOffsetX = root.clampInt(data.shadowOffsetX,
+                root.shadowOffsetMin, root.shadowOffsetMax);
+        if (typeof data.shadowOffsetY === "number")
+            root.shadowOffsetY = root.clampInt(data.shadowOffsetY,
+                root.shadowOffsetMin, root.shadowOffsetMax);
+        if (typeof data.hyprShadowRenderPower === "number")
+            root.hyprShadowRenderPower = root.clampInt(data.hyprShadowRenderPower,
+                root.hyprShadowRenderPowerMin, root.hyprShadowRenderPowerMax);
+        if (typeof data.hyprShadowScale === "number")
+            root.hyprShadowScale = root.clampReal(data.hyprShadowScale,
+                root.hyprShadowScaleMin, root.hyprShadowScaleMax);
+        if (typeof data.hyprShadowSharp === "boolean")
+            root.hyprShadowSharp = data.hyprShadowSharp;
+        if (typeof data.niriShadowBehindWindow === "boolean")
+            root.niriShadowBehindWindow = data.niriShadowBehindWindow;
         if (typeof data.transparencyEnabled === "boolean")
             root.transparencyEnabled = data.transparencyEnabled;
         if (typeof data.transparency === "number")
@@ -559,6 +783,27 @@ Singleton {
             root.blurEnabled = data.blurEnabled;
         else if (typeof data.niriBlur === "boolean")
             root.blurEnabled = data.niriBlur;
+        if (typeof data.blurPasses === "number")
+            root.blurPasses = root.clampInt(data.blurPasses,
+                root.blurPassesMin, root.blurPassesMax);
+        if (typeof data.blurNoise === "number")
+            root.blurNoise = root.clampReal(data.blurNoise,
+                root.blurNoiseMin, root.blurNoiseMax);
+        if (typeof data.blurSaturation === "number")
+            root.blurSaturation = root.clampReal(data.blurSaturation,
+                root.blurSaturationMin, root.blurSaturationMax);
+        if (typeof data.niriBlurOffset === "number")
+            root.niriBlurOffset = root.clampReal(data.niriBlurOffset,
+                root.niriBlurOffsetMin, root.niriBlurOffsetMax);
+        if (typeof data.hyprBlurSize === "number")
+            root.hyprBlurSize = root.clampInt(data.hyprBlurSize,
+                root.hyprBlurSizeMin, root.hyprBlurSizeMax);
+        if (typeof data.hyprBlurContrast === "number")
+            root.hyprBlurContrast = root.clampReal(data.hyprBlurContrast,
+                root.hyprBlurContrastMin, root.hyprBlurContrastMax);
+        if (typeof data.hyprBlurBrightness === "number")
+            root.hyprBlurBrightness = root.clampReal(data.hyprBlurBrightness,
+                root.hyprBlurBrightnessMin, root.hyprBlurBrightnessMax);
         if (typeof data.barFloating === "boolean")
             root.barFloating = data.barFloating;
         if (typeof data.roundness === "number")

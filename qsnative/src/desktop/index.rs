@@ -15,15 +15,28 @@ pub struct Index {
 /// user overrides the system), then each `$XDG_DATA_DIRS` entry, then the two
 /// flatpak export dirs. First directory wins for a duplicate id.
 ///
+/// The flatpak dirs are appended EXPLICITLY, not read from the environment: a
+/// session started without flatpak's profile script (greetd, a bare compositor
+/// exec) does not have them in `XDG_DATA_DIRS`, and that is exactly the case
+/// where every flatpak app used to vanish. A session that DOES export them
+/// lists each dir twice, so duplicates are dropped here instead of scanning and
+/// watching the same directory twice.
+///
 /// Deliberately NOT `mime::app_dirs()`: that list is hardcoded, puts
 /// `/usr/share` before the user's dir, and ignores `XDG_DATA_DIRS`.
 pub fn dirs(data_home: &Path, data_dirs: &[PathBuf], home: &Path) -> Vec<PathBuf> {
-    let mut out = vec![data_home.join("applications")];
+    let mut out: Vec<PathBuf> = Vec::new();
+    let mut add = |p: PathBuf| {
+        if !out.contains(&p) {
+            out.push(p);
+        }
+    };
+    add(data_home.join("applications"));
     for d in data_dirs {
-        out.push(d.join("applications"));
+        add(d.join("applications"));
     }
-    out.push(PathBuf::from("/var/lib/flatpak/exports/share/applications"));
-    out.push(home.join(".local/share/flatpak/exports/share/applications"));
+    add(PathBuf::from("/var/lib/flatpak/exports/share/applications"));
+    add(home.join(".local/share/flatpak/exports/share/applications"));
     out
 }
 
@@ -128,19 +141,25 @@ mod tests {
 
     #[test]
     fn dirs_put_the_user_first_and_read_xdg_data_dirs() {
+        // The flatpak exports are also in XDG_DATA_DIRS here, as flatpak's
+        // profile script leaves them: each must appear once, first come.
         let out = dirs(
             Path::new("/home/u/.local/share"),
-            &[PathBuf::from("/usr/local/share"), PathBuf::from("/usr/share")],
+            &[
+                PathBuf::from("/home/u/.local/share/flatpak/exports/share"),
+                PathBuf::from("/usr/local/share"),
+                PathBuf::from("/usr/share"),
+            ],
             Path::new("/home/u"),
         );
         assert_eq!(
             out,
             vec![
                 PathBuf::from("/home/u/.local/share/applications"),
+                PathBuf::from("/home/u/.local/share/flatpak/exports/share/applications"),
                 PathBuf::from("/usr/local/share/applications"),
                 PathBuf::from("/usr/share/applications"),
                 PathBuf::from("/var/lib/flatpak/exports/share/applications"),
-                PathBuf::from("/home/u/.local/share/flatpak/exports/share/applications"),
             ]
         );
     }

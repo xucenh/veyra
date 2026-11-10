@@ -358,7 +358,7 @@ FloatingWindow {
 
                                 Text {
                                     width: parent.width
-                                    text: "one switch per concept for whichever compositor is running: niri rewrites ~/.config/niri/<name>/active.kdl and reloads by itself, Hyprland gets the same value from hyprctl. shadow, animations and blur follow the effects section, corners and border follow the shape section — there are no compositor-only twins. focus ring and tab indicator are not managed: edit their active.kdl by hand if you need them"
+                                    text: "one switch per concept for whichever compositor is running: niri rewrites ~/.config/niri/<name>/active.kdl and reloads by itself, Hyprland gets the same value from hyprctl. shadow, animations and blur follow the effects section, corners and border follow the shape section — the shared switches have no compositor-only twins; tuning rows only one side has hide while you are in it. focus ring and tab indicator are not managed: edit their active.kdl by hand if you need them"
                                     color: Colors.on_surface_variant
                                     font.family: Fonts.regular
                                     font.pixelSize: Math.round(Settings.barHeight * 0.32 * Settings.fontScale)
@@ -436,9 +436,8 @@ FloatingWindow {
                                     barHeight: Settings.barHeight
                                     label: "enable animations"
                                     checked: Settings.animationsEnabled
-                                    // Power-saver forces it off: an editable row
-                                    // that does nothing reads as a bug.
-                                    enabled: !PowerMode.saver
+                                    // NOT forced off in power-saver: a saver
+                                    // profile may keep animations on.
                                     onToggled: Settings.setAnimationsEnabled(!Settings.animationsEnabled)
                                 }
 
@@ -472,6 +471,113 @@ FloatingWindow {
                                     font.family: Fonts.regular
                                     font.pixelSize: Math.round(Settings.barHeight * 0.32 * Settings.fontScale)
                                     wrapMode: Text.WordWrap
+                                }
+
+                                // Shadow tuning. softness/spread/offset are one
+                                // value for niri, Hyprland and the shell where
+                                // they exist; Hyprland-only and niri-only rows
+                                // stay hidden on the other session.
+                                SliderRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    label: "shadow softness"
+                                    valueText: Settings.shadowSoftness + " px"
+                                    from: Settings.shadowSoftnessMin
+                                    to: Settings.shadowSoftnessMax
+                                    stepSize: 1
+                                    value: Settings.shadowSoftness
+                                    enabled: Settings.shadowsEnabled && !PowerMode.saver
+                                    onMoved: (v) => Settings.setShadowSoftness(v)
+                                }
+
+                                SliderRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    label: "shadow spread"
+                                    valueText: Settings.shadowSpread + " px"
+                                    from: Settings.shadowSpreadMin
+                                    to: Settings.shadowSpreadMax
+                                    stepSize: 1
+                                    value: Settings.shadowSpread
+                                    enabled: Settings.shadowsEnabled && !PowerMode.saver
+                                    onMoved: (v) => Settings.setShadowSpread(v)
+                                }
+
+                                SliderRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    label: "shadow offset x"
+                                    valueText: Settings.shadowOffsetX + " px"
+                                    from: Settings.shadowOffsetMin
+                                    to: Settings.shadowOffsetMax
+                                    stepSize: 1
+                                    value: Settings.shadowOffsetX
+                                    enabled: Settings.shadowsEnabled && !PowerMode.saver
+                                    onMoved: (v) => Settings.setShadowOffsetX(v)
+                                }
+
+                                SliderRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    label: "shadow offset y"
+                                    valueText: Settings.shadowOffsetY + " px"
+                                    from: Settings.shadowOffsetMin
+                                    to: Settings.shadowOffsetMax
+                                    stepSize: 1
+                                    value: Settings.shadowOffsetY
+                                    enabled: Settings.shadowsEnabled && !PowerMode.saver
+                                    onMoved: (v) => Settings.setShadowOffsetY(v)
+                                }
+
+                                // Hyprland-only: falloff curve, scale and sharp.
+                                SliderRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    visible: !Session.isNiri
+                                    label: "shadow falloff power"
+                                    valueText: Settings.hyprShadowRenderPower + ""
+                                    from: Settings.hyprShadowRenderPowerMin
+                                    to: Settings.hyprShadowRenderPowerMax
+                                    stepSize: 1
+                                    value: Settings.hyprShadowRenderPower
+                                    enabled: Settings.shadowsEnabled && !PowerMode.saver
+                                    onMoved: (v) => Settings.setHyprShadowRenderPower(v)
+                                }
+
+                                SliderRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    visible: !Session.isNiri
+                                    label: "shadow scale"
+                                    valueText: Settings.hyprShadowScale.toFixed(2) + "×"
+                                    from: Settings.hyprShadowScaleMin
+                                    to: Settings.hyprShadowScaleMax
+                                    stepSize: 0.05
+                                    value: Settings.hyprShadowScale
+                                    enabled: Settings.shadowsEnabled && !PowerMode.saver
+                                    onMoved: (v) => Settings.setHyprShadowScale(v)
+                                }
+
+                                CheckRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    visible: !Session.isNiri
+                                    label: "sharp shadow edges"
+                                    checked: Settings.hyprShadowSharp
+                                    enabled: Settings.shadowsEnabled && !PowerMode.saver
+                                    onToggled: Settings.setHyprShadowSharp(!Settings.hyprShadowSharp)
+                                }
+
+                                // niri-only: draw the shadow behind the window
+                                // instead of only around it.
+                                CheckRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    visible: Session.isNiri
+                                    label: "shadow behind window"
+                                    checked: Settings.niriShadowBehindWindow
+                                    enabled: Settings.shadowsEnabled && !PowerMode.saver
+                                    onToggled: Settings.setNiriShadowBehindWindow(!Settings.niriShadowBehindWindow)
                                 }
 
                                 CheckRow {
@@ -544,6 +650,109 @@ FloatingWindow {
                                     font.family: Fonts.regular
                                     font.pixelSize: Math.round(Settings.barHeight * 0.32 * Settings.fontScale)
                                     wrapMode: Text.WordWrap
+                                }
+
+                                // Blur tuning. Shared options exist once and
+                                // drive both compositors; options only one side
+                                // has stay hidden on the other session.
+                                SliderRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    label: "blur passes"
+                                    valueText: Settings.blurPasses + ""
+                                    from: Settings.blurPassesMin
+                                    to: Settings.blurPassesMax
+                                    stepSize: 1
+                                    value: Settings.blurPasses
+                                    enabled: Settings.blurEnabled && !PowerMode.saver
+                                    onMoved: (v) => Settings.setBlurPasses(v)
+                                }
+
+                                SliderRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    label: "blur noise"
+                                    valueText: Settings.blurNoise.toFixed(3)
+                                    from: Settings.blurNoiseMin
+                                    to: Settings.blurNoiseMax
+                                    stepSize: 0.005
+                                    value: Settings.blurNoise
+                                    enabled: Settings.blurEnabled && !PowerMode.saver
+                                    onMoved: (v) => Settings.setBlurNoise(v)
+                                }
+
+                                SliderRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    label: "blur saturation"
+                                    valueText: Math.round(Settings.blurSaturation * 100) + "%"
+                                    from: Settings.blurSaturationMin
+                                    to: Settings.blurSaturationMax
+                                    stepSize: 0.05
+                                    value: Settings.blurSaturation
+                                    enabled: Settings.blurEnabled && !PowerMode.saver
+                                    onMoved: (v) => Settings.setBlurSaturation(v)
+                                }
+
+                                // niri-only: the pixel offset multiplier of
+                                // each blur pass.
+                                SliderRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    visible: Session.isNiri
+                                    label: "blur offset"
+                                    valueText: Settings.niriBlurOffset.toFixed(1)
+                                    from: Settings.niriBlurOffsetMin
+                                    to: Settings.niriBlurOffsetMax
+                                    stepSize: 0.1
+                                    value: Settings.niriBlurOffset
+                                    enabled: Settings.blurEnabled && !PowerMode.saver
+                                    onMoved: (v) => Settings.setNiriBlurOffset(v)
+                                }
+
+                                // Hyprland-only: blur radius and colour
+                                // modulation. Vibrancy is the shared
+                                // `blur saturation` above.
+                                SliderRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    visible: !Session.isNiri
+                                    label: "blur size"
+                                    valueText: Settings.hyprBlurSize + " px"
+                                    from: Settings.hyprBlurSizeMin
+                                    to: Settings.hyprBlurSizeMax
+                                    stepSize: 1
+                                    value: Settings.hyprBlurSize
+                                    enabled: Settings.blurEnabled && !PowerMode.saver
+                                    onMoved: (v) => Settings.setHyprBlurSize(v)
+                                }
+
+                                SliderRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    visible: !Session.isNiri
+                                    label: "blur contrast"
+                                    valueText: Settings.hyprBlurContrast.toFixed(2)
+                                    from: Settings.hyprBlurContrastMin
+                                    to: Settings.hyprBlurContrastMax
+                                    stepSize: 0.05
+                                    value: Settings.hyprBlurContrast
+                                    enabled: Settings.blurEnabled && !PowerMode.saver
+                                    onMoved: (v) => Settings.setHyprBlurContrast(v)
+                                }
+
+                                SliderRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    visible: !Session.isNiri
+                                    label: "blur brightness"
+                                    valueText: Settings.hyprBlurBrightness.toFixed(2)
+                                    from: Settings.hyprBlurBrightnessMin
+                                    to: Settings.hyprBlurBrightnessMax
+                                    stepSize: 0.05
+                                    value: Settings.hyprBlurBrightness
+                                    enabled: Settings.blurEnabled && !PowerMode.saver
+                                    onMoved: (v) => Settings.setHyprBlurBrightness(v)
                                 }
                             }
 
