@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import Quickshell
 import qs.services
 
 // The daemon's application index, for panels that need a name/icon list.
