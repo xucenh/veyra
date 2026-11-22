@@ -23,6 +23,22 @@ Column {
 
     spacing: 4
 
+    // Slider value text for the new tuning keys. "%" is a ratio shown as a
+    // percentage, "px" a pixel count, "x" a multiplier; `decimals` controls
+    // fixed precision (0 = integer).
+    function formatValue() {
+        const v = Number(root.value === undefined ? 0 : root.value);
+        if (root.entry.unit === "%")
+            return Math.round(v * 100) + "%";
+        const d = root.entry.decimals | 0;
+        const text = d > 0 ? v.toFixed(d) : String(Math.round(v));
+        if (root.entry.unit === "px")
+            return text + " px";
+        if (root.entry.unit === "x")
+            return text + "×";
+        return text;
+    }
+
     Row {
         id: header
 
@@ -93,14 +109,24 @@ Column {
         visible: root.entry.kind === "number"
         height: visible ? implicitHeight : 0
         label: ""
-        valueText: root.entry.unit === "%"
-            ? Math.round((root.value || 0) * 100) + "%"
-            : Math.round(root.value || 0) + " px"
+        valueText: root.formatValue()
         from: root.entry.from !== undefined ? root.entry.from : 0
         to: root.entry.to !== undefined ? root.entry.to : 1
         stepSize: root.entry.step !== undefined ? root.entry.step : 0
         value: root.value === undefined ? 0 : root.value
         enabled: !root.locked
         onMoved: (v) => root.valueEdited(v)
+    }
+
+    FieldLabel {
+        width: parent.width
+        barHeight: root.barHeight
+        visible: root.entry.kind === "text"
+        height: visible ? implicitHeight : 0
+        label: ""
+        placeholder: root.entry.placeholder || ""
+        value: root.value === undefined ? "" : String(root.value)
+        enabled: !root.locked
+        onEdited: (v) => root.valueEdited(v)
     }
 }

@@ -329,7 +329,60 @@ Column {
         height: visible ? implicitHeight : 0
 
         Repeater {
-            model: Profiles.keys.filter(k => k.group === "effects")
+            model: Profiles.keys.filter(k => k.group === "effects"
+                && Profiles.keyVisible(k))
+
+            delegate: ProfileField {
+                required property var modelData
+
+                width: parent.width
+                barHeight: root.barHeight
+                entry: modelData
+                overridden: root.overridden(modelData.key)
+                locked: root.editing
+                    ? Profiles.isLocked(modelData.key, root.editing.mode) : false
+                value: root.effective(modelData.key)
+                onOverrideToggled: root.toggleKey(modelData.key)
+                onValueEdited: (v) => root.setKey(modelData.key, v)
+            }
+        }
+    }
+
+    SettingsSection {
+        width: parent.width
+        title: "text"
+        visible: !!root.editing
+        height: visible ? implicitHeight : 0
+
+        Repeater {
+            model: Profiles.keys.filter(k => k.group === "text"
+                && Profiles.keyVisible(k))
+
+            delegate: ProfileField {
+                required property var modelData
+
+                width: parent.width
+                barHeight: root.barHeight
+                entry: modelData
+                overridden: root.overridden(modelData.key)
+                locked: root.editing
+                    ? Profiles.isLocked(modelData.key, root.editing.mode) : false
+                value: root.effective(modelData.key)
+                onOverrideToggled: root.toggleKey(modelData.key)
+                onValueEdited: (v) => root.setKey(modelData.key, v)
+            }
+        }
+    }
+
+    SettingsSection {
+        width: parent.width
+        title: "icons"
+        visible: !!root.editing
+        height: visible ? implicitHeight : 0
+
+        Repeater {
+            model: Profiles.keys.filter(k => k.group === "icons"
+                && Profiles.keyVisible(k))
 
             delegate: ProfileField {
                 required property var modelData
@@ -354,7 +407,8 @@ Column {
         height: visible ? implicitHeight : 0
 
         Repeater {
-            model: Profiles.keys.filter(k => k.group === "shape")
+            model: Profiles.keys.filter(k => k.group === "shape"
+                && Profiles.keyVisible(k))
 
             delegate: ProfileField {
                 required property var modelData
@@ -379,7 +433,8 @@ Column {
         height: visible ? implicitHeight : 0
 
         Repeater {
-            model: Profiles.keys.filter(k => k.group === "bar")
+            model: Profiles.keys.filter(k => k.group === "bar"
+                && Profiles.keyVisible(k))
 
             delegate: ProfileField {
                 required property var modelData

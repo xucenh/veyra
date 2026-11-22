@@ -45,13 +45,77 @@ Singleton {
         || (Quickshell.env("HOME") || "") + "/.cache") + "/power-decor"
 
     // Editable keys, in editor order. `group` picks the settings section,
-    // `kind` the control; number limits mirror services/Settings.qml.
+    // `kind` the control; number limits mirror services/Settings.qml. `only`
+    // hides a compositor-specific row on the other session; `decimals` drives
+    // the slider value text (unit "%" is shown as a percentage).
     readonly property var keys: [
         { key: "animations", label: "animations", kind: "bool", group: "effects" },
         { key: "shadows", label: "shadows", kind: "bool", group: "effects" },
-        { key: "blur", label: "background blur", kind: "bool", group: "effects" },
+        { key: "shadowSoftness", label: "shadow softness", kind: "number",
+            group: "effects", from: Settings.shadowSoftnessMin,
+            to: Settings.shadowSoftnessMax, step: 1, unit: "px" },
+        { key: "shadowSpread", label: "shadow spread", kind: "number",
+            group: "effects", from: Settings.shadowSpreadMin,
+            to: Settings.shadowSpreadMax, step: 1, unit: "px" },
+        { key: "shadowOffsetX", label: "shadow offset x", kind: "number",
+            group: "effects", from: Settings.shadowOffsetMin,
+            to: Settings.shadowOffsetMax, step: 1, unit: "px" },
+        { key: "shadowOffsetY", label: "shadow offset y", kind: "number",
+            group: "effects", from: Settings.shadowOffsetMin,
+            to: Settings.shadowOffsetMax, step: 1, unit: "px" },
+        { key: "hyprShadowRenderPower", label: "shadow falloff power",
+            kind: "number", group: "effects", only: "hypr",
+            from: Settings.hyprShadowRenderPowerMin,
+            to: Settings.hyprShadowRenderPowerMax, step: 1 },
+        { key: "hyprShadowScale", label: "shadow scale", kind: "number",
+            group: "effects", only: "hypr", from: Settings.hyprShadowScaleMin,
+            to: Settings.hyprShadowScaleMax, step: 0.05, unit: "x",
+            decimals: 2 },
+        { key: "hyprShadowSharp", label: "sharp shadow edges", kind: "bool",
+            group: "effects", only: "hypr" },
+        { key: "niriShadowBehindWindow", label: "shadow behind window",
+            kind: "bool", group: "effects", only: "niri" },
         { key: "transparency", label: "transparency", kind: "bool", group: "effects" },
+        { key: "transparencyLevel", label: "transparency level", kind: "number",
+            group: "effects", from: Settings.transparencyMin,
+            to: Settings.transparencyMax, step: 0.05, unit: "%" },
+        { key: "transparencyInner", label: "transparent inner surfaces",
+            kind: "bool", group: "effects" },
+        { key: "blur", label: "background blur", kind: "bool", group: "effects" },
+        { key: "blurPasses", label: "blur passes", kind: "number",
+            group: "effects", from: Settings.blurPassesMin,
+            to: Settings.blurPassesMax, step: 1 },
+        { key: "blurNoise", label: "blur noise", kind: "number",
+            group: "effects", from: Settings.blurNoiseMin,
+            to: Settings.blurNoiseMax, step: 0.005, decimals: 3 },
+        { key: "blurSaturation", label: "blur saturation", kind: "number",
+            group: "effects", from: Settings.blurSaturationMin,
+            to: Settings.blurSaturationMax, step: 0.05, unit: "%" },
+        { key: "niriBlurOffset", label: "blur offset", kind: "number",
+            group: "effects", only: "niri", from: Settings.niriBlurOffsetMin,
+            to: Settings.niriBlurOffsetMax, step: 0.1, decimals: 1 },
+        { key: "hyprBlurSize", label: "blur size", kind: "number",
+            group: "effects", only: "hypr", from: Settings.hyprBlurSizeMin,
+            to: Settings.hyprBlurSizeMax, step: 1, unit: "px" },
+        { key: "hyprBlurContrast", label: "blur contrast", kind: "number",
+            group: "effects", only: "hypr", from: Settings.hyprBlurContrastMin,
+            to: Settings.hyprBlurContrastMax, step: 0.05, decimals: 2 },
+        { key: "hyprBlurBrightness", label: "blur brightness", kind: "number",
+            group: "effects", only: "hypr", from: Settings.hyprBlurBrightnessMin,
+            to: Settings.hyprBlurBrightnessMax, step: 0.05, decimals: 2 },
         { key: "gaps", label: "window gaps", kind: "bool", group: "effects" },
+        { key: "fontScale", label: "font size", kind: "number", group: "text",
+            from: Settings.scaleMin, to: Settings.scaleMax, step: 0.05,
+            unit: "%" },
+        { key: "fontRegular", label: "interface font", kind: "text",
+            group: "text", placeholder: "Iosevka" },
+        { key: "fontFixed", label: "fixed-width font", kind: "text",
+            group: "text", placeholder: "Iosevka Fixed" },
+        { key: "fontIcons", label: "icon font", kind: "text", group: "text",
+            placeholder: "IosevkaTerm Nerd Font" },
+        { key: "iconScale", label: "icon size", kind: "number", group: "icons",
+            from: Settings.scaleMin, to: Settings.scaleMax, step: 0.05,
+            unit: "%" },
         { key: "corners", label: "rounded corners", kind: "bool", group: "shape" },
         { key: "roundness", label: "corner roundness", kind: "number",
             group: "shape", from: 0, to: 1, step: 0.05, unit: "%" },
@@ -183,6 +247,14 @@ Singleton {
             && (key === "shadows" || key === "blur" || key === "transparency");
     }
 
+    // Compositor-specific rows (shadow/blur tuning) only exist for the session
+    // that has them, mirroring the settings window.
+    function keyVisible(entry) {
+        if (!entry || !entry.only)
+            return true;
+        return entry.only === "niri" ? Session.isNiri : !Session.isNiri;
+    }
+
     // ── payload cache (lazy, one fork per profile) ───────────────────────
     function hasValues(id) { return root.payloads[id] !== undefined; }
 
@@ -217,9 +289,31 @@ Singleton {
         return {
             animations: true,
             shadows: true,
+            shadowSoftness: 14,
+            shadowSpread: 2,
+            shadowOffsetX: 0,
+            shadowOffsetY: 0,
+            hyprShadowRenderPower: 3,
+            hyprShadowScale: 1.0,
+            hyprShadowSharp: false,
+            niriShadowBehindWindow: true,
             blur: true,
+            blurPasses: 5,
+            blurNoise: 0.0,
+            blurSaturation: 1.0,
+            niriBlurOffset: 0.0,
+            hyprBlurSize: 4,
+            hyprBlurContrast: 0.8916,
+            hyprBlurBrightness: 1.0,
             transparency: true,
+            transparencyLevel: 0.25,
+            transparencyInner: false,
             gaps: false,
+            fontScale: 1.0,
+            fontRegular: "Iosevka",
+            fontFixed: "Iosevka Fixed",
+            fontIcons: "IosevkaTerm Nerd Font",
+            iconScale: 1.0,
             corners: true,
             roundness: Settings.roundnessMax,
             borders: true,
@@ -242,9 +336,31 @@ Singleton {
         switch (key) {
         case "animations": return Settings.animationsEnabled;
         case "shadows": return Settings.shadowsEnabled;
+        case "shadowSoftness": return Settings.shadowSoftness;
+        case "shadowSpread": return Settings.shadowSpread;
+        case "shadowOffsetX": return Settings.shadowOffsetX;
+        case "shadowOffsetY": return Settings.shadowOffsetY;
+        case "hyprShadowRenderPower": return Settings.hyprShadowRenderPower;
+        case "hyprShadowScale": return Settings.hyprShadowScale;
+        case "hyprShadowSharp": return Settings.hyprShadowSharp;
+        case "niriShadowBehindWindow": return Settings.niriShadowBehindWindow;
         case "blur": return Settings.blurEnabled;
+        case "blurPasses": return Settings.blurPasses;
+        case "blurNoise": return Settings.blurNoise;
+        case "blurSaturation": return Settings.blurSaturation;
+        case "niriBlurOffset": return Settings.niriBlurOffset;
+        case "hyprBlurSize": return Settings.hyprBlurSize;
+        case "hyprBlurContrast": return Settings.hyprBlurContrast;
+        case "hyprBlurBrightness": return Settings.hyprBlurBrightness;
         case "transparency": return Settings.transparencyEnabled;
+        case "transparencyLevel": return Settings.transparency;
+        case "transparencyInner": return Settings.transparencyInner;
         case "gaps": return Settings.niriGaps;
+        case "fontScale": return Settings.fontScale;
+        case "fontRegular": return Settings.fontRegular;
+        case "fontFixed": return Settings.fontFixed;
+        case "fontIcons": return Settings.fontIcons;
+        case "iconScale": return Settings.iconScale;
         case "corners": return Settings.cornersEnabled;
         case "roundness": return Settings.roundness;
         case "borders": return Settings.bordersEnabled;
@@ -298,12 +414,56 @@ Singleton {
             Settings.setAnimationsEnabled(values.animations);
         if (typeof values.shadows === "boolean")
             Settings.setShadowsEnabled(values.shadows);
+        if (typeof values.shadowSoftness === "number")
+            Settings.setShadowSoftness(values.shadowSoftness);
+        if (typeof values.shadowSpread === "number")
+            Settings.setShadowSpread(values.shadowSpread);
+        if (typeof values.shadowOffsetX === "number")
+            Settings.setShadowOffsetX(values.shadowOffsetX);
+        if (typeof values.shadowOffsetY === "number")
+            Settings.setShadowOffsetY(values.shadowOffsetY);
+        if (typeof values.hyprShadowRenderPower === "number")
+            Settings.setHyprShadowRenderPower(values.hyprShadowRenderPower);
+        if (typeof values.hyprShadowScale === "number")
+            Settings.setHyprShadowScale(values.hyprShadowScale);
+        if (typeof values.hyprShadowSharp === "boolean")
+            Settings.setHyprShadowSharp(values.hyprShadowSharp);
+        if (typeof values.niriShadowBehindWindow === "boolean")
+            Settings.setNiriShadowBehindWindow(values.niriShadowBehindWindow);
         if (typeof values.blur === "boolean")
             Settings.setBlurEnabled(values.blur);
+        if (typeof values.blurPasses === "number")
+            Settings.setBlurPasses(values.blurPasses);
+        if (typeof values.blurNoise === "number")
+            Settings.setBlurNoise(values.blurNoise);
+        if (typeof values.blurSaturation === "number")
+            Settings.setBlurSaturation(values.blurSaturation);
+        if (typeof values.niriBlurOffset === "number")
+            Settings.setNiriBlurOffset(values.niriBlurOffset);
+        if (typeof values.hyprBlurSize === "number")
+            Settings.setHyprBlurSize(values.hyprBlurSize);
+        if (typeof values.hyprBlurContrast === "number")
+            Settings.setHyprBlurContrast(values.hyprBlurContrast);
+        if (typeof values.hyprBlurBrightness === "number")
+            Settings.setHyprBlurBrightness(values.hyprBlurBrightness);
         if (typeof values.transparency === "boolean")
             Settings.setTransparencyEnabled(values.transparency);
+        if (typeof values.transparencyLevel === "number")
+            Settings.setTransparency(values.transparencyLevel);
+        if (typeof values.transparencyInner === "boolean")
+            Settings.setTransparencyInner(values.transparencyInner);
         if (typeof values.gaps === "boolean")
             Settings.niriGaps = values.gaps;
+        if (typeof values.fontScale === "number")
+            Settings.setFontScale(values.fontScale);
+        if (typeof values.fontRegular === "string")
+            Settings.setFontRegular(values.fontRegular);
+        if (typeof values.fontFixed === "string")
+            Settings.setFontFixed(values.fontFixed);
+        if (typeof values.fontIcons === "string")
+            Settings.setFontIcons(values.fontIcons);
+        if (typeof values.iconScale === "number")
+            Settings.setIconScale(values.iconScale);
         if (typeof values.corners === "boolean")
             Settings.cornersEnabled = values.corners;
         if (typeof values.roundness === "number")
