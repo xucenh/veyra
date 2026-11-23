@@ -24,11 +24,12 @@ PanelWindow {
         right: true
     }
 
-    // Fixed once, never resized: barMax + the floating top inset + the shadow
-    // frame below the pill. The pill eases inside it (see BarPopup), so
-    // floating/sticky and bar-height changes never reconfigure the layer
-    // surface. Keep the 40 in sync with BarPopup.elevationMargin.
-    implicitHeight: Settings.barMax + Settings.barTopGap + 40
+    // Fixed once, never resized: barMax + the LARGEST possible floating top gap
+    // + the shadow frame below the pill, so even dragging the top-gap slider
+    // fully up/down never reconfigures the layer surface. The pill eases inside
+    // it (see BarPopup), so floating/sticky and bar-height changes never resize
+    // it either. Keep the 40 in sync with BarPopup.elevationMargin.
+    implicitHeight: Settings.barMax + Settings.barTopGapMax + 40
     // The pill itself draws the bar (BarPopup below). The surface stays
     // transparent; `mask` keeps everything outside the pill click-through.
     color: "transparent"

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Effects
+import QtQuick.Shapes
 import qs.services
 
 // The bar pill: a plain Item hosted directly in the Bar PanelWindow (NOT a
@@ -38,7 +39,6 @@ Item {
     // by the bar surface's fixed `implicitHeight`; raise that constant (never
     // resize on toggle) if the island itself ever expands downward.
     readonly property bool island: Settings.dynamicIslandMode
-    readonly property real islandWidth: Settings.islandWidth(root.panelWidth)
 
     // Round when floating, or when sticky but still inset from the screen edges
     // (then the side hairline needs its corner arcs). Sticky + zero side inset
@@ -56,6 +56,46 @@ Item {
     // island, which floats by definition).
     readonly property real sideInset: Settings.barSideMargin
     readonly property real topInset: (root.island || Settings.barFloating) ? Settings.barTopGap : 0
+
+    // ── notch (inverse top corners) ──────────────────────────────────────
+    // When the pill is flush with the screen edge (top gap 0) its top edge
+    // widens by `notchRadius` on each side and a concave fillet flows down into
+    // the body — the "water drop" look where the bar seems poured onto the top
+    // edge. This applies to the island (always floats, so it only happens when
+    // its gap is 0) and to the normal bar whenever it is inset from the sides
+    // and flush at the top. `notchProgress` eases 0 (plain rounded pill) <->
+    // 1 (notched), so attaching to/detaching from the edge animates instead of
+    // snapping. The whole outline is one Shape path, so the top corners morph
+    // continuously and nothing overlaps (a translucent fill would darken).
+    readonly property real notchRadius: Radii.fixed(Math.round(root.barHeight * 0.22))
+    readonly property bool notchActive: root.topInset <= 0 && root.radius > 0
+        && (root.island || root.sideInset > 0)
+    property real notchProgress: 0
+    // Stroke headroom around the path: it overhangs the body rect by
+    // notchRadius, and a centered border stroke extends a few px more.
+    readonly property real notchPad: root.notchRadius + 4
+
+    // Geometry of the top-corner cubic. B = (0, cornerH) on the vertical side,
+    // A = (cornerL, 0) on the top edge; its control points use a 0.5523*radius
+    // offset to approximate a quarter circle, with the sign flipping so the
+    // same cubic morphs convex (rounded pill) -> concave (fillet).
+    readonly property real cornerH: root.radius
+        - root.notchProgress * (root.radius - root.notchRadius)
+    readonly property real cornerK: root.cornerH * 0.5523
+    readonly property real cornerS: -1 + 2 * root.notchProgress
+    readonly property real cornerL: root.radius
+        - root.notchProgress * (root.radius + root.notchRadius)
+    readonly property real cornerR: root.settledWidth - root.radius
+        + root.notchProgress * (root.radius + root.notchRadius)
+
+    Behavior on notchProgress {
+        enabled: root.ready && Settings.animationsEnabled
+        NumberAnimation {
+            duration: 260
+            easing.type: Easing.OutCubic
+        }
+    }
+    onNotchActiveChanged: root.notchProgress = root.notchActive ? 1 : 0
 
     // Eased so the corners round/unround during a floating <-> sticky switch
     // (pill and shadow both read this value).
@@ -116,7 +156,11 @@ Item {
         color: Qt.rgba(0, 0, 0, 0.4)
     }
 
-    Rectangle {
+    // The pill outline. A Shape (not a Rectangle) because the top corners morph
+    // between an ordinary round pill and the notch's concave fillet (see
+    // notchProgress above). ONE continuous path means the translucent fill is
+    // never composited on top of itself, which would show as a darker corner.
+    Item {
         id: pill
         anchors.horizontalCenter: parent.horizontalCenter
         // Not an anchored margin: `y` is a plain property, so the floating top
@@ -124,15 +168,8 @@ Item {
         y: root.topInset
         width: root.settledWidth
         height: root.settledHeight
-        color: Settings.surface(Colors.surface)
-        radius: root.radius
         // The island host draws the panel over this rect (see `covered`).
         opacity: root.covered ? 0 : 1
-        // Floating (and the island, which always floats) gets the all-round
-        // Rectangle border; sticky is drawn by BarBorder below (bottom edge +
-        // sides only, never across the top).
-        border.width: (root.island || Settings.barFloating) ? Settings.barBorder : 0
-        border.color: Settings.borderColor
 
         // Floating/sticky + bar-height changes ease the pill instead of
         // snapping (PopupBase shell method). Gated on `ready` so the startup
@@ -158,6 +195,88 @@ Item {
             NumberAnimation {
                 duration: 260
                 easing.type: Easing.OutCubic
+            }
+        }
+
+        Shape {
+            id: outline
+            // The notch overhang lies OUTSIDE the body rect, and a centered
+            // border stroke extends a couple px further: pad the shape so the
+            // path is never cut at its own edges. The top stays unpadded (it is
+            // the screen edge, where any stroke is off-screen anyway).
+            anchors.fill: parent
+            anchors.leftMargin: -root.notchPad
+            anchors.rightMargin: -root.notchPad
+            anchors.bottomMargin: -root.notchPad
+            anchors.topMargin: 0
+            // Native high-quality AA without a multisampled offscreen layer.
+            preferredRendererType: Shape.CurveRenderer
+
+            readonly property real ox: root.notchPad
+            readonly property real w: Math.max(0.001, root.settledWidth)
+            readonly property real h: Math.max(0.001, root.settledHeight)
+            readonly property real r: Math.max(0.001, root.radius)
+
+            ShapePath {
+                fillColor: Settings.surface(Colors.surface)
+                // Floating (and the island, which always floats) gets the
+                // all-round outline; sticky is drawn by BarBorder below (bottom
+                // edge + sides only, never across the top).
+                strokeColor: (root.island || Settings.barFloating)
+                    ? Settings.borderColor : "transparent"
+                strokeWidth: (root.island || Settings.barFloating)
+                    ? Settings.barBorder : 0
+
+                startX: outline.ox + root.cornerL
+                startY: 0
+                PathLine {
+                    x: outline.ox + root.cornerR
+                    y: 0
+                }
+                // Top-right corner: same cubic in reverse; the control sign
+                // flips with notchProgress (convex <-> concave).
+                PathCubic {
+                    x: outline.ox + outline.w
+                    y: root.cornerH
+                    control1X: outline.ox + root.cornerR - root.cornerS * root.cornerK
+                    control1Y: 0
+                    control2X: outline.ox + outline.w
+                    control2Y: root.cornerH - root.cornerK
+                }
+                PathLine {
+                    x: outline.ox + outline.w
+                    y: outline.h - outline.r
+                }
+                PathArc {
+                    x: outline.ox + outline.w - outline.r
+                    y: outline.h
+                    radiusX: outline.r
+                    radiusY: outline.r
+                    direction: PathArc.Clockwise
+                }
+                PathLine {
+                    x: outline.ox + outline.r
+                    y: outline.h
+                }
+                PathArc {
+                    x: outline.ox
+                    y: outline.h - outline.r
+                    radiusX: outline.r
+                    radiusY: outline.r
+                    direction: PathArc.Clockwise
+                }
+                PathLine {
+                    x: outline.ox
+                    y: root.cornerH
+                }
+                PathCubic {
+                    x: outline.ox + root.cornerL
+                    y: 0
+                    control1X: outline.ox
+                    control1Y: root.cornerH - root.cornerK
+                    control2X: outline.ox + root.cornerL + root.cornerS * root.cornerK
+                    control2Y: 0
+                }
             }
         }
 
@@ -198,9 +317,12 @@ Item {
     }
 
     // Startup: measure instantly (ready still false, so no ease), then arm
-    // the animations. Every later driver change eases the pill.
+    // the animations. Every later driver change eases the pill. The notch is
+    // seeded too: if the shell starts already flush (top gap 0), notchActive is
+    // true from the first binding and its change handler never fires.
     Component.onCompleted: {
         root.refresh();
+        root.notchProgress = root.notchActive ? 1 : 0;
         root.ready = true;
     }
 
@@ -209,8 +331,14 @@ Item {
     // surface never resizes, so no layer-shell reconfigure is needed for a
     // floating/sticky/island switch.
     function refresh(): void {
+        // Compute from panelWidth DIRECTLY, never from the derived `islandWidth`
+        // property: both re-evaluate on a panelWidth change, but this signal
+        // handler can run before that binding updates. At startup panelWidth
+        // goes 0 -> screen width, so reading the stale binding computed
+        // islandWidth(0) = 0 — a zero-width pill (no background, empty mask,
+        // clock still painted) that nothing refreshed again.
         root.settledWidth = root.island
-            ? root.islandWidth
+            ? Settings.islandWidth(root.panelWidth)
             : Math.max(0, root.panelWidth - 2 * root.sideInset);
         root.settledHeight = root.barHeight;
     }

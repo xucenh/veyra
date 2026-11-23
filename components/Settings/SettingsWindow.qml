@@ -266,9 +266,24 @@ FloatingWindow {
                                     onMoved: (v) => Settings.setBarSideMargin(v)
                                 }
 
+                                SliderRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    label: "top gap"
+                                    valueText: Settings.barTopGap + " px"
+                                    from: Settings.barTopGapMin
+                                    to: Settings.barTopGapMax
+                                    stepSize: 1
+                                    value: Settings.barTopGap
+                                    // Only has an effect while floating or in
+                                    // island mode; sticky is flush to the edge.
+                                    enabled: Settings.barFloating || Settings.dynamicIslandMode
+                                    onMoved: (v) => Settings.setBarTopGap(v)
+                                }
+
                                 Text {
                                     width: parent.width
-                                    text: "left/right inset in both states; floating also keeps a small gap to the top edge, sticky stays flush to it"
+                                    text: "left/right inset applies in both states; top gap applies while floating or in island mode, a sticky bar stays flush to the top edge"
                                     color: Colors.on_surface_variant
                                     font.family: Fonts.regular
                                     font.pixelSize: Math.round(Settings.barHeight * 0.32 * Settings.fontScale)

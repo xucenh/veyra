@@ -20,11 +20,16 @@ Singleton {
     readonly property int barMin: 24
     readonly property int barMax: 48
     readonly property int barDefault: 36
-    // Top gap (px) between the screen edge and a FLOATING pill. Applied INSIDE
-    // the bar surface (see BarPopup), never as a layer-shell margin — a
-    // margin change on an already-mapped surface is not reliably re-applied at
-    // startup, which left the bar inset-but-sharp after a restart.
-    readonly property int barTopGap: 3
+    // Top gap (px) between the screen edge and a FLOATING pill (also the
+    // island's top inset). Applied INSIDE the bar surface (see BarPopup), never
+    // as a layer-shell margin — a margin change on an already-mapped surface is
+    // not reliably re-applied at startup, which left the bar inset-but-sharp
+    // after a restart. Only meaningful while floating or in island mode; a
+    // sticky bar stays flush to the edge.
+    readonly property int barTopGapDefault: 3
+    readonly property int barTopGapMin: 0
+    readonly property int barTopGapMax: 60
+    property int barTopGap: root.barTopGapDefault
     readonly property int barMarginMin: 0
     readonly property int barMarginMax: 400
     readonly property int barMarginDefault: 100
@@ -531,6 +536,13 @@ Singleton {
         root.barSideMargin = c;
         root.schedulePersist();
     }
+    function setBarTopGap(g) {
+        const c = root.clampInt(g, root.barTopGapMin, root.barTopGapMax);
+        if (c === root.barTopGap)
+            return;
+        root.barTopGap = c;
+        root.schedulePersist();
+    }
     function setRoundness(v) {
         const c = root.clampReal(v, root.roundnessMin, root.roundnessMax);
         if (Math.abs(c - root.roundness) < 0.005)
@@ -659,6 +671,7 @@ Singleton {
 
     function resetDefaults(): void {
         root.barHeight = root.barDefault;
+        root.barTopGap = root.barTopGapDefault;
         root.barSideMargin = root.barMarginDefault;
         root.barLeft = ["workspaces", "media"];
         root.barCenter = ["taskbar"];
@@ -736,6 +749,7 @@ Singleton {
             hyprBlurContrast: root.hyprBlurContrast,
             hyprBlurBrightness: root.hyprBlurBrightness,
             barFloating: root.barFloating,
+            barTopGap: root.barTopGap,
             dynamicIslandMode: root.dynamicIslandMode,
             cornersEnabled: root.cornersEnabled,
             roundness: root.roundness,
@@ -765,6 +779,8 @@ Singleton {
         root.applyBarLayout(data);
         if (typeof data.barSideMargin === "number")
             root.barSideMargin = root.clampInt(data.barSideMargin, root.barMarginMin, root.barMarginMax);
+        if (typeof data.barTopGap === "number")
+            root.barTopGap = root.clampInt(data.barTopGap, root.barTopGapMin, root.barTopGapMax);
         if (typeof data.fontScale === "number")
             root.fontScale = root.clampReal(data.fontScale, root.scaleMin, root.scaleMax);
         if (typeof data.iconScale === "number")
