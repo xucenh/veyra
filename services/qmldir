@@ -21,6 +21,7 @@ singleton KeyboardLayout 1.0 KeyboardLayout.qml
 singleton Fonts 1.0 Fonts.qml
 singleton Radii 1.0 Radii.qml
 singleton BarWidgets 1.0 BarWidgets.qml
+singleton IslandPanels 1.0 IslandPanels.qml
 singleton NiriLook 1.0 NiriLook.qml
 singleton HyprLook 1.0 HyprLook.qml
 singleton Settings 1.0 Settings.qml

@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Wayland
 import qs.services
 import qs.components.Popups
+import qs.components.Island
 
 PanelWindow {
     id: bar
@@ -40,13 +41,22 @@ PanelWindow {
     // Stable layer namespace, matched by niri's shell-blur layer rule (see
     // qsnative look.rs: xray false for the bar + every panel).
     WlrLayershell.namespace: "quickshell-bar"
-    // Reserve exactly the visible bar: the surface is taller (shadow frame), so
-    // implicitHeight would over-reserve. A floating pill's top gap is INSIDE the
-    // reservation (windows must start below the pill's bottom edge, otherwise a
-    // gapless niri layout puts the window's top row under the pill). This only
-    // changes when the toggle flips — the pill itself still eases inside the
-    // fixed surface, so the layer surface is never resized.
-    exclusiveZone: Settings.barHeight + (Settings.barFloating ? Settings.barTopGap : 0)
+    // Reserve exactly the visible resting bar: the surface is taller (shadow
+    // frame), so implicitHeight would over-reserve. A floating pill's top gap is
+    // INSIDE the reservation (windows must start below the pill's bottom edge,
+    // otherwise a gapless niri layout puts the window's top row under the pill).
+    // This only changes when a toggle flips — the pill itself still eases inside
+    // the fixed surface, so the layer surface is never resized.
+    //
+    // Island mode shrinks the pill HORIZONTALLY only; its bottom edge is still
+    // barHeight + top gap, so the reservation is unchanged and tiled windows
+    // keep their position. NEVER feed the expanded/animated island geometry into
+    // this value: exclusiveZone is what moves windows, and the island is meant
+    // to grow OVER them, not push them down. Stacking is free — this surface is
+    // Top-layer (`aboveWindows`), so a grown island already draws above normal
+    // windows while their layout stays below the resting bar bottom.
+    exclusiveZone: Settings.barHeight
+        + ((Settings.barFloating || Settings.dynamicIslandMode) ? Settings.barTopGap : 0)
 
     // Limit input to the pill so the transparent shadow frame is
     // click-through.
@@ -92,6 +102,10 @@ PanelWindow {
         anchors.fill: parent
         barHeight: Settings.barHeight
         panelWidth: bar.width
+        // The island host draws the same rect/colour from its own surface while
+        // it is on screen; the pill steps aside so the fill is not composited
+        // twice (and its blur is dropped below).
+        covered: islandHost.covered
 
         // The three zones render Settings.barLeft/barCenter/barRight in order.
         // Widgets not listed there do not exist at all (BarWidget is a Loader),
@@ -107,7 +121,7 @@ PanelWindow {
             screen: bar.screen
             panelOpen: popupHost.isOpen
             activePanel: popupHost.activeName
-            onActivated: (id) => popupHost.togglePanel(BarWidgets.panelOf(id))
+            onActivated: (id) => bar.toggleHostPanel(BarWidgets.panelOf(id))
         }
 
         BarZone {
@@ -127,7 +141,7 @@ PanelWindow {
             // resurrects its own stale focus window). Hyprland keeps its active
             // window through the grab, so the hold stays off there.
             holdActive: bar.holdActive
-            onActivated: (id) => popupHost.togglePanel(BarWidgets.panelOf(id))
+            onActivated: (id) => bar.toggleHostPanel(BarWidgets.panelOf(id))
         }
 
         BarZone {
@@ -141,7 +155,7 @@ PanelWindow {
             screen: bar.screen
             panelOpen: popupHost.isOpen
             activePanel: popupHost.activeName
-            onActivated: (id) => popupHost.togglePanel(BarWidgets.panelOf(id))
+            onActivated: (id) => bar.toggleHostPanel(BarWidgets.panelOf(id))
         }
     }
 
@@ -169,7 +183,8 @@ PanelWindow {
     // Background blur behind the pill (ext-background-effect-v1). ONE switch
     // with the compositor's window blur (Settings.blurEnabled); the region is
     // the pill, never the shadow frame, so the transparent margin stays clean.
-    BackgroundEffect.blurRegion: Settings.shellBlur ? barBlurRegion : null
+    BackgroundEffect.blurRegion: (Settings.shellBlur && !islandHost.covered)
+        ? barBlurRegion : null
 
     // Single shared popup surface for every user-toggled panel. Content and
     // anchors swap inside it (see PopupHost); OSD and Polkit keep their own
@@ -263,19 +278,80 @@ PanelWindow {
         }
     }
 
-    // Host state for shell.qml's routing (ids are file-private, so the raw
-    // popupHost id cannot be read from outside the Bar).
-    readonly property bool hostOpen: popupHost.isOpen
-    readonly property string hostPanel: popupHost.activeName
+    // Dynamic island panels (services/IslandPanels.qml) get their own surface
+    // that grows out of the bar's pill instead of sliding down from the bar
+    // bottom. It is Overlay-layer with exclusiveZone 0, so it draws over
+    // windows without ever moving them. Instantiated unconditionally: it maps
+    // lazily on first open (PopupBase.armed), so a non-island session pays
+    // nothing but one idle object.
+    IslandHost {
+        id: islandHost
+        anchorWindow: bar
+        anchorContentItem: barPopup.contentBase
+        barHeight: Settings.barHeight
+    }
 
+    // The island panel paints the same rect and color as the pill, from another
+    // surface (see BarPopup.covered).
+
+    // The pill and the panel host only agree on geometry while the mode holds:
+    // flipping dynamic island mode must not leave a panel open on a surface
+    // that no longer matches the bar (or swallow the next open). Closing both
+    // hosts is the cheapest correct answer.
+    Connections {
+        target: Settings
+        function onDynamicIslandModeChanged() {
+            popupHost.close();
+            islandHost.close();
+            if (Panels.current !== "")
+                Panels.current = "";
+        }
+    }
+
+    // Host state for shell.qml's routing (ids are file-private, so the raw
+    // popupHost id cannot be read from outside the Bar). The island host is
+    // reported too: it is the same "a panel is open on this bar" concept, just
+    // a different motion and surface.
+    readonly property bool hostOpen: popupHost.isOpen || islandHost.isOpen
+    readonly property string hostPanel: islandHost.isOpen
+        ? islandHost.activeName : popupHost.activeName
+
+    // Island panels open in their own host (it grows out of the pill), every
+    // other panel keeps the bar-anchored popup host. Routing lives HERE so
+    // shell.qml's Panels.current handling stays mode-agnostic.
     // Entry points for shell.qml's Panels.current routing: open (or swap to)
-    // a panel on this bar, or close the host.
+    // a panel on this bar, or close the host. Both hosts are closed when the
+    // mode or the panel changes, so a panel can never be left open in the
+    // surface the user just switched away from.
     function openHostPanel(name: string, x: real) {
+        if (Settings.dynamicIslandMode && IslandPanels.has(name)) {
+            popupHost.close();
+            islandHost.openPanel(name);
+            return;
+        }
+        islandHost.close();
         popupHost.openPanel(name, x);
     }
 
     function closeHost() {
         popupHost.close();
+        islandHost.close();
+    }
+
+    // Bar-widget clicks: toggle the widget's panel in whichever host owns it.
+    // Goes through the same mode-aware routing as shell.qml's IPC path, so a
+    // panel added to services/IslandPanels.qml opens in the island even when it
+    // is also a bar widget.
+    function toggleHostPanel(name: string) {
+        if (name === "")
+            return;
+        if (Settings.dynamicIslandMode && IslandPanels.has(name)) {
+            popupHost.close();
+            islandHost.togglePanel(name);
+            return;
+        }
+        islandHost.close();
+        popupHost.togglePanel(name);
     }
 
     function showPolkit() {

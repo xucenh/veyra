@@ -18,7 +18,9 @@ Row {
 
     signal activated(string id)
 
-    readonly property var ids: Settings.barIds(root.zone)
+    // Island mode empties the bar: an empty model makes BarWidget (a Loader)
+    // destroy every widget object, so nothing is kept alive behind the pill.
+    readonly property var ids: Settings.dynamicIslandMode ? [] : Settings.barIds(root.zone)
     // kind -> loaded widget instance, for the popup anchors (PopupHost.anchorMap
     // needs the real item). Rebuilt whenever a delegate loads or the list moves.
     property var widgetMap: ({})

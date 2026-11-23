@@ -23,19 +23,39 @@ Item {
     default property alias content: foreground.data
 
     property int barHeight: 36
+
+    // Island mode: a small pill floating at the top center, far narrower than
+    // the screen. Sits on a top gap even when the bar is sticky, so it reads as
+    // a floating island rather than a shrunken full-width bar. Geometry comes
+    // from Settings (one source shared with IslandHost, which opens FROM this
+    // rect), so the two can never drift.
+    //
+    // EXPANSION CONTRACT: the bar's `exclusiveZone` (Bar.qml) stays fixed at the
+    // resting pill's bottom and is the ONLY thing that keeps windows out of the
+    // top strip. A panel opening inside the island is hosted by IslandHost, a
+    // separate Overlay-layer surface that grows out of this rect and draws over
+    // windows — never grow the reservation with it. Vertical headroom is bounded
+    // by the bar surface's fixed `implicitHeight`; raise that constant (never
+    // resize on toggle) if the island itself ever expands downward.
+    readonly property bool island: Settings.dynamicIslandMode
+    readonly property real islandWidth: Settings.islandWidth(root.panelWidth)
+
     // Round when floating, or when sticky but still inset from the screen edges
     // (then the side hairline needs its corner arcs). Sticky + zero side inset
     // is a full-width bar flush to the edge: nothing left to round, so the
     // pill goes square. `sideInset` is declared below; the binding stays
-    // reactive to it.
-    property real radius: (Settings.barFloating || Settings.barSideMargin > 0) ? Radii.pill(root.barHeight) : 0
+    // reactive to it. Island mode keeps the pill fully round and off the top
+    // edge regardless of the floating/sticky settings, so it always reads as a
+    // floating island.
+    property real radius: (root.island || Settings.barFloating || Settings.barSideMargin > 0) ? Radii.pill(root.barHeight) : 0
 
     // Floating geometry lives HERE, inside the (always full-width, top-flush)
     // bar surface — never in layer-shell margins, which are not reliably
     // re-applied to a mapped surface (see Bar.qml). The side inset applies to
-    // BOTH states; only the top gap is floating-only.
+    // BOTH states; only the top gap is floating-only (and always on for the
+    // island, which floats by definition).
     readonly property real sideInset: Settings.barSideMargin
-    readonly property real topInset: Settings.barFloating ? Settings.barTopGap : 0
+    readonly property real topInset: (root.island || Settings.barFloating) ? Settings.barTopGap : 0
 
     // Eased so the corners round/unround during a floating <-> sticky switch
     // (pill and shadow both read this value).
@@ -62,6 +82,11 @@ Item {
     // frame.
     property real elevationMargin: 40
 
+    // Pill visibility. The island host draws a panel over this exact rect while
+    // it is on screen (`covered`), and both surfaces paint the same translucent
+    // color — compositing them twice would darken the island. The Bar hides the
+    // pill (and its blur) for that window.
+    property bool covered: false
     // Mapping base for PopupBase seat math: covers the pill, so x coordinates
     // measured here equal panel-local ones.
     readonly property alias contentBase: foreground
@@ -82,7 +107,7 @@ Item {
             left: pill.left
             right: pill.right
         }
-        visible: Settings.shadowsEnabled
+        visible: Settings.shadowsEnabled && !root.covered
         height: pill.height
         radius: root.radius
         blur: Settings.shadowSoftness
@@ -101,9 +126,12 @@ Item {
         height: root.settledHeight
         color: Settings.surface(Colors.surface)
         radius: root.radius
-        // Floating gets the all-round Rectangle border; sticky is drawn by
-        // BarBorder below (bottom edge + sides only, never across the top).
-        border.width: Settings.barFloating ? Settings.barBorder : 0
+        // The island host draws the panel over this rect (see `covered`).
+        opacity: root.covered ? 0 : 1
+        // Floating (and the island, which always floats) gets the all-round
+        // Rectangle border; sticky is drawn by BarBorder below (bottom edge +
+        // sides only, never across the top).
+        border.width: (root.island || Settings.barFloating) ? Settings.barBorder : 0
         border.color: Settings.borderColor
 
         // Floating/sticky + bar-height changes ease the pill instead of
@@ -139,6 +167,9 @@ Item {
         MouseArea {
             anchors.fill: parent
             acceptedButtons: Qt.RightButton
+            // The pill is invisible while an island panel covers it; never let
+            // clicks through to the control center from behind that panel.
+            enabled: !root.covered
             onClicked: mouse => {
                 if (Panels.current === "controlcenter")
                     Panels.toggle("controlcenter");
@@ -154,7 +185,8 @@ Item {
     BarBorder {
         anchors.fill: pill
         radius: root.radius
-        thickness: Settings.barFloating ? 0 : Settings.barBorder
+        visible: !root.covered
+        thickness: (root.island || Settings.barFloating) ? 0 : Settings.barBorder
         color: Settings.borderColor
         sides: root.sideInset > 0
     }
@@ -172,15 +204,19 @@ Item {
         root.ready = true;
     }
 
-    // Pill width = surface width minus the floating side insets. Only the pill
-    // changes; the surface never resizes, so no layer-shell reconfigure is
-    // needed for a floating/sticky switch.
+    // Pill width = surface width minus the floating side insets, or the small
+    // centered island while island mode is on. Only the pill changes; the
+    // surface never resizes, so no layer-shell reconfigure is needed for a
+    // floating/sticky/island switch.
     function refresh(): void {
-        root.settledWidth = Math.max(0, root.panelWidth - 2 * root.sideInset);
+        root.settledWidth = root.island
+            ? root.islandWidth
+            : Math.max(0, root.panelWidth - 2 * root.sideInset);
         root.settledHeight = root.barHeight;
     }
 
     onPanelWidthChanged: root.refresh()
     onBarHeightChanged: root.refresh()
     onSideInsetChanged: root.refresh()
+    onIslandChanged: root.refresh()
 }

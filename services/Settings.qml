@@ -45,6 +45,27 @@ Singleton {
     // full-width and pinned to the top edge, so toggling this never resizes or
     // re-margins the surface.
     property bool barFloating: true
+    // Dynamic island mode: the pill shrinks to a small centered pill and every
+    // bar widget is dropped (BarZone renders an empty model, so the Loaders
+    // destroy their QML objects). Nothing lives inside it yet — this is only
+    // the geometry + emptiness half of the feature.
+    property bool dynamicIslandMode: false
+    // ── dynamic island geometry ──────────────────────────────────────────
+    // ONE source for the resting island rect. The bar pill (BarPopup) draws at
+    // this size and the island host (components/Island/IslandHost.qml) opens
+    // FROM this exact rect, so the two can never drift apart and the launcher
+    // visibly grows out of the pill. The island always floats: it keeps the
+    // floating top gap even when the bar itself is sticky.
+    readonly property real islandMaxWidth: 220
+    readonly property real islandMinSideInset: 12
+    readonly property real islandTopInset: root.barTopGap
+    // Pill width for a surface of `screenWidth` (the bar's panel width is the
+    // screen width). Clamped by islandMaxWidth and by the min side inset, so
+    // the island never touches a screen edge.
+    function islandWidth(screenWidth) {
+        return Math.min(root.islandMaxWidth,
+            Math.max(0, screenWidth - 2 * root.islandMinSideInset));
+    }
     // Side inset (px) applied left/right in BOTH states; only the top gap is
     // floating-only (sticky stays flush to the top edge and square).
     property int barSideMargin: root.barMarginDefault
@@ -496,6 +517,13 @@ Singleton {
         root.barFloating = b;
         root.schedulePersist();
     }
+    function setDynamicIslandMode(v) {
+        const b = !!v;
+        if (b === root.dynamicIslandMode)
+            return;
+        root.dynamicIslandMode = b;
+        root.schedulePersist();
+    }
     function setBarSideMargin(m) {
         const c = root.clampInt(m, root.barMarginMin, root.barMarginMax);
         if (c === root.barSideMargin)
@@ -663,6 +691,7 @@ Singleton {
         root.hyprBlurContrast = 0.8916;
         root.hyprBlurBrightness = 1.0;
         root.barFloating = true;
+        root.dynamicIslandMode = false;
         root.cornersEnabled = true;
         root.roundness = 1.0;
         root.bordersEnabled = true;
@@ -707,6 +736,7 @@ Singleton {
             hyprBlurContrast: root.hyprBlurContrast,
             hyprBlurBrightness: root.hyprBlurBrightness,
             barFloating: root.barFloating,
+            dynamicIslandMode: root.dynamicIslandMode,
             cornersEnabled: root.cornersEnabled,
             roundness: root.roundness,
             bordersEnabled: root.bordersEnabled,
@@ -806,6 +836,8 @@ Singleton {
                 root.hyprBlurBrightnessMin, root.hyprBlurBrightnessMax);
         if (typeof data.barFloating === "boolean")
             root.barFloating = data.barFloating;
+        if (typeof data.dynamicIslandMode === "boolean")
+            root.dynamicIslandMode = data.dynamicIslandMode;
         if (typeof data.roundness === "number")
             root.roundness = root.clampReal(data.roundness, root.roundnessMin, root.roundnessMax);
         if (typeof data.bordersEnabled === "boolean")

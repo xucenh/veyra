@@ -11,7 +11,8 @@ import qs.components.Popups
 // the window (fresh wl_surface per open — see the Qt 6.12 note in AGENTS.md);
 // per-window UI state like the selected tab therefore resets on each open.
 //
-// Four vertical tabs share the window: `appearance` (bar/text/icons/effects
+// Five vertical tabs share the window: `general` (shell-wide toggles, currently
+// just a placeholder dynamic island switch), `appearance` (bar/text/icons/effects
 // sections), `profiles` (per-power-mode appearance profiles, owned by
 // components/Settings/ProfileEditor.qml), `bar` (which widgets live in which bar
 // zone, drag & drop, owned by components/Settings/BarEditor.qml) and `mime`
@@ -128,6 +129,7 @@ FloatingWindow {
 
                     Repeater {
                         model: [
+                            { key: "general", label: "general" },
                             { key: "appearance", label: "appearance" },
                             { key: "profiles", label: "profiles" },
                             { key: "bar", label: "bar widgets" },
@@ -177,6 +179,43 @@ FloatingWindow {
                     id: content
                     width: parent.width - rail.width - body.spacing
                     height: parent.height
+
+                    Flickable {
+                        anchors.fill: parent
+                        visible: root.tab === "general"
+                        contentWidth: width
+                        contentHeight: generalSections.implicitHeight
+                        clip: true
+                        flickableDirection: Flickable.VerticalFlick
+
+                        Column {
+                            id: generalSections
+                            width: parent.width
+                            spacing: 14
+
+                            SettingsSection {
+                                width: parent.width
+                                title: "shell"
+
+                                CheckRow {
+                                    width: parent.width
+                                    barHeight: Settings.barHeight
+                                    label: "dynamic island mode"
+                                    checked: Settings.dynamicIslandMode
+                                    onToggled: Settings.setDynamicIslandMode(!Settings.dynamicIslandMode)
+                                }
+
+                                Text {
+                                    width: parent.width
+                                    text: "shrinks the bar to a small pill at the top center and empties it: the launcher (and future island panels) expand out of it, over windows"
+                                    color: Colors.on_surface_variant
+                                    font.family: Fonts.regular
+                                    font.pixelSize: Math.round(Settings.barHeight * 0.32 * Settings.fontScale)
+                                    wrapMode: Text.WordWrap
+                                }
+                            }
+                        }
+                    }
 
                     Flickable {
                         anchors.fill: parent

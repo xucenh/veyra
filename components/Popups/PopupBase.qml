@@ -49,8 +49,33 @@ PanelWindow {
     // battery) never let their panel touch or cross the screen edge.
     property real edgeMargin: 8
     // Panels follow the global shape knob; derived popups may override.
+    // `shellRadius` is the ANIMATED mirror of this value (same role as
+    // settledWidth for the width): a popup that grows out of a seed rect eases
+    // its corners from the seed's radius to this one instead of snapping. It is
+    // explicitly synced (never a binding) because openInternal drives it too.
     property real radius: Radii.fixed(32)
+    property real shellRadius: root.radius
+    onRadiusChanged: root.shellRadius = root.radius
+    Behavior on shellRadius {
+        enabled: (root.isOpen || root.closing) && Settings.animationsEnabled
+        NumberAnimation {
+            duration: 260
+            easing.type: Easing.OutCubic
+        }
+    }
     property real popInOffset: barGap
+
+    // ── grow-out-of-a-seed open (opt-in) ─────────────────────────────────
+    // A surface can map at an existing small rect and ease to the content size
+    // instead of starting from zero and fading in at full size. The dynamic
+    // island host uses this to visibly expand out of the bar's island pill.
+    // Width/height/radius of that seed rect; a NEGATIVE value = disabled (the
+    // normal measure-then-fade open, byte-identical to before).
+    property real openSeedWidth: -1
+    property real openSeedHeight: -1
+    property real openSeedRadius: -1
+    readonly property bool seeded: root.openSeedWidth >= 0
+        || root.openSeedHeight >= 0 || root.openSeedRadius >= 0
 
     // Transparent margin between the visible panel and the window surface edge.
     // The rounded panel must NOT touch the surface boundary: when it does, the
@@ -70,6 +95,11 @@ PanelWindow {
     // focusGrab — content inside a shared host must not touch the grab.
     property bool grabSuspended: false
     property bool isOpen: false
+    // True while a seeded popup (see openSeedWidth) is animating back INTO its
+    // seed rect after close(). Keeps the shell opaque and its size Behaviors
+    // enabled until the shrink settles, so the panel appears to collapse into
+    // the island instead of fading out. Never set for normal popups.
+    property bool closing: false
 
     // The zone-select overlay owns the screen while its freeze image is up.
     // This surface was mapped LATER than that overlay (map order == stacking
@@ -113,7 +143,18 @@ PanelWindow {
     // window's height: the bar surface is taller than the pill for its shadow
     // frame). The inset is drawn INSIDE the bar surface (BarPopup), so it is
     // NOT in the bar's layer-shell margins.
-    margins.top: root.barTopInset + root.barHeight + root.barGap - root.elevationMargin
+    // Derived popups may REPLACE this by assigning `surfaceTopMargin` (a
+    // popup anchored to something other than the bar bottom, e.g. the island
+    // host, which grows out of the pill's own rect).
+    property real surfaceTopMargin: root.barTopInset + root.barHeight
+        + root.barGap - root.elevationMargin
+    margins.top: root.surfaceTopMargin
+
+    // Top edge of the visible shell inside the surface. Every popup insets its
+    // shell by the elevation margin so the drop shadow has room; the island
+    // host pins its shell to the screen edge instead (the pill is up there and
+    // a negative layer margin is not worth the risk).
+    property real shellTopMargin: root.elevationMargin
 
     // Top inset of the bar pill: floating keeps a gap, sticky hugs the edge.
     readonly property real barTopInset: Settings.barFloating ? Settings.barTopGap : 0
@@ -190,14 +231,45 @@ PanelWindow {
     // grows/shrinks symmetrically around the seat while the width eases.
     property real settledWidth: 0
 
+    // Seed rect size of the CURRENT seeded open (see openSeedWidth). Snapshot
+    // once per open so a Settings change mid-animation cannot move the target;
+    // `-1` for normal popups. The shell starts at this rect and eases to the
+    // measured content. No seed POSITION: the shell is horizontally centered on
+    // the surface and shares its top edge with the seed (both are the pill's
+    // own center and top), so growing out of it needs no translate.
+    property real seedWidth: -1
+    property real seedHeight: -1
+    property real seedRadius: -1
+    // Seed dimensions actually handed to the shell. A popup may seed only some
+    // of them; `-1` falls back to the measured content, and a negative value can
+    // never reach the shell (a negative width would collapse it).
+    readonly property real seedW: root.seedWidth >= 0 ? root.seedWidth
+        : Math.max(0, root.contentWidth)
+    readonly property real seedH: root.seedHeight >= 0 ? root.seedHeight
+        : Math.max(0, root.contentHeight)
+
     Component.onCompleted: {
         root.settledHeight = root.contentHeight;
         root.settledWidth = root.contentWidth;
         root.windowHeight = root.panelMaxHeight;
     }
 
-    onContentHeightChanged: root.settledHeight = root.contentHeight
-    onContentWidthChanged: root.settledWidth = root.contentWidth
+    // While NOT open a seeded popup must not adopt whatever content size happens
+    // to be reported: during the closing shrink the panel is deactivated (its
+    // content collapses) and after close the loader is torn down (contentWidth
+    // drops to 0). Either would yank the shell away from the seed mid-animation.
+    // It keeps the seed until openInternal takes over; normal popups track
+    // content as before.
+    onContentHeightChanged: {
+        if (root.seeded && !root.isOpen)
+            return;
+        root.settledHeight = root.contentHeight;
+    }
+    onContentWidthChanged: {
+        if (root.seeded && !root.isOpen)
+            return;
+        root.settledWidth = root.contentWidth;
+    }
 
     // Horizontal offset of the shell (and its shadow) from the surface
     // center. The surface never moves — every seat, swap and glide is a
@@ -207,18 +279,26 @@ PanelWindow {
 
     // Open/close animates only a `Translate` and a fade. The surface is already
     // a fixed tall size (see above), so opening never resizes the window.
-    property real slideOffset: root.isOpen ? 0 : -root.popInOffset
-    property real shellOpacity: root.isOpen ? 1 : 0
+    //
+    // Seeded popups never fade or slide: they swap in place at the seed rect
+    // (the surface they grow out of hides itself at the same moment, so the
+    // swap is invisible) and the size ease IS the animation, opening and
+    // closing. `shellShown` keeps them on screen through the closing shrink.
+    readonly property bool shellShown: root.isOpen || root.closing
+    property real slideOffset: root.seeded ? 0
+        : (root.isOpen ? 0 : -root.popInOffset)
+    property real shellOpacity: root.seeded
+        ? (root.shellShown ? 1 : 0) : (root.isOpen ? 1 : 0)
 
     Behavior on slideOffset {
-        enabled: Settings.animationsEnabled
+        enabled: Settings.animationsEnabled && !root.seeded
         NumberAnimation {
             duration: 300
             easing.type: Easing.OutCubic
         }
     }
     Behavior on shellOpacity {
-        enabled: Settings.animationsEnabled
+        enabled: Settings.animationsEnabled && !root.seeded
         NumberAnimation {
             duration: 300
             easing.type: Easing.OutCubic
@@ -302,8 +382,13 @@ PanelWindow {
         // (isOpen false, still visible) still fall through and reopen.
         if (root.isOpen && root.visible)
             return;
+        // Reopening during the closing shrink: keep the CURRENT size and grow
+        // from there, instead of snapping back down to the seed first.
+        const reopen = root.closing;
         root.armed = true;
+        root.closing = false;
         closeTimer.stop();
+        root.snapshotSeed();
         // Size the surface, then MAP the window before measuring. A hidden
         // window is not polished by Qt, so `contentHeight` (and the implicit
         // sizes behind it) can be stale on the first open — which made the panel
@@ -312,14 +397,46 @@ PanelWindow {
         // while the shell is still transparent (isOpen false -> Behavior
         // disabled -> the set is instant), and finally fade in.
         root.windowHeight = root.panelMaxHeight;
-        root.settledHeight = 0;
-        root.settledWidth = 0;
+        if (!reopen) {
+            root.settledHeight = root.seeded ? root.seedH : 0;
+            root.settledWidth = root.seeded ? root.seedW : 0;
+        }
+        // First frame on the seed's corners (instant: isOpen still false), so
+        // the grow-out starts on the pill's exact shape.
+        root.shellRadius = root.seeded && root.seedRadius >= 0
+            ? root.seedRadius : root.radius;
         root.updateSeat();
         Qt.callLater(() => {
-            root.settledHeight = root.contentHeight;
-            root.settledWidth = root.contentWidth;
-            root.isOpen = true;
+            if (root.seeded) {
+                // Arm the Behaviors first, then hand them the measured size:
+                // that assignment IS the grow-out animation.
+                root.isOpen = true;
+                root.settledHeight = root.contentHeight;
+                root.settledWidth = root.contentWidth;
+                root.shellRadius = root.radius;
+            } else {
+                // Normal popup: size lands while still closed (instant), then
+                // the fade-in is the animation. Keep this order.
+                root.settledHeight = root.contentHeight;
+                root.settledWidth = root.contentWidth;
+                root.isOpen = true;
+                root.shellRadius = root.radius;
+            }
         });
+    }
+
+    // Freeze the seed rect for this open. Derived popups supply it as the
+    // island pill's geometry; the value itself is computed at open time because
+    // the pill can move (screen/floating change) between opens.
+    function snapshotSeed() {
+        const w = root.openSeedWidth;
+        const h = root.openSeedHeight;
+        const r = root.openSeedRadius;
+        root.seedWidth = w >= 0 ? w : -1;
+        root.seedHeight = h >= 0 ? h : -1;
+        // Radius alone (no size) is a valid seed: round the corners while the
+        // shell still has the seed's size, nothing to measure.
+        root.seedRadius = r >= 0 ? r : -1;
     }
 
     // Focus sink for close() — must stay a plain Item.
@@ -350,6 +467,13 @@ PanelWindow {
     function close() {
         if (!isOpen)
             return;
+        // Seeded popups first shrink back into their seed rect (opaque), then
+        // unmask. The size ease is the whole close animation; see closeTimer.
+        if (root.seeded) {
+            root.closing = true;
+            root.settledWidth = root.seedW;
+            root.settledHeight = root.seedH;
+        }
         isOpen = false;
         closeTimer.start();
     }
@@ -363,12 +487,17 @@ PanelWindow {
 
     Timer {
         id: closeTimer
-        interval: Settings.animationsEnabled ? 320 : 0
+        // Seeded popups finish on their shrink ease (260 ms); normal ones keep
+        // the fade's 320 ms.
+        interval: Settings.animationsEnabled ? (root.seeded ? 260 : 320) : 0
         // The surface is NEVER unmapped (see `visible: root.armed` above):
         // closing only fades the shell out and shrinks the input region. Consumers that
         // used to watch `visible` for their "fully closed" reset hook this
         // signal instead.
-        onTriggered: root.closeSettled()
+        onTriggered: {
+            root.closing = false;
+            root.closeSettled();
+        }
     }
 
     function suspendGrab(suspended: bool) {
@@ -448,7 +577,7 @@ PanelWindow {
         anchors {
             top: parent.top
             horizontalCenter: parent.horizontalCenter
-            topMargin: root.elevationMargin
+            topMargin: root.shellTopMargin
         }
         // Shadow at opacity 0 is invisible anyway; hiding the item lets Qt
         // drop its layer texture instead of keeping a blurred FBO per popup
@@ -481,7 +610,7 @@ PanelWindow {
         anchors {
             top: parent.top
             horizontalCenter: parent.horizontalCenter
-            topMargin: root.elevationMargin
+            topMargin: root.shellTopMargin
         }
         width: root.settledWidth
         height: root.settledHeight
@@ -491,7 +620,10 @@ PanelWindow {
             y: root.slideOffset
         }
         color: Settings.surface(root.contentColor)
-        radius: root.radius
+        // Animated corner radius: a seeded open starts on the seed's radius and
+        // eases to the panel's, so the pill's round corners relax into the
+        // panel's shape instead of snapping.
+        radius: root.shellRadius
         border.width: root.contentBorderWidth
         border.color: root.contentBorderColor
 
@@ -518,9 +650,10 @@ PanelWindow {
         // of snapping. The layer surface is a fixed tall size for the whole open
         // (sized once in open()), so only this inner shell animates — never a
         // surface reconfigure. Animation is disabled while closed so open() can
-        // set the initial height instantly.
+        // set the initial height instantly; a seeded popup keeps it enabled
+        // through its closing shrink (that ease IS the close animation).
         Behavior on height {
-            enabled: (root.isOpen) && Settings.animationsEnabled
+            enabled: (root.isOpen || root.closing) && Settings.animationsEnabled
             NumberAnimation {
                 duration: 260
                 easing.type: Easing.OutCubic
@@ -530,7 +663,7 @@ PanelWindow {
         // Width changes (content swap between panels of different widths)
         // ease the same way. Disabled while closed so open() lands instantly.
         Behavior on width {
-            enabled: (root.isOpen) && Settings.animationsEnabled
+            enabled: (root.isOpen || root.closing) && Settings.animationsEnabled
             NumberAnimation {
                 duration: 260
                 easing.type: Easing.OutCubic
