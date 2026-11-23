@@ -497,6 +497,16 @@ PanelWindow {
         onTriggered: {
             root.closing = false;
             root.closeSettled();
+            // The blur-region removal (isOpen -> false nulls
+            // BackgroundEffect.blurRegion) is Wayland surface state and only
+            // lands on the NEXT commit. If the last animation frame wins that
+            // race the compositor can keep the old blur behind an otherwise
+            // transparent surface — a ghost blur left on screen — and the next
+            // open can flash that stale full-size buffer for a frame before the
+            // fresh frame arrives. Flipping updatesEnabled forces one more
+            // committed frame after everything has settled.
+            root.updatesEnabled = false;
+            Qt.callLater(() => { root.updatesEnabled = true; });
         }
     }
 

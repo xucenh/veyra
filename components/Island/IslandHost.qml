@@ -17,10 +17,11 @@ import qs.components.Popups
 // reservation (see Bar.qml and BarPopup.qml's expansion contract).
 //
 // Panels are DATA-DRIVEN from services/IslandPanels.qml: adding a panel to the
-// island is one row there, never an edit here. Unlike PopupHost (thirteen
-// hand-written keep-alive loaders), this host has ONE loader and tears the panel
-// down once its close animation settles — an island panel holds no state worth
-// keeping while closed, and the project wants closed panels out of RAM.
+// island is one row there, never an edit here. Like PopupHost it keeps one
+// keep-alive loader per panel (created from the registry), so an open-to-open
+// swap can crossfade outgoing and incoming content. Unlike PopupHost it tears
+// every panel down once the close animation settles — the project wants closed
+// panels out of RAM.
 PopupBase {
     id: root
 
@@ -55,49 +56,211 @@ PopupBase {
     // panel grows.
     contentColor: Colors.surface
 
+    // Panels opened in the island follow the BAR's border knob (the pill they
+    // grow out of), not the global panel/window width every normal popup uses
+    // (PopupBase's default).
+    contentBorderWidth: Settings.barBorder
+
     // True while the shell is on screen (growing, up, or shrinking back). The
     // bar hides its pill and its blur while this holds: the two draw the same
     // translucent rect, and compositing both would darken the island.
     readonly property bool covered: root.isOpen || root.closing
 
-    // A panel should exist in memory. Set on open, cleared once the close
-    // animation has settled (never while `isOpen`), so a reopen mid-shrink keeps
-    // the same instance instead of recreating it.
-    property bool wanted: false
+    // Panels currently instantiated. One keep-alive loader per registry row
+    // (built from the Repeater below), so a swap can keep the outgoing panel
+    // alive while the incoming one fades in. Cleared as soon as the close
+    // animation settles, dropping every panel from RAM.
+    property var loadedNames: []
 
-    // One loader, sourced from the registry. `source` is a binding, so `active`
-    // must be derived too (assigning active directly would break the binding):
-    // it stays true through the closing shrink, then the panel is destroyed.
-    Loader {
-        id: panelLoader
-        anchors.fill: parent
-        active: root.wanted || root.isOpen || root.closing
-        source: root.activeName === "" ? "" : IslandPanels.fileOf(root.activeName)
-        onLoaded: {
-            item.host = root;
-            item.barHeight = root.barHeight;
-            item.visible = true;
+    // Outgoing panel of a swap, faded out and parked once its fade ends.
+    property Item fadingItem: null
+
+    // Island open/close content fade ONLY. The shell background never fades
+    // (it starts as the pill's exact rect and colour, so the grow-out is
+    // seamless); this just hides the content's arrival/departure during that
+    // motion. Panel-to-panel swaps do NOT touch it — they use the same
+    // crossfade as the normal bar host (fadeOut/fadeIn below).
+    property real contentOpacity: 0
+    Behavior on contentOpacity {
+        enabled: Settings.animationsEnabled
+        NumberAnimation {
+            duration: 200
+            easing.type: Easing.OutCubic
         }
     }
 
-    readonly property Item currentItem: panelLoader.item
+    // Small head start so the shell has begun unfolding before the content
+    // appears; content under a still pill-sized shell reads as a jump-cut.
+    Timer {
+        id: contentFadeIn
+        interval: Settings.animationsEnabled ? 60 : 0
+        onTriggered: root.contentOpacity = 1
+    }
+
+    function ensureLoaded(name: string) {
+        if (!IslandPanels.has(name))
+            return;
+        if (root.loadedNames.indexOf(name) < 0)
+            root.loadedNames = root.loadedNames.concat([name]);
+    }
+
+    // One lazy loader per registry entry. `active` is driven by loadedNames so
+    // the loader (and the whole panel object) is created on first use and
+    // destroyed when the island settles closed.
+    Repeater {
+        id: panelRepeater
+        model: IslandPanels.items
+
+        delegate: Loader {
+            required property var modelData
+            readonly property string panelName: modelData.id
+
+            anchors.fill: parent
+            active: root.loadedNames.indexOf(panelName) >= 0
+            source: active ? IslandPanels.fileOf(panelName) : ""
+            // Island open/close fade; swap crossfades animate item.opacity.
+            opacity: root.contentOpacity
+
+            onLoaded: {
+                item.host = root;
+                item.barHeight = root.barHeight;
+                item.visible = false;
+                item.opacity = 1;
+            }
+        }
+    }
+
+    function loaderFor(name: string): var {
+        for (let i = 0; i < panelRepeater.count; i++) {
+            const loader = panelRepeater.itemAt(i);
+            if (loader && loader.panelName === name)
+                return loader;
+        }
+        return null;
+    }
+
+    readonly property Item currentItem: {
+        const loader = root.loaderFor(root.activeName);
+        return loader ? loader.item : null;
+    }
 
     contentWidth: root.currentItem ? root.currentItem.contentWidth : 0
     contentHeight: root.currentItem ? root.currentItem.contentHeight : 0
 
     onBarHeightChanged: {
-        if (panelLoader.item)
-            panelLoader.item.barHeight = root.barHeight;
+        for (let i = 0; i < panelRepeater.count; i++) {
+            const loader = panelRepeater.itemAt(i);
+            if (loader && loader.item)
+                loader.item.barHeight = root.barHeight;
+        }
     }
 
-    // Open (or swap to) an island panel. The loader is activated synchronously
-    // BEFORE openInternal, so the measure it takes already reads the new panel.
+    // Park every loaded panel except the active one, at full opacity so the
+    // island's open fade reveals it cleanly.
+    function syncVisibility() {
+        for (let i = 0; i < panelRepeater.count; i++) {
+            const loader = panelRepeater.itemAt(i);
+            if (!loader || !loader.item)
+                continue;
+            loader.item.visible = loader.panelName === root.activeName;
+            loader.item.opacity = 1;
+        }
+        root.finalizeFade();
+    }
+
+    // Open (or swap to) an island panel. ensureLoaded runs BEFORE openInternal
+    // so the measure it takes already reads the new panel.
     function openPanel(name: string) {
         if (!IslandPanels.has(name))
             return;
-        root.wanted = true;
+        root.ensureLoaded(name);
+        if (root.isOpen && root.activeName !== name) {
+            root.swapTo(name);
+            return;
+        }
         root.activeName = name;
+        root.syncVisibility();
         root.openInternal();
+    }
+
+    // Open-to-open swap: the SAME crossfade and shell size ease as PopupHost.
+    // openInternal() early-returns on a live surface, so the incoming panel is
+    // activated and focused here instead of in onIsOpenChanged.
+    function swapTo(name: string) {
+        root.finalizeFade();
+        const old = root.currentItem;
+        if (old)
+            old.active = false;
+        root.activeName = name;
+        const fresh = root.currentItem;
+        if (old && fresh && old !== fresh) {
+            root.fadingItem = old;
+            fadeOut.target = old;
+            fadeOut.restart();
+        }
+        if (fresh) {
+            fresh.visible = true;
+            fresh.opacity = 0;
+            fresh.active = true;
+            fadeIn.target = fresh;
+            fadeIn.restart();
+            Qt.callLater(() => {
+                if (root.isOpen && root.currentItem === fresh)
+                    fresh.focusFirst();
+            });
+        }
+    }
+
+    function finalizeFade() {
+        fadeOut.stop();
+        fadeIn.stop();
+        if (root.fadingItem) {
+            root.fadingItem.visible = false;
+            root.fadingItem.opacity = 1;
+            root.fadingItem = null;
+        }
+    }
+
+    // Swap crossfade, identical timing to PopupHost so a panel change inside
+    // the island feels exactly like one in the normal bar host.
+    NumberAnimation {
+        id: fadeOut
+        property: "opacity"
+        to: 0
+        duration: Settings.animationsEnabled ? 150 : 0
+        easing.type: Easing.OutCubic
+        onFinished: {
+            if (root.fadingItem) {
+                // `target` may have been retargeted mid-flight; only park the
+                // item this run was fading.
+                const done = root.fadingItem;
+                if (done !== root.currentItem) {
+                    done.visible = false;
+                    done.opacity = 1;
+                }
+                root.fadingItem = null;
+            }
+        }
+    }
+
+    NumberAnimation {
+        id: fadeIn
+        property: "opacity"
+        to: 1
+        duration: Settings.animationsEnabled ? 180 : 0
+        easing.type: Easing.OutCubic
+    }
+
+    // Same contract as PopupHost (the control center walks to sibling panels
+    // with this). The island has no seat to glide between, so "in place" is the
+    // same crossfade swap.
+    function openPanelInPlace(name: string) {
+        if (!root.isOpen) {
+            root.openPanel(name);
+            return;
+        }
+        if (root.activeName !== name)
+            root.openPanel(name);
     }
 
     function togglePanel(name: string) {
@@ -117,6 +280,9 @@ PopupBase {
     // same-name toggle must see current === "" or the user has to press twice.
     onIsOpenChanged: {
         if (root.isOpen) {
+            // Content appears only after the shell has started growing out.
+            root.contentOpacity = 0;
+            contentFadeIn.restart();
             Panels.openScreen = root.screen ? String(root.screen.name) : "";
             const item = root.currentItem;
             if (item) {
@@ -128,6 +294,12 @@ PopupBase {
             }
             return;
         }
+        // Fade the content out while the shell shrinks back into the pill (the
+        // shrink itself is the rest of the motion). Any in-flight swap fade is
+        // cancelled so it cannot resurrect a panel over the closing shell.
+        contentFadeIn.stop();
+        root.finalizeFade();
+        root.contentOpacity = 0;
         if (Panels.openScreen === (root.screen ? String(root.screen.name) : ""))
             Panels.openScreen = "";
         if (Panels.current !== "")
@@ -143,6 +315,9 @@ PopupBase {
         const item = root.currentItem;
         if (item)
             item.active = false;
-        root.wanted = false;
+        root.finalizeFade();
+        // Drop every panel (the Repeater loaders deactivate and their items are
+        // destroyed); activeName is kept so a reopen can rebuild the same one.
+        root.loadedNames = [];
     }
 }

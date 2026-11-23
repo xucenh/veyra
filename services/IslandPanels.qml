@@ -23,7 +23,19 @@ Singleton {
     id: root
 
     readonly property var items: [
-        { id: "launcher", name: "launcher", file: "../Popups/LauncherPanel.qml" }
+        { id: "launcher", name: "launcher", file: "../Popups/LauncherPanel.qml" },
+        { id: "clipboard", name: "clipboard", file: "../Popups/ClipboardPanel.qml" },
+        { id: "media", name: "media player", file: "../Popups/MediaPanel.qml" },
+        { id: "network", name: "network", file: "../Popups/NetworkPanel.qml" },
+        { id: "bluetooth", name: "bluetooth", file: "../Popups/BluetoothPanel.qml" },
+        { id: "tray", name: "tray", file: "../Popups/TrayPanel.qml" },
+        { id: "calendar", name: "calendar", file: "../Popups/CalendarPanel.qml" },
+        { id: "wallpapers", name: "wallpapers", file: "../Popups/WallpaperPanel.qml" },
+        { id: "notifications", name: "notifications", file: "../Popups/NotificationPanel.qml" },
+        { id: "power", name: "power", file: "../Popups/PowerPanel.qml" },
+        { id: "controlcenter", name: "control center", file: "../Popups/ControlCenterPanel.qml" },
+        { id: "nightlight", name: "night light", file: "../Popups/NightLightPanel.qml" },
+        { id: "display", name: "display", file: "../Popups/DisplayPanel.qml" }
     ]
 
     readonly property var ids: items.map(i => i.id)

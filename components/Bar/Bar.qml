@@ -157,6 +157,29 @@ PanelWindow {
             activePanel: popupHost.activeName
             onActivated: (id) => bar.toggleHostPanel(BarWidgets.panelOf(id))
         }
+
+        // The island pill is empty (its zones list everything out) except for
+        // the clock, which sits dead center as the single resting glyph.
+        Clock {
+            visible: Settings.dynamicIslandMode
+            anchors.centerIn: parent
+            barHeight: Settings.barHeight
+            // Fades back in as the island panel finishes collapsing into the
+            // pill; the pill itself appears with the shrinking shell, so only
+            // the clock needs to ease in.
+            opacity: barPopup.covered ? 0 : 1
+            enabled: !barPopup.covered
+
+            Behavior on opacity {
+                enabled: Settings.animationsEnabled
+                NumberAnimation {
+                    duration: 180
+                    easing.type: Easing.OutCubic
+                }
+            }
+
+            onClicked: bar.toggleHostPanel(BarWidgets.panelOf("clock"))
+        }
     }
 
     // Quickshell's Region builds integer rectangles and rounds an item by up
