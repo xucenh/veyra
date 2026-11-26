@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Effects
 import QtQuick.Shapes
 import qs.services
+import qs.components.Popups
 
 // The bar pill: a plain Item hosted directly in the Bar PanelWindow (NOT a
 // window of its own). The pill MUST live in a layer-shell surface: the scroll
@@ -143,6 +144,13 @@ Item {
     // inset keeps the blur inside the surface; a sticky, full-width pill clips
     // it at the screen edge, where it is invisible anyway. Static here (the bar
     // never opens/closes), so no opacity/transform bindings.
+    //
+    // A plain rounded-rect shadow is correct only while every corner is convex.
+    // Once the pill attaches to the top edge (notchProgress > 0) its top
+    // corners are concave fillets, which RectangularShadow cannot express — it
+    // would keep a floating pill's rounded halo in the fillets. The shape path
+    // shadow takes over for the whole notch morph; at progress 0 both
+    // silhouettes are the ordinary rounded pill, so the handover is seamless.
     RectangularShadow {
         anchors {
             // Follows the pill (animated y), so the shadow does not snap when
@@ -152,8 +160,27 @@ Item {
             right: pill.right
         }
         visible: Settings.shadowsEnabled && !root.backgroundCovered
+            && root.notchProgress <= 0.001
         height: pill.height
         radius: root.radius
+        blur: Settings.shadowSoftness
+        spread: Settings.shadowSpread
+        offset: Qt.vector2d(Settings.shadowOffsetX, Settings.shadowOffsetY)
+        color: Qt.rgba(0, 0, 0, 0.4)
+    }
+
+    NotchShadow {
+        anchors {
+            top: pill.top
+            left: pill.left
+            right: pill.right
+        }
+        visible: Settings.shadowsEnabled && !root.backgroundCovered
+            && root.notchProgress > 0.001
+        height: pill.height
+        radius: root.radius
+        notchRadius: root.notchRadius
+        notchProgress: root.notchProgress
         blur: Settings.shadowSoftness
         spread: Settings.shadowSpread
         offset: Qt.vector2d(Settings.shadowOffsetX, Settings.shadowOffsetY)

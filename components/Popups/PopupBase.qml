@@ -632,8 +632,12 @@ PanelWindow {
         // Shadow at opacity 0 is invisible anyway; hiding the item lets Qt
         // drop its layer texture instead of keeping a blurred FBO per popup
         // surface for the whole session.
-        visible: Settings.shadowsEnabled && root.shellOpacity > 0.001 && !root.frozenOut
         readonly property real notchP: root.notchCapable ? root.notchProgress : 0
+        // A rounded rect cannot express the notch's CONCAVE top fillets (see
+        // NotchShadow below), so this shadow only owns the ordinary rounded
+        // shell; the shape shadow takes over for the whole notch morph.
+        visible: Settings.shadowsEnabled && root.shellOpacity > 0.001
+            && !root.frozenOut && notchP <= 0.001
         // Same geometry as ever; only the top corners follow the notch so the
         // shadow does not stay rounded behind the squared top edge.
         width: shell.width
@@ -646,6 +650,36 @@ PanelWindow {
         radius: root.radius
         topLeftRadius: root.radius * (1 - notchP)
         topRightRadius: root.radius * (1 - notchP)
+        blur: Settings.shadowSoftness
+        spread: Settings.shadowSpread
+        offset: Qt.vector2d(Settings.shadowOffsetX, Settings.shadowOffsetY)
+        color: Qt.rgba(0, 0, 0, 0.4)
+    }
+
+    // Notch-aware shadow (island shell only). While the island is attached to
+    // the screen edge its top corners are concave fillets; NotchShadow blurs
+    // the exact same outline path the notchShell fills, so the halo follows the
+    // attach shape instead of a floating panel's rounded corners. At progress 0
+    // both silhouettes are the ordinary rounded shell, so the handover is
+    // seamless.
+    NotchShadow {
+        anchors {
+            top: parent.top
+            horizontalCenter: parent.horizontalCenter
+            topMargin: root.shellTopMargin
+        }
+        visible: Settings.shadowsEnabled && root.shellOpacity > 0.001
+            && !root.frozenOut && root.notchCapable && root.notchProgress > 0.001
+        width: shell.width
+        height: shell.height
+        opacity: root.shellOpacity
+        transform: Translate {
+            x: root.shellShiftX
+            y: root.slideOffset
+        }
+        radius: root.shellRadius
+        notchRadius: root.notchRadius
+        notchProgress: root.notchProgress
         blur: Settings.shadowSoftness
         spread: Settings.shadowSpread
         offset: Qt.vector2d(Settings.shadowOffsetX, Settings.shadowOffsetY)
