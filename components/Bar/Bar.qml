@@ -133,8 +133,13 @@ PanelWindow {
         panelWidth: bar.width
         // The island host draws the same rect/colour from its own surface while
         // it is on screen; the pill steps aside so the fill is not composited
-        // twice (and its blur is dropped below).
+        // twice (and its blur is dropped below). `covered` hides the content at
+        // once; `backgroundCovered` keeps the fill/border/shadow up until the
+        // island's first frame is actually on screen — on the very first open
+        // the lazily mapped surface took longer than the state flip, so hiding
+        // the whole pill immediately made the island appear to flash.
         covered: islandHost.covered
+        backgroundCovered: islandHost.covered && islandHost.presented
 
         // The three zones render Settings.barLeft/barCenter/barRight in order.
         // Widgets not listed there do not exist at all (BarWidget is a Loader),

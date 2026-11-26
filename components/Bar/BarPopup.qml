@@ -124,9 +124,13 @@ Item {
 
     // Pill visibility. The island host draws a panel over this exact rect while
     // it is on screen (`covered`), and both surfaces paint the same translucent
-    // color — compositing them twice would darken the island. The Bar hides the
-    // pill (and its blur) for that window.
+    // color — compositing them twice would darken the island. `covered` is the
+    // moment the island TAKES OVER (content hides, input stops); the fill,
+    // border and shadow follow `backgroundCovered`, which may stay false a
+    // frame longer so this surface never goes blank before the island's first
+    // frame is actually on screen (see IslandHost.presented).
     property bool covered: false
+    property bool backgroundCovered: false
     // Mapping base for PopupBase seat math: covers the pill, so x coordinates
     // measured here equal panel-local ones.
     readonly property alias contentBase: foreground
@@ -147,7 +151,7 @@ Item {
             left: pill.left
             right: pill.right
         }
-        visible: Settings.shadowsEnabled && !root.covered
+        visible: Settings.shadowsEnabled && !root.backgroundCovered
         height: pill.height
         radius: root.radius
         blur: Settings.shadowSoftness
@@ -169,7 +173,7 @@ Item {
         width: root.settledWidth
         height: root.settledHeight
         // The island host draws the panel over this rect (see `covered`).
-        opacity: root.covered ? 0 : 1
+        opacity: root.backgroundCovered ? 0 : 1
 
         // Floating/sticky + bar-height changes ease the pill instead of
         // snapping (PopupBase shell method). Gated on `ready` so the startup
@@ -373,7 +377,7 @@ Item {
     BarBorder {
         anchors.fill: pill
         radius: root.radius
-        visible: !root.covered
+        visible: !root.backgroundCovered
         thickness: (root.island || Settings.barFloating) ? 0 : Settings.barBorder
         color: Settings.borderColor
         sides: root.sideInset > 0

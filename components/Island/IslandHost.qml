@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import Quickshell
 import Quickshell.Wayland
 import qs.services
@@ -108,6 +109,30 @@ PopupBase {
     // translucent rect, and compositing both would darken the island.
     readonly property bool covered: root.isOpen || root.closing
 
+    // True once this surface has actually swapped a frame. The surface maps
+    // lazily, so on the very FIRST open the backing window has to be created
+    // and its first frame compiled/presented while the bar pill has already
+    // stepped aside (see BarPopup.covered) — which read as the island flashing:
+    // the pill vanished, then the island appeared. The bar keeps drawing the
+    // identical pill rect until this lands; every later open reuses the mapped
+    // surface and hides the pill immediately.
+    property bool presented: false
+
+    Item {
+        id: windowProbe
+        // Attached property: becomes the island's QQuickWindow once this item
+        // is attached to it, and notifies on that change.
+        readonly property var win: Window.window
+    }
+
+    Connections {
+        target: windowProbe.win
+        function onFrameSwapped() {
+            if (root.covered)
+                root.presented = true;
+        }
+    }
+
     // Panels currently instantiated. One keep-alive loader per registry row
     // (built from the Repeater below), so a swap can keep the outgoing panel
     // alive while the incoming one fades in. Cleared as soon as the close
@@ -131,12 +156,34 @@ PopupBase {
         }
     }
 
-    // Small head start so the shell has begun unfolding before the content
-    // appears; content under a still pill-sized shell reads as a jump-cut.
+    // The OSD keeps the pill's own size, so there is no grow-out for the shared
+    // content fade to ride on: it owns its fade instead. Kept separate from
+    // contentOpacity so the row still fades when the island is already on
+    // screen (a toast handing back, a reopen mid-shrink) and so the close fade
+    // runs while the shell is still shrinking into the pill.
+    property real osdOpacity: 0
+    Behavior on osdOpacity {
+        enabled: Settings.animationsEnabled
+        NumberAnimation {
+            duration: 180
+            easing.type: Easing.OutCubic
+        }
+    }
+
+    // Staged crossfade with the resting pill content (clock, battery, dots in
+    // Bar.qml all fade over 180 ms): the island content only starts fading in
+    // once that fade-out has finished, so the two never overlap. Closing runs
+    // the reverse — island content fades out during the shrink, the resting
+    // content fades back in when the island settles.
+    readonly property int restContentFade: 180
     Timer {
         id: contentFadeIn
-        interval: Settings.animationsEnabled ? 60 : 0
-        onTriggered: root.contentOpacity = 1
+        interval: Settings.animationsEnabled ? root.restContentFade : 0
+        onTriggered: {
+            root.contentOpacity = 1;
+            if (root.osdShown)
+                root.osdOpacity = 1;
+        }
     }
 
     function ensureLoaded(name: string) {
@@ -197,14 +244,15 @@ PopupBase {
     OsdContent {
         id: osdContent
         barHeight: root.barHeight
-        // Keyed on activeName (not osdShown) so the item stays mounted while
-        // contentOpacity fades out; it unmounts when the fade lands.
-        visible: root.activeName === root.osdId && root.contentOpacity > 0.001
+        // Mounted for the whole open/close transition (the shell shrink is the
+        // rest of the close motion); the OPACITY is the fade, so visibility
+        // never depends on the fade's current value.
+        visible: root.activeName === root.osdId && (root.isOpen || root.closing)
         width: root.pillWidth
         height: root.pillHeight
         x: Math.round((parent.width - width) / 2)
         y: 0
-        opacity: root.contentOpacity
+        opacity: root.osdOpacity
     }
 
     function loaderFor(name: string): var {
@@ -290,8 +338,12 @@ PopupBase {
     function showOsd(): bool {
         if ((root.isOpen || root.closing) && root.activeName !== root.osdId)
             return false;
-        if (root.isOpen && root.activeName === root.osdId)
-            return true;   // already up: the level/value bindings just update
+        if (root.isOpen && root.activeName === root.osdId) {
+            // Already up: only the level/value bindings change. Re-assert the
+            // fade target so a level tick never leaves the row dark.
+            root.osdOpacity = 1;
+            return true;
+        }
         root.activeName = root.osdId;
         root.openInternal();
         return true;
@@ -409,6 +461,14 @@ PopupBase {
             root.openPanel(name);
     }
 
+    // The OSD can lose the island without a close (a toast or a user panel
+    // takes it over): fade the row out in place instead of leaving it on top of
+    // the new content.
+    onActiveNameChanged: {
+        if (root.activeName !== root.osdId)
+            root.osdOpacity = 0;
+    }
+
     // Same routing contract as PopupHost, with one difference: the CONTENT is
     // deactivated on closeSettled, not here. Deactivating at close-start would
     // empty the panel (launcher rows, list model) while it is still visibly
@@ -421,6 +481,11 @@ PopupBase {
         if (root.isOpen) {
             // Content appears only after the shell has started growing out.
             root.contentOpacity = 0;
+            // The OSD has no grow-out to wait for (it is the pill's own size):
+            // its fade starts only after the resting pill content has finished
+            // fading out (see contentFadeIn), so open is the exact reverse of
+            // the close — one fade at a time, never both at once.
+            root.osdOpacity = 0;
             contentFadeIn.restart();
             // A toast / OSD is not a user panel: no focus, no Panels bookkeeping.
             if (root.focusless)
@@ -442,6 +507,8 @@ PopupBase {
         contentFadeIn.stop();
         root.finalizeFade();
         root.contentOpacity = 0;
+        // The OSD fades out while the shell shrinks back into the pill.
+        root.osdOpacity = 0;
         // Only a real panel owns the Panels state; dismissing a toast or the OSD
         // must not close a panel opened on another output.
         if (!root.focusless) {
