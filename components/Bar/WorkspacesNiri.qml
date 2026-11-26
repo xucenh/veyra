@@ -1,6 +1,7 @@
 import QtQuick
 
 import qs.services
+import qs.components.Island
 
 // Niri workspace data for one bar, projected into plain `entries` for the
 // compositor-agnostic WorkspaceStrip. Loaded only under a niri session (see
@@ -19,9 +20,12 @@ Item {
     // the geometry comes in as a plain property the Loader binds afterwards.
     property int barHeight: Settings.barHeight
     property var screen: null
+    // Island mode: same plain `entries`, minimal dot visual (see Workspaces.qml).
+    property bool minimal: false
+    property real availableWidth: 0
 
-    implicitWidth: strip.implicitWidth
-    implicitHeight: strip.implicitHeight
+    implicitWidth: stripLoader.item ? stripLoader.item.implicitWidth : 0
+    implicitHeight: stripLoader.item ? stripLoader.item.implicitHeight : root.barHeight
 
     // niri reports Wayland output names, matching Quickshell.screens[].name.
     readonly property string monitorName: root.screen ? String(root.screen.name) : ""
@@ -106,11 +110,29 @@ Item {
             console.log("niri: focus workspace failed: " + result.error);
     }
 
-    WorkspaceStrip {
-        id: strip
-        anchors.fill: parent
-        barHeight: root.barHeight
-        entries: root.entries
-        onActivated: (key) => root.activate(key)
+    // One visual at a time: the bar's pill strip or the island's minimal dots,
+    // both driven by the SAME `entries` and click handler.
+    Loader {
+        id: stripLoader
+        sourceComponent: root.minimal ? islandStripComponent : barStripComponent
+    }
+
+    Component {
+        id: barStripComponent
+        WorkspaceStrip {
+            barHeight: root.barHeight
+            entries: root.entries
+            onActivated: (key) => root.activate(key)
+        }
+    }
+
+    Component {
+        id: islandStripComponent
+        IslandWorkspaces {
+            barHeight: root.barHeight
+            entries: root.entries
+            availableWidth: root.availableWidth
+            onActivated: (key) => root.activate(key)
+        }
     }
 }

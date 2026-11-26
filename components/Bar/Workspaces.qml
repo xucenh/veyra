@@ -16,6 +16,12 @@ Loader {
 
     required property int barHeight
     property var screen: null
+    // Island mode renders the minimal dot strip (components/Island/
+    // IslandWorkspaces.qml) instead of the bar's pill strip. Same backend, same
+    // plain `entries`; only the visual switches.
+    property bool minimal: false
+    // Width the island grants the minimal strip (ignored by the bar visual).
+    property real availableWidth: 0
 
     source: Session.isNiri ? "WorkspacesNiri.qml" : "WorkspacesHyprland.qml"
 
@@ -27,5 +33,7 @@ Loader {
         // item null) when it finds one.
         root.item.screen = Qt.binding(() => root.screen);
         root.item.barHeight = Qt.binding(() => root.barHeight);
+        root.item.minimal = Qt.binding(() => root.minimal);
+        root.item.availableWidth = Qt.binding(() => root.availableWidth);
     }
 }

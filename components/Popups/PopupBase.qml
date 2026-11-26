@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import QtQuick.Effects
+import QtQuick.Shapes
 import qs.services
 
 // Shared popup surface: a PanelWindow on WlrLayer.Overlay. The layer is OURS —
@@ -64,6 +65,27 @@ PanelWindow {
         }
     }
     property real popInOffset: barGap
+
+    // ── notch attach (opt-in: the dynamic island shell) ──────────────────
+    // When `notchCapable`, the shell background is drawn by a Shape instead of
+    // the Rectangle (which stays for geometry/clipping/content only). The Shape
+    // can overhang the body rect, so the panel follows the island pill's shape:
+    // its top edge widens by `notchRadius` per side and joins the screen edge
+    // with the same concave fillet when `notchProgress` is 1 (island flush),
+    // while the border and fill keep the exact same colours/widths. At
+    // progress 0 the path is the ordinary rounded panel, so a floating island
+    // (gap > 0) is unchanged.
+    property bool notchCapable: false
+    property real notchRadius: 0
+    property real notchProgress: 0
+    readonly property bool notchDrawn: root.notchCapable
+    Behavior on notchProgress {
+        enabled: Settings.animationsEnabled
+        NumberAnimation {
+            duration: 260
+            easing.type: Easing.OutCubic
+        }
+    }
 
     // ── grow-out-of-a-seed open (opt-in) ─────────────────────────────────
     // A surface can map at an existing small rect and ease to the content size
@@ -497,16 +519,34 @@ PanelWindow {
         onTriggered: {
             root.closing = false;
             root.closeSettled();
-            // The blur-region removal (isOpen -> false nulls
-            // BackgroundEffect.blurRegion) is Wayland surface state and only
-            // lands on the NEXT commit. If the last animation frame wins that
-            // race the compositor can keep the old blur behind an otherwise
-            // transparent surface — a ghost blur left on screen — and the next
-            // open can flash that stale full-size buffer for a frame before the
-            // fresh frame arrives. Flipping updatesEnabled forces one more
-            // committed frame after everything has settled.
-            root.updatesEnabled = false;
-            Qt.callLater(() => { root.updatesEnabled = true; });
+            // BackgroundEffect.blurRegion is Wayland surface state and only
+            // lands on the next committed buffer. If the last animation frame
+            // wins that race, the compositor keeps the old blur behind a now
+            // transparent surface — the ghost blur. QQuickWindow::update()
+            // forces a repaint regardless of scene-graph changes; do it now and
+            // once more a frame later, so the final (blur-cleared, fully
+            // transparent) state is definitely committed.
+            //
+            // NOTE: there is no `Window.updatesEnabled` in Qt Quick — using it
+            // here previously was a silent no-op (and a QML warning), which is
+            // why the ghost still showed up.
+            root.update();
+            if (root.contentItem)
+                root.contentItem.update();
+            settleFrame.restart();
+        }
+    }
+
+    // Second forced repaint shortly after the close settles (see closeTimer):
+    // some compositors apply a removed background-effect region only when the
+    // surface is drawn again, so make sure one more frame is presented.
+    Timer {
+        id: settleFrame
+        interval: 32
+        onTriggered: {
+            root.update();
+            if (root.contentItem)
+                root.contentItem.update();
         }
     }
 
@@ -593,6 +633,9 @@ PanelWindow {
         // drop its layer texture instead of keeping a blurred FBO per popup
         // surface for the whole session.
         visible: Settings.shadowsEnabled && root.shellOpacity > 0.001 && !root.frozenOut
+        readonly property real notchP: root.notchCapable ? root.notchProgress : 0
+        // Same geometry as ever; only the top corners follow the notch so the
+        // shadow does not stay rounded behind the squared top edge.
         width: shell.width
         height: shell.height
         opacity: root.shellOpacity
@@ -601,10 +644,183 @@ PanelWindow {
             y: root.slideOffset
         }
         radius: root.radius
+        topLeftRadius: root.radius * (1 - notchP)
+        topRightRadius: root.radius * (1 - notchP)
         blur: Settings.shadowSoftness
         spread: Settings.shadowSpread
         offset: Qt.vector2d(Settings.shadowOffsetX, Settings.shadowOffsetY)
         color: Qt.rgba(0, 0, 0, 0.4)
+    }
+
+    // Notch-shaped shell background (island only; see notchCapable). Draws the
+    // exact same outline as the resting island pill, so a panel opened inside
+    // the island keeps the attach shape — including when the island has a gap
+    // (progress 0 = plain rounded panel). Sits behind the shell, which keeps its
+    // geometry/clipping/content but drops its own fill and border while this is
+    // drawing (compositing both translucent fills would darken the island).
+    Shape {
+        id: notchShell
+        visible: root.notchDrawn && root.shellOpacity > 0.001 && !root.frozenOut
+        opacity: root.shellOpacity
+        anchors {
+            top: parent.top
+            horizontalCenter: parent.horizontalCenter
+            topMargin: root.shellTopMargin
+        }
+        // Wider/taller than the body: the top overhang plus centred-stroke
+        // headroom. Centered on the same axis as the shell.
+        width: shell.width + 2 * (root.notchRadius + 4)
+        height: shell.height + (root.notchRadius + 4)
+        transform: Translate {
+            x: root.shellShiftX
+            y: root.slideOffset
+        }
+        preferredRendererType: Shape.CurveRenderer
+
+        readonly property real ox: root.notchRadius + 4
+        readonly property real w: Math.max(0.001, shell.width)
+        readonly property real h: Math.max(0.001, shell.height)
+        // Rectangle clamps a radius to half the smaller side; mirror that so a
+        // short/narrow panel cannot turn its bottom corners inside out.
+        readonly property real r: Math.max(0.001,
+            Math.min(root.shellRadius, shell.width / 2, shell.height / 2))
+        readonly property real cornerH: r
+            - root.notchProgress * (r - root.notchRadius)
+        readonly property real cornerK: cornerH * 0.5523
+        readonly property real cornerS: -1 + 2 * root.notchProgress
+        readonly property real cornerL: r
+            - root.notchProgress * (r + root.notchRadius)
+        readonly property real cornerR: w - r
+            + root.notchProgress * (r + root.notchRadius)
+
+        // Fill only; the border is stroked by the paths below so the top edge
+        // can be dropped while the island is attached.
+        ShapePath {
+            fillColor: Settings.surface(root.contentColor)
+            strokeWidth: 0
+
+            startX: notchShell.ox + notchShell.cornerL
+            startY: 0
+            PathLine {
+                x: notchShell.ox + notchShell.cornerR
+                y: 0
+            }
+            PathCubic {
+                x: notchShell.ox + notchShell.w
+                y: notchShell.cornerH
+                control1X: notchShell.ox + notchShell.cornerR
+                    - notchShell.cornerS * notchShell.cornerK
+                control1Y: 0
+                control2X: notchShell.ox + notchShell.w
+                control2Y: notchShell.cornerH - notchShell.cornerK
+            }
+            PathLine {
+                x: notchShell.ox + notchShell.w
+                y: notchShell.h - notchShell.r
+            }
+            PathArc {
+                x: notchShell.ox + notchShell.w - notchShell.r
+                y: notchShell.h
+                radiusX: notchShell.r
+                radiusY: notchShell.r
+                direction: PathArc.Clockwise
+            }
+            PathLine {
+                x: notchShell.ox + notchShell.r
+                y: notchShell.h
+            }
+            PathArc {
+                x: notchShell.ox
+                y: notchShell.h - notchShell.r
+                radiusX: notchShell.r
+                radiusY: notchShell.r
+                direction: PathArc.Clockwise
+            }
+            PathLine {
+                x: notchShell.ox
+                y: notchShell.cornerH
+            }
+            PathCubic {
+                x: notchShell.ox + notchShell.cornerL
+                y: 0
+                control1X: notchShell.ox
+                control1Y: notchShell.cornerH - notchShell.cornerK
+                control2X: notchShell.ox + notchShell.cornerL
+                    + notchShell.cornerS * notchShell.cornerK
+                control2Y: 0
+            }
+        }
+
+        // Perimeter border, without the top edge.
+        ShapePath {
+            fillColor: "transparent"
+            strokeColor: root.contentBorderColor
+            strokeWidth: root.contentBorderWidth
+
+            startX: notchShell.ox + notchShell.cornerR
+            startY: 0
+            PathCubic {
+                x: notchShell.ox + notchShell.w
+                y: notchShell.cornerH
+                control1X: notchShell.ox + notchShell.cornerR
+                    - notchShell.cornerS * notchShell.cornerK
+                control1Y: 0
+                control2X: notchShell.ox + notchShell.w
+                control2Y: notchShell.cornerH - notchShell.cornerK
+            }
+            PathLine {
+                x: notchShell.ox + notchShell.w
+                y: notchShell.h - notchShell.r
+            }
+            PathArc {
+                x: notchShell.ox + notchShell.w - notchShell.r
+                y: notchShell.h
+                radiusX: notchShell.r
+                radiusY: notchShell.r
+                direction: PathArc.Clockwise
+            }
+            PathLine {
+                x: notchShell.ox + notchShell.r
+                y: notchShell.h
+            }
+            PathArc {
+                x: notchShell.ox
+                y: notchShell.h - notchShell.r
+                radiusX: notchShell.r
+                radiusY: notchShell.r
+                direction: PathArc.Clockwise
+            }
+            PathLine {
+                x: notchShell.ox
+                y: notchShell.cornerH
+            }
+            PathCubic {
+                x: notchShell.ox + notchShell.cornerL
+                y: 0
+                control1X: notchShell.ox
+                control1Y: notchShell.cornerH - notchShell.cornerK
+                control2X: notchShell.ox + notchShell.cornerL
+                    + notchShell.cornerS * notchShell.cornerK
+                control2Y: 0
+            }
+        }
+
+        // Top edge border: present for a floating island (gap > 0) and faded
+        // out as the island attaches to the screen edge.
+        ShapePath {
+            fillColor: "transparent"
+            strokeWidth: root.contentBorderWidth
+            strokeColor: Qt.rgba(root.contentBorderColor.r,
+                root.contentBorderColor.g, root.contentBorderColor.b,
+                root.contentBorderColor.a * (1 - root.notchProgress))
+
+            startX: notchShell.ox + notchShell.cornerL
+            startY: 0
+            PathLine {
+                x: notchShell.ox + notchShell.cornerR
+                y: 0
+            }
+        }
     }
 
     Rectangle {
@@ -629,12 +845,15 @@ PanelWindow {
             x: root.shellShiftX
             y: root.slideOffset
         }
-        color: Settings.surface(root.contentColor)
+        // The notch Shape draws the fill and border when notchCapable; this
+        // Rectangle then only carries geometry, clipping and content.
+        color: root.notchDrawn ? "transparent"
+            : Settings.surface(root.contentColor)
         // Animated corner radius: a seeded open starts on the seed's radius and
         // eases to the panel's, so the pill's round corners relax into the
         // panel's shape instead of snapping.
         radius: root.shellRadius
-        border.width: root.contentBorderWidth
+        border.width: root.notchDrawn ? 0 : root.contentBorderWidth
         border.color: root.contentBorderColor
 
         // Swallow clicks on the panel's own area (background, padding, empty
@@ -695,6 +914,9 @@ PanelWindow {
     Item {
         id: blurProbe
         readonly property int inset: 2
+        // Notch overhang (island shell only): the top edge widens each side.
+        readonly property real overhang: root.notchCapable
+            ? root.notchRadius * root.notchProgress : 0
         x: shell.x + root.shellShiftX + inset
         y: shell.y + root.slideOffset + inset
         width: Math.max(0, shell.width - inset * 2)
@@ -704,13 +926,49 @@ PanelWindow {
     Region {
         id: blurRegion
         item: blurProbe
-        radius: Math.max(0, Math.round(root.radius) - blurProbe.inset)
+        readonly property real notchP: root.notchCapable ? root.notchProgress : 0
+        readonly property int baseRadius: Math.max(0,
+            Math.round(root.radius) - blurProbe.inset)
+        radius: baseRadius
+        // Notch mode squares the shell's top corners; the blur must follow, or
+        // the see-through corners show a sharp (unblurred) background and look
+        // more opaque than the rest of the island.
+        topLeftRadius: Math.round(baseRadius * (1 - notchP))
+        topRightRadius: Math.round(baseRadius * (1 - notchP))
+
+        // Cover the concave overhang (outside the body rect) with a short
+        // strip as tall as the fillet, inset like the body.
+        Region {
+            readonly property int pad: blurProbe.inset + Math.round(blurProbe.overhang)
+            x: -pad
+            y: -blurProbe.inset
+            width: pad
+            height: Math.max(0, Math.round(blurProbe.overhang))
+        }
+        Region {
+            readonly property int pad: blurProbe.inset + Math.round(blurProbe.overhang)
+            x: blurProbe.width
+            y: -blurProbe.inset
+            width: pad
+            height: Math.max(0, Math.round(blurProbe.overhang))
+        }
     }
 
     // Background blur behind the visible panel (ext-background-effect-v1), on
     // the SAME switch as the compositor's window blur. Removed while the panel
     // is closed or hidden (surfaces stay mapped), so an idle popup asks the
     // compositor for nothing.
-    BackgroundEffect.blurRegion: (Settings.shellBlur && root.isOpen
-        && !root.frozenOut) ? blurRegion : null
+    //
+    // Keep it during a seeded CLOSE: the island shell is still shrinking into
+    // the pill, and letting the region follow it serves two purposes. Visually
+    // the blur now leaves with the panel instead of cutting out at close-start.
+    // More importantly, ext-background-effect state is only committed with a
+    // frame, and removing a full-panel region in the SAME commit that ends the
+    // animation leaves the compositor's already-blurred output un-invalidated
+    // ~40% of the time (a frozen blur rectangle where the panel was). Updating
+    // the region every shrink frame keeps it in sync and the final removal only
+    // has to clear a pill-sized area — which the bar's own pill blur covers.
+    BackgroundEffect.blurRegion: (Settings.shellBlur
+        && (root.isOpen || root.closing) && !root.frozenOut)
+        ? blurRegion : null
 }

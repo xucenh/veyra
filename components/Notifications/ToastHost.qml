@@ -45,6 +45,12 @@ PanelWindow {
     readonly property int barHeight: Settings.barHeight
     readonly property int gap: Notifications.toastGap
 
+    // In dynamic island mode the newest toast is drawn inside the island
+    // (IslandHost) instead of this stacked surface. The host stays idle: no
+    // column, no input mask, no blur, and it is never armed, so an island-only
+    // session never pays for this extra QQuickWindow.
+    readonly property bool islandMode: Settings.dynamicIslandMode
+
     // Screen-space list, newest first — the same order as the model.
     readonly property var shown: Notifications.shownToast
 
@@ -61,6 +67,8 @@ PanelWindow {
     }
 
     readonly property int contentHeight: {
+        if (root.islandMode)
+            return 0;
         let h = 0;
         for (let k = 0; k < root.shown.length; k++) {
             h += root.slotHeight(k);
@@ -87,8 +95,9 @@ PanelWindow {
         onTriggered: root.displayHeight = root.contentHeight
     }
 
-    // Queue non-empty (newest first). Only gates the MASK — see above.
-    readonly property bool showing: Notifications.toastModel.length > 0
+    // Queue non-empty (newest first) and not delegated to the island. Only
+    // gates the MASK — see above.
+    readonly property bool showing: !root.islandMode && Notifications.toastModel.length > 0
 
     // Card items by index, for the per-card compositor blur regions further
     // down. The host owns ONE layer surface, but the compositor can blur any
@@ -147,7 +156,11 @@ PanelWindow {
     // the hazard, the first map is not). A strip that is empty for hours must
     // not add a QQuickWindow + GL context to the boot surface set.
     property bool armed: false
-    onShownChanged: if (shown.length > 0) armed = true
+    onShownChanged: if (shown.length > 0 && !root.islandMode) armed = true
+    // Leaving island mode while a toast is still on screen must hand it back to
+    // this stack; without this it would never arm (the island produced it, no
+    // `shown` change happened).
+    onIslandModeChanged: if (!root.islandMode && root.shown.length > 0) root.armed = true
 
     visible: root.armed
 
@@ -200,8 +213,8 @@ PanelWindow {
 
     Item {
         id: column
-        width: 400
-        visible: !Screenshot.regionActive
+        width: Notifications.toastWidth
+        visible: !Screenshot.regionActive && !root.islandMode
         anchors.top: parent.top
         anchors.horizontalCenter: parent.horizontalCenter
         height: root.contentHeight
@@ -209,9 +222,10 @@ PanelWindow {
         Repeater {
             // ScriptModel + objectProp keeps existing delegates alive when the
             // queue changes, so the slide animations run instead of everything
-            // being torn down and rebuilt.
+            // being torn down and rebuilt. In island mode the stack is empty
+            // (IslandHost draws the one toast instead), so no delegate exists.
             model: ScriptModel {
-                values: Notifications.shownToast.map(e => ({ uid: e.uid, entry: e }))
+                values: root.islandMode ? [] : Notifications.shownToast.map(e => ({ uid: e.uid, entry: e }))
                 objectProp: "uid"
             }
 
@@ -284,8 +298,8 @@ PanelWindow {
     // QML. One rounded region per card (Notifications.maxToasts = 3), each
     // following the card's animated y/opacity, so the blur is exactly under
     // the card and not a painted column behind the gaps.
-    BackgroundEffect.blurRegion: (Settings.shellBlur && root.shown.length > 0
-        && !Screenshot.regionActive) ? toastBlurRegion : null
+    BackgroundEffect.blurRegion: (Settings.shellBlur && !root.islandMode
+        && root.shown.length > 0 && !Screenshot.regionActive) ? toastBlurRegion : null
 
     Item {
         id: toastBlurProbe0

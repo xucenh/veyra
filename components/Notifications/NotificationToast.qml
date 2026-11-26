@@ -15,6 +15,11 @@ Item {
 
     required property var entry
 
+    // Flat: draw only the content, no card background/border/rounding. The
+    // dynamic island uses this so the shell supplies the island's own surface
+    // colour and notch curves instead of the toast's card styling.
+    property bool flat: false
+
     // One source of truth for this card's height: content + padding, floored
     // so a notification with no body still looks like a card.
     readonly property real targetHeight: Math.max(content.implicitHeight + 22, 56)
@@ -40,9 +45,9 @@ Item {
         // Host sizes this from `entry.cardHeight`; falls back to the measured
         // content height when the card is not yet in a layout.
         height: root.height > 0 ? root.height : root.targetHeight
-        radius: Radii.fixed(24)
-        color: Settings.surface(Colors.surface_container_high)
-        border.width: Settings.border
+        radius: root.flat ? 0 : Radii.fixed(24)
+        color: root.flat ? "transparent" : Settings.surface(Colors.surface_container_high)
+        border.width: root.flat ? 0 : Settings.border
         border.color: root.entry && root.entry.isCritical ? Colors.error : Settings.borderColor
         clip: true
 

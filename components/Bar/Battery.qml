@@ -9,6 +9,10 @@ Item {
 
     required property int barHeight
     property bool open: false
+    // Island mode shows the bare glyph: the resting pill is too narrow for the
+    // percentage, so the label becomes optional (a hidden Row child is skipped
+    // by the layout, so the item shrinks to the icon).
+    property bool showLabel: true
 
     signal clicked
 
@@ -63,6 +67,7 @@ Item {
 
         Text {
             anchors.verticalCenter: parent.verticalCenter
+            visible: root.showLabel
             text: Math.round(root.percentage) + "%"
             color: root.tint
             font.family: Fonts.fixed

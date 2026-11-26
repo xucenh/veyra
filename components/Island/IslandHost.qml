@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Wayland
 import qs.services
 import qs.components.Popups
+import qs.components.Notifications
 
 // The dynamic island's shared popup surface. ONE PanelWindow per bar that hosts
 // whichever island panel is open, expanding out of the bar's island PILL and
@@ -28,6 +29,36 @@ PopupBase {
     // Registry id of the shown panel ("" = none). Set by openPanel(); kept
     // after close so a reopen can restore instantly.
     property string activeName: ""
+
+    // ── island toast ─────────────────────────────────────────────────────
+    // The newest notification toast doubles as a pseudo-panel: it uses the same
+    // seeded growth, resize ease and notch curves, but lives OUTSIDE the
+    // IslandPanels registry (so user routing can never open it) and never takes
+    // keyboard focus. Only the latest toast is shown — Notifications.maxToasts
+    // drops to 1 in island mode, and Bar.qml feeds the queue head here.
+    readonly property string toastId: "__toast"
+    property var toastEntry: null
+    readonly property bool toastShown: root.activeName === root.toastId && root.toastEntry !== null
+    readonly property real toastWidth: Notifications.toastWidth
+
+    // ── island OSD ───────────────────────────────────────────────────────
+    // Volume / microphone / brightness, a pseudo-panel like the toast. It MUST
+    // live here rather than in the bar pill: the pill is drawn in the bar's
+    // Top-layer surface, which fullscreen windows cover, so an OSD inside it
+    // disappeared behind them. This surface is Overlay-layer like every island
+    // panel, so the OSD now pops over fullscreen exactly as the launcher does —
+    // and collapses back into the pill when it hides. It keeps the pill's own
+    // size, so the seeded shell grows straight out of the resting island.
+    readonly property string osdId: "__osd"
+    readonly property bool osdShown: root.activeName === root.osdId
+
+    // Neither pseudo-panel may take typing focus: a toast must not interrupt
+    // typing, and the standalone OsdPopup has focusGrab false as well. The grab
+    // follows whatever is showing — a binding, not an imperative set, so opening
+    // a real panel over one restores it by itself.
+    readonly property bool focusless: root.activeName === root.toastId
+        || root.activeName === root.osdId
+    focusGrab: !root.focusless
 
     // The bar's island pill rect, the seed for every open. Both come from
     // Settings, which is also what BarPopup draws from — they can never drift.
@@ -60,6 +91,17 @@ PopupBase {
     // grow out of), not the global panel/window width every normal popup uses
     // (PopupBase's default).
     contentBorderWidth: Settings.barBorder
+
+    // The island's shell follows the resting pill's shape: when the island is
+    // flush with the screen top (top gap 0) its top edge widens by the same
+    // notch radius and joins the edge with the same concave fillet, with the
+    // bar's border style/width untouched. With a gap it eases back to the
+    // ordinary rounded panel. `notchProgress` is a binding (not an imperative
+    // seed) so it is also correct on the very first open after a restart.
+    notchCapable: true
+    notchRadius: Radii.fixed(Math.round(root.barHeight * 0.64))
+    readonly property bool notchFlush: Settings.islandTopInset <= 0 && Settings.effectiveRoundness > 0
+    notchProgress: root.notchFlush ? 1 : 0
 
     // True while the shell is on screen (growing, up, or shrinking back). The
     // bar hides its pill and its blur while this holds: the two draw the same
@@ -130,6 +172,41 @@ PopupBase {
         }
     }
 
+    // The toast content. Same card the standalone host shows, but flat (no
+    // background/border — the island shell supplies its own surface and notch
+    // curves) and sized to `toastWidth` x the measured card height, so the
+    // shell RESIZES to it. Fixed width so the content does not reflow while the
+    // shell eases wider; it is centered and clipped during the grow.
+    NotificationToast {
+        id: toastCard
+        visible: root.toastShown
+        entry: root.toastEntry
+        flat: true
+        width: root.toastWidth
+        height: root.toastEntry ? root.toastEntry.cardHeight : 0
+        x: Math.round((parent.width - width) / 2)
+        y: 0
+        opacity: root.contentOpacity
+    }
+
+    // The OSD content. It deliberately does NOT size the shell: the island keeps
+    // the resting pill's width/height, so the OSD appears inside the pill it
+    // grew out of (exactly the look it had when it was drawn in Bar.qml) — the
+    // only difference is the SURFACE it now lives on, which is Overlay-layer and
+    // therefore above fullscreen windows.
+    OsdContent {
+        id: osdContent
+        barHeight: root.barHeight
+        // Keyed on activeName (not osdShown) so the item stays mounted while
+        // contentOpacity fades out; it unmounts when the fade lands.
+        visible: root.activeName === root.osdId && root.contentOpacity > 0.001
+        width: root.pillWidth
+        height: root.pillHeight
+        x: Math.round((parent.width - width) / 2)
+        y: 0
+        opacity: root.contentOpacity
+    }
+
     function loaderFor(name: string): var {
         for (let i = 0; i < panelRepeater.count; i++) {
             const loader = panelRepeater.itemAt(i);
@@ -144,8 +221,12 @@ PopupBase {
         return loader ? loader.item : null;
     }
 
-    contentWidth: root.currentItem ? root.currentItem.contentWidth : 0
-    contentHeight: root.currentItem ? root.currentItem.contentHeight : 0
+    contentWidth: root.toastShown ? root.toastWidth
+        : (root.osdShown ? root.pillWidth
+        : (root.currentItem ? root.currentItem.contentWidth : 0))
+    contentHeight: root.toastShown ? (root.toastEntry ? root.toastEntry.cardHeight : 0)
+        : (root.osdShown ? root.pillHeight
+        : (root.currentItem ? root.currentItem.contentHeight : 0))
 
     onBarHeightChanged: {
         for (let i = 0; i < panelRepeater.count; i++) {
@@ -168,12 +249,70 @@ PopupBase {
         root.finalizeFade();
     }
 
+    // Show the newest notification toast in the island, resizing the shell to
+    // its card size. A user panel that is open (or closing) wins: the toast
+    // never replaces it. The OSD does NOT win — a notification is worth more
+    // than a volume blip, so the toast takes the island over from it, whether
+    // the OSD is still up or already shrinking back (openInternal's reopen
+    // path grows from whatever size it reached).
+    function showToast(entry) {
+        if (!entry)
+            return;
+        const fromOsd = root.activeName === root.osdId;
+        if ((root.isOpen || root.closing) && !fromOsd && root.activeName !== root.toastId)
+            return;
+        if (root.activeName === root.toastId && root.toastEntry === entry)
+            return;
+        root.toastEntry = entry;
+        if (root.isOpen && root.activeName === root.toastId)
+            return;   // already up: content swap, shell size eases to it
+        root.activeName = root.toastId;
+        root.openInternal();
+    }
+
+    function dismissToast() {
+        if (!root.toastShown)
+            return;
+        root.close();
+        // Detach the card right away (the shell keeps shrinking into the pill):
+        // a toast dismissed by clicking/opening it destroys its entry on the
+        // next tick, and a card still bound to it would read freed properties.
+        // `close()` already flipped isOpen, so the seeded guard keeps this from
+        // disturbing the shrink's target size.
+        root.toastEntry = null;
+    }
+
+    // Show the island OSD (volume/mic/brightness) as a pseudo-panel: the shell
+    // grows out of the pill and collapses back into it on hide. A user panel or
+    // a toast that is open (or closing) keeps the island — the OSD never
+    // replaces them — and the caller is told so it can fall back.
+    // Returns true when the island took the OSD.
+    function showOsd(): bool {
+        if ((root.isOpen || root.closing) && root.activeName !== root.osdId)
+            return false;
+        if (root.isOpen && root.activeName === root.osdId)
+            return true;   // already up: the level/value bindings just update
+        root.activeName = root.osdId;
+        root.openInternal();
+        return true;
+    }
+
+    function hideOsd() {
+        if (!root.osdShown)
+            return;
+        root.close();
+    }
+
     // Open (or swap to) an island panel. ensureLoaded runs BEFORE openInternal
     // so the measure it takes already reads the new panel.
     function openPanel(name: string) {
         if (!IslandPanels.has(name))
             return;
         root.ensureLoaded(name);
+        // A user panel takes over from a toast: drop the toast reference so its
+        // content is not left mounted behind the incoming panel.
+        if (root.activeName === root.toastId)
+            root.toastEntry = null;
         if (root.isOpen && root.activeName !== name) {
             root.swapTo(name);
             return;
@@ -283,6 +422,9 @@ PopupBase {
             // Content appears only after the shell has started growing out.
             root.contentOpacity = 0;
             contentFadeIn.restart();
+            // A toast / OSD is not a user panel: no focus, no Panels bookkeeping.
+            if (root.focusless)
+                return;
             Panels.openScreen = root.screen ? String(root.screen.name) : "";
             const item = root.currentItem;
             if (item) {
@@ -300,10 +442,14 @@ PopupBase {
         contentFadeIn.stop();
         root.finalizeFade();
         root.contentOpacity = 0;
-        if (Panels.openScreen === (root.screen ? String(root.screen.name) : ""))
-            Panels.openScreen = "";
-        if (Panels.current !== "")
-            Panels.current = "";
+        // Only a real panel owns the Panels state; dismissing a toast or the OSD
+        // must not close a panel opened on another output.
+        if (!root.focusless) {
+            if (Panels.openScreen === (root.screen ? String(root.screen.name) : ""))
+                Panels.openScreen = "";
+            if (Panels.current !== "")
+                Panels.current = "";
+        }
     }
 
     // Fully closed (the shrink has landed): stop the panel's work and drop it —
@@ -312,6 +458,9 @@ PopupBase {
     onCloseSettled: {
         if (root.isOpen)
             return;
+        // Drop the toast reference too: the card unmounts and the shell returns
+        // to the seed size until the next toast/panel.
+        root.toastEntry = null;
         const item = root.currentItem;
         if (item)
             item.active = false;

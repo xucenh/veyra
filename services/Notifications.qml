@@ -35,7 +35,12 @@ Singleton {
     // Cards are content-sized (cardHeight lives on the entry); these are the
     // host's spacing / capacity.
     readonly property int toastGap: 10
-    readonly property int maxToasts: 3
+    readonly property int toastWidth: 400
+    // Dynamic island mode shows the newest toast INSIDE the island (Bar.qml /
+    // IslandHost.qml) instead of the stacked ToastHost surface. Only the latest
+    // arrival may occupy the island, so the queue keeps a single visible toast
+    // there — older ones are evicted instead of stacking.
+    readonly property int maxToasts: Settings.dynamicIslandMode ? 1 : 3
 
     // Mutating `e.seen` inside `entries` does not notify bindings; bump this.
     property int revision: 0
@@ -234,6 +239,29 @@ Singleton {
         if (root.queue.indexOf(entry) !== -1)
             return;
 
+        // Dynamic island: exactly ONE toast — the latest arrival. The previous
+        // toast is replaced outright and any queued (waiting) ones are dropped,
+        // so older notifications never resurface after the newest expires. The
+        // island host draws this single visible entry.
+        if (Settings.dynamicIslandMode) {
+            for (const e of root.queue) {
+                if (e === entry)
+                    continue;
+                if (e.toastState === "visible") {
+                    root.hideToast(e);
+                } else if (e.toastState === "waiting") {
+                    e.toastState = "gone";
+                    if (root.entries.indexOf(e) === -1)
+                        root.releaseEphemeral(e);
+                }
+            }
+            root.queue = [entry, ...root.queue.filter(
+                e => e !== entry && e.toastState !== "gone")];
+            entry.toastState = "visible";
+            entry.beginCountdown();
+            return;
+        }
+
         // A burst of notifications must not grow the waiting queue without
         // bound: the OLDEST waiting toast is dropped (its record stays in the
         // panel). Visible toasts are never cut this way.
@@ -249,6 +277,28 @@ Singleton {
 
         root.queue = [entry, ...root.queue];
         root.fill();
+    }
+
+    // Entering island mode: collapse any normal-mode stack to the newest toast
+    // so the island never walks through older ones, and drop queued ones that
+    // would otherwise be promoted later.
+    Connections {
+        target: Settings
+        function onDynamicIslandModeChanged() {
+            if (!Settings.dynamicIslandMode)
+                return;
+            const shown = root.queue.filter(e => e.toastState === "visible");
+            for (let i = 1; i < shown.length; i++)
+                root.hideToast(shown[i]);
+            for (const e of root.queue) {
+                if (e.toastState === "waiting") {
+                    e.toastState = "gone";
+                    if (root.entries.indexOf(e) === -1)
+                        root.releaseEphemeral(e);
+                }
+            }
+            root.queue = root.queue.filter(e => e.toastState !== "gone");
+        }
     }
 
     function dequeue(entry) {

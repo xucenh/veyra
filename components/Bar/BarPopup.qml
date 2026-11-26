@@ -67,9 +67,8 @@ Item {
     // 1 (notched), so attaching to/detaching from the edge animates instead of
     // snapping. The whole outline is one Shape path, so the top corners morph
     // continuously and nothing overlaps (a translucent fill would darken).
-    readonly property real notchRadius: Radii.fixed(Math.round(root.barHeight * 0.22))
-    readonly property bool notchActive: root.topInset <= 0 && root.radius > 0
-        && (root.island || root.sideInset > 0)
+    readonly property real notchRadius: Radii.fixed(Math.round(root.barHeight * 0.64))
+    readonly property bool notchActive: root.topInset <= 0 && root.radius > 0 && (root.island || root.sideInset > 0)
     property real notchProgress: 0
     // Stroke headroom around the path: it overhangs the body rect by
     // notchRadius, and a centered border stroke extends a few px more.
@@ -79,14 +78,15 @@ Item {
     // A = (cornerL, 0) on the top edge; its control points use a 0.5523*radius
     // offset to approximate a quarter circle, with the sign flipping so the
     // same cubic morphs convex (rounded pill) -> concave (fillet).
-    readonly property real cornerH: root.radius
-        - root.notchProgress * (root.radius - root.notchRadius)
+    readonly property real cornerH: root.radius - root.notchProgress * (root.radius - root.notchRadius)
     readonly property real cornerK: root.cornerH * 0.5523
     readonly property real cornerS: -1 + 2 * root.notchProgress
-    readonly property real cornerL: root.radius
-        - root.notchProgress * (root.radius + root.notchRadius)
-    readonly property real cornerR: root.settledWidth - root.radius
-        + root.notchProgress * (root.radius + root.notchRadius)
+    readonly property real cornerL: root.radius - root.notchProgress * (root.radius + root.notchRadius)
+    // Use the pill's ANIMATED width, not settledWidth: the width Behavior
+    // eases the Item (and therefore its centered x) over 260 ms, while
+    // settledWidth jumps to the target instantly. Reading the target here made
+    // the drawn silhouette snap to the new width while x glided.
+    readonly property real cornerR: pill.width - root.radius + root.notchProgress * (root.radius + root.notchRadius)
 
     Behavior on notchProgress {
         enabled: root.ready && Settings.animationsEnabled
@@ -213,19 +213,17 @@ Item {
             preferredRendererType: Shape.CurveRenderer
 
             readonly property real ox: root.notchPad
-            readonly property real w: Math.max(0.001, root.settledWidth)
-            readonly property real h: Math.max(0.001, root.settledHeight)
+            // The pill Item's width/height are the eased values (the Behaviors
+            // live there); settledWidth/Height are the targets and jump.
+            readonly property real w: Math.max(0.001, pill.width)
+            readonly property real h: Math.max(0.001, pill.height)
             readonly property real r: Math.max(0.001, root.radius)
 
+            // Fill only. The border is stroked by the two paths below so the
+            // top edge can be dropped while the bar is notched.
             ShapePath {
                 fillColor: Settings.surface(Colors.surface)
-                // Floating (and the island, which always floats) gets the
-                // all-round outline; sticky is drawn by BarBorder below (bottom
-                // edge + sides only, never across the top).
-                strokeColor: (root.island || Settings.barFloating)
-                    ? Settings.borderColor : "transparent"
-                strokeWidth: (root.island || Settings.barFloating)
-                    ? Settings.barBorder : 0
+                strokeWidth: 0
 
                 startX: outline.ox + root.cornerL
                 startY: 0
@@ -276,6 +274,77 @@ Item {
                     control1Y: root.cornerH - root.cornerK
                     control2X: outline.ox + root.cornerL + root.cornerS * root.cornerK
                     control2Y: 0
+                }
+            }
+
+            // Perimeter border WITHOUT the top edge: starts at the top-right
+            // point, runs down/around/up and ends at the top-left point. This is
+            // what stays visible when the bar is stuck to the screen edge.
+            ShapePath {
+                fillColor: "transparent"
+                // Floating (and the island, which always floats) gets the
+                // all-round outline; sticky is drawn by BarBorder below.
+                strokeColor: (root.island || Settings.barFloating) ? Settings.borderColor : "transparent"
+                strokeWidth: (root.island || Settings.barFloating) ? Settings.barBorder : 0
+
+                startX: outline.ox + root.cornerR
+                startY: 0
+                PathCubic {
+                    x: outline.ox + outline.w
+                    y: root.cornerH
+                    control1X: outline.ox + root.cornerR - root.cornerS * root.cornerK
+                    control1Y: 0
+                    control2X: outline.ox + outline.w
+                    control2Y: root.cornerH - root.cornerK
+                }
+                PathLine {
+                    x: outline.ox + outline.w
+                    y: outline.h - outline.r
+                }
+                PathArc {
+                    x: outline.ox + outline.w - outline.r
+                    y: outline.h
+                    radiusX: outline.r
+                    radiusY: outline.r
+                    direction: PathArc.Clockwise
+                }
+                PathLine {
+                    x: outline.ox + outline.r
+                    y: outline.h
+                }
+                PathArc {
+                    x: outline.ox
+                    y: outline.h - outline.r
+                    radiusX: outline.r
+                    radiusY: outline.r
+                    direction: PathArc.Clockwise
+                }
+                PathLine {
+                    x: outline.ox
+                    y: root.cornerH
+                }
+                PathCubic {
+                    x: outline.ox + root.cornerL
+                    y: 0
+                    control1X: outline.ox
+                    control1Y: root.cornerH - root.cornerK
+                    control2X: outline.ox + root.cornerL + root.cornerS * root.cornerK
+                    control2Y: 0
+                }
+            }
+
+            // Top edge border: fades out as the notch forms, so a flush bar has
+            // no line across the screen edge (it would cut through the attach).
+            ShapePath {
+                fillColor: "transparent"
+                strokeWidth: (root.island || Settings.barFloating) ? Settings.barBorder : 0
+                strokeColor: Qt.rgba(Settings.borderColor.r, Settings.borderColor.g, Settings.borderColor.b, Settings.borderColor.a * (1 - root.notchProgress))
+
+                startX: outline.ox + root.cornerL
+                startY: 0
+                PathLine {
+                    x: outline.ox + root.cornerR
+                    y: 0
                 }
             }
         }
@@ -337,9 +406,7 @@ Item {
         // goes 0 -> screen width, so reading the stale binding computed
         // islandWidth(0) = 0 — a zero-width pill (no background, empty mask,
         // clock still painted) that nothing refreshed again.
-        root.settledWidth = root.island
-            ? Settings.islandWidth(root.panelWidth)
-            : Math.max(0, root.panelWidth - 2 * root.sideInset);
+        root.settledWidth = root.island ? Settings.islandWidth(root.panelWidth) : Math.max(0, root.panelWidth - 2 * root.sideInset);
         root.settledHeight = root.barHeight;
     }
 
