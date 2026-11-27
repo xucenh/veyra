@@ -338,10 +338,13 @@ PanelWindow {
     //     }
     // }
 
-    // Background blur behind the pill (ext-background-effect-v1). ONE switch
-    // with the compositor's window blur (Settings.blurEnabled); the region is
-    // the pill, never the shadow frame, so the transparent margin stays clean.
-    BackgroundEffect.blurRegion: (Settings.shellBlur && !islandHost.covered) ? barBlurRegion : null
+    // The bar's own pill blur is OFF: `barBlurRegion` above stays commented out
+    // (its overhang strips had the same absolute-vs-relative bug the popup
+    // region had, so it painted a stray rectangle at the pill's left), and the
+    // island host owns the island's blur from its own surface. Bind to null
+    // explicitly instead of to an undefined id — that threw a ReferenceError on
+    // every evaluation and left BackgroundEffect.blurRegion in QML's error path.
+    BackgroundEffect.blurRegion: null
 
     // Single shared popup surface for every user-toggled panel. Content and
     // anchors swap inside it (see PopupHost); OSD and Polkit keep their own

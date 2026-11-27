@@ -507,6 +507,20 @@ PanelWindow {
             open();
     }
 
+    // Request one real frame from the backing QQuickWindow.
+    //
+    // `root` is a quickshell ProxyWindowBase, NOT a QQuickWindow: it has no
+    // `update()`, so the old `root.update()` here was a QML TypeError that
+    // never repainted anything. The supported way to force a frame is
+    // `updatesEnabled`: its setter calls QQuickWindow::update() when re-enabled
+    // ("render a frame to recover", see quickshell's ProxyWindowBase).
+    function forceFrame(): void {
+        if (!root.updatesEnabled)
+            return;
+        root.updatesEnabled = false;
+        root.updatesEnabled = true;
+    }
+
     Timer {
         id: closeTimer
         // Seeded popups finish on their shrink ease (260 ms); normal ones keep
@@ -519,35 +533,22 @@ PanelWindow {
         onTriggered: {
             root.closing = false;
             root.closeSettled();
-            // BackgroundEffect.blurRegion is Wayland surface state and only
-            // lands on the next committed buffer. If the last animation frame
-            // wins that race, the compositor keeps the old blur behind a now
-            // transparent surface — the ghost blur. QQuickWindow::update()
-            // forces a repaint regardless of scene-graph changes; do it now and
-            // once more a frame later, so the final (blur-cleared, fully
-            // transparent) state is definitely committed.
-            //
-            // NOTE: there is no `Window.updatesEnabled` in Qt Quick — using it
-            // here previously was a silent no-op (and a QML warning), which is
-            // why the ghost still showed up.
-            root.update();
-            if (root.contentItem)
-                root.contentItem.update();
+            // The blur region is cleared at close START (see
+            // BackgroundEffect.blurRegion below), so the shrink/fade frames
+            // committed that. What is left is the final FULLY TRANSPARENT
+            // buffer: commit it now and once more a frame later, or the
+            // compositor can keep the last visible frame of the closing shell
+            // on screen.
+            root.forceFrame();
             settleFrame.restart();
         }
     }
 
-    // Second forced repaint shortly after the close settles (see closeTimer):
-    // some compositors apply a removed background-effect region only when the
-    // surface is drawn again, so make sure one more frame is presented.
+    // Second forced repaint shortly after the close settles (see closeTimer).
     Timer {
         id: settleFrame
         interval: 32
-        onTriggered: {
-            root.update();
-            if (root.contentItem)
-                root.contentItem.update();
-        }
+        onTriggered: root.forceFrame()
     }
 
     function suspendGrab(suspended: bool) {
@@ -957,6 +958,24 @@ PanelWindow {
         height: Math.max(0, shell.height - inset * 2)
     }
 
+    // Placeholder region for the CLOSED state: one pixel in the screen's
+    // bottom-left corner, invisible, and far away from every popup.
+    //
+    // It exists because clearing the region to null cannot be trusted: the
+    // compositor applies a blur-region change on the surface's next commit, and
+    // a clear sent once the close has settled is frequently never committed
+    // (the compositor then paints its stale blurred region over the surface's
+    // area forever). Requesting a harmless 1px region while the close animation
+    // is still producing frames gives the same result as a clear but survives a
+    // dropped request: at worst the blur left on screen is that 1 pixel.
+    Region {
+        id: closedBlurRegion
+        x: 0
+        y: Math.max(0, root.height - 1)
+        width: 1
+        height: 1
+    }
+
     Region {
         id: blurRegion
         item: blurProbe
@@ -972,37 +991,39 @@ PanelWindow {
 
         // Cover the concave overhang (outside the body rect) with a short
         // strip as tall as the fillet, inset like the body.
+        //
+        // These are ABSOLUTE window coordinates, not offsets from the parent
+        // region: a child Region is built on its own (PendingRegion::build uses
+        // its x/y as-is) and united into the parent. The old `x: -pad` /
+        // `x: blurProbe.width` therefore placed the right-hand strip at
+        // x = blurProbe.width (216 on the resting island) — a stray blurred
+        // rectangle far to the LEFT of the island — and the left one off-screen.
         Region {
             readonly property int pad: blurProbe.inset + Math.round(blurProbe.overhang)
-            x: -pad
-            y: -blurProbe.inset
+            x: Math.round(blurProbe.x) - pad
+            y: Math.round(blurProbe.y) - blurProbe.inset
             width: pad
             height: Math.max(0, Math.round(blurProbe.overhang))
         }
         Region {
             readonly property int pad: blurProbe.inset + Math.round(blurProbe.overhang)
-            x: blurProbe.width
-            y: -blurProbe.inset
+            x: Math.round(blurProbe.x + blurProbe.width)
+            y: Math.round(blurProbe.y) - blurProbe.inset
             width: pad
             height: Math.max(0, Math.round(blurProbe.overhang))
         }
     }
 
     // Background blur behind the visible panel (ext-background-effect-v1), on
-    // the SAME switch as the compositor's window blur. Removed while the panel
-    // is closed or hidden (surfaces stay mapped), so an idle popup asks the
-    // compositor for nothing.
+    // the SAME switch as the compositor's window blur.
     //
-    // Keep it during a seeded CLOSE: the island shell is still shrinking into
-    // the pill, and letting the region follow it serves two purposes. Visually
-    // the blur now leaves with the panel instead of cutting out at close-start.
-    // More importantly, ext-background-effect state is only committed with a
-    // frame, and removing a full-panel region in the SAME commit that ends the
-    // animation leaves the compositor's already-blurred output un-invalidated
-    // ~40% of the time (a frozen blur rectangle where the panel was). Updating
-    // the region every shrink frame keeps it in sync and the final removal only
-    // has to clear a pill-sized area — which the bar's own pill blur covers.
-    BackgroundEffect.blurRegion: (Settings.shellBlur
-        && (root.isOpen || root.closing) && !root.frozenOut)
-        ? blurRegion : null
+    // It follows `isOpen` and nothing else: the moment the popup starts closing
+    // (never `closing`) it swaps to `closedBlurRegion` while the shrink/fade is
+    // still producing frames. Do NOT gate it on `closing` and do NOT clear it
+    // to null at the end: that left the stale region on screen (the island's
+    // blur painted over the resting bar as a blank, clock-less island) whenever
+    // the final commit lost the race.
+    BackgroundEffect.blurRegion: (Settings.shellBlur && !root.frozenOut)
+        ? (root.isOpen ? blurRegion : closedBlurRegion)
+        : null
 }
