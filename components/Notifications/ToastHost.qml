@@ -46,9 +46,9 @@ PanelWindow {
     readonly property int gap: Notifications.toastGap
 
     // In dynamic island mode the newest toast is drawn inside the island
-    // (IslandHost) instead of this stacked surface. The host stays idle: no
-    // column, no input mask, no blur, and it is never armed, so an island-only
-    // session never pays for this extra QQuickWindow.
+    // surface (IslandSurface.qml) instead of this stacked surface. The host
+    // stays idle: no column, no input mask, no blur, and it is never armed, so
+    // an island-only session never pays for this extra QQuickWindow.
     readonly property bool islandMode: Settings.dynamicIslandMode
 
     // Screen-space list, newest first — the same order as the model.
@@ -131,25 +131,28 @@ PanelWindow {
         return (card && card.visible && card.opacity > 0.05) ? card : null;
     }
 
-    // Same 2 px inset every PopupBase panel uses: Region builds integer rects,
-    // so a region exactly on the anti-aliased edge leaves a stair-stepped halo
-    // outside the translucent card. The probe follows the slot/card geometry
-    // (x, y, width, height are all reactive, including the y animations).
-    readonly property int toastBlurInset: 2
+    // One px OUTSIDE the card, radius grown with it — the same rule as the bar
+    // and every popup. The card fill is translucent and Region rasterizes its
+    // rounded rect inward, so an inset (or even exact) rect leaves a rim of
+    // unblurred backdrop along the border and at the corners; the extra blur
+    // lands on the wallpaper outside the card, where it is invisible. The probe
+    // follows the slot/card geometry (x, y, width, height are all reactive,
+    // including the y animations).
+    readonly property int toastBlurOutset: 1
 
     function toastBlurX(card) {
         return (card && card.parent)
-            ? column.x + card.parent.x + card.x + root.toastBlurInset : 0;
+            ? column.x + card.parent.x + card.x - root.toastBlurOutset : 0;
     }
     function toastBlurY(card) {
         return (card && card.parent)
-            ? column.y + card.parent.y + card.y + root.toastBlurInset : 0;
+            ? column.y + card.parent.y + card.y - root.toastBlurOutset : 0;
     }
     function toastBlurWidth(card) {
-        return card ? Math.max(0, card.width - root.toastBlurInset * 2) : 0;
+        return card ? Math.max(0, card.width + root.toastBlurOutset * 2) : 0;
     }
     function toastBlurHeight(card) {
-        return card ? Math.max(0, card.height - root.toastBlurInset * 2) : 0;
+        return card ? Math.max(0, card.height + root.toastBlurOutset * 2) : 0;
     }
 
     // Mapped on the FIRST toast, then never unmapped (crash rule: cycles are
@@ -223,7 +226,8 @@ PanelWindow {
             // ScriptModel + objectProp keeps existing delegates alive when the
             // queue changes, so the slide animations run instead of everything
             // being torn down and rebuilt. In island mode the stack is empty
-            // (IslandHost draws the one toast instead), so no delegate exists.
+            // (IslandSurface draws the one toast instead), so no delegate
+            // exists.
             model: ScriptModel {
                 values: root.islandMode ? [] : Notifications.shownToast.map(e => ({ uid: e.uid, entry: e }))
                 objectProp: "uid"
@@ -330,15 +334,15 @@ PanelWindow {
         id: toastBlurRegion
         Region {
             item: root.blurCardAt(0) ? toastBlurProbe0 : null
-            radius: Math.max(0, Math.round(Radii.fixed(24)) - root.toastBlurInset)
+            radius: Math.max(0, Math.round(Radii.fixed(24)) + root.toastBlurOutset)
         }
         Region {
             item: root.blurCardAt(1) ? toastBlurProbe1 : null
-            radius: Math.max(0, Math.round(Radii.fixed(24)) - root.toastBlurInset)
+            radius: Math.max(0, Math.round(Radii.fixed(24)) + root.toastBlurOutset)
         }
         Region {
             item: root.blurCardAt(2) ? toastBlurProbe2 : null
-            radius: Math.max(0, Math.round(Radii.fixed(24)) - root.toastBlurInset)
+            radius: Math.max(0, Math.round(Radii.fixed(24)) + root.toastBlurOutset)
         }
     }
 }

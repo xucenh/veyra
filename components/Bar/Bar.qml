@@ -24,45 +24,73 @@ PanelWindow {
         right: true
     }
 
-    // Fixed once, never resized: barMax + the LARGEST possible floating top gap
-    // + the shadow frame below the pill, so even dragging the top-gap slider
-    // fully up/down never reconfigures the layer surface. The pill eases inside
-    // it (see BarPopup), so floating/sticky and bar-height changes never resize
-    // it either. Keep the 40 in sync with BarPopup.elevationMargin.
-    implicitHeight: Settings.barMax + Settings.barTopGapMax + 40
+    // Fixed at the resting bar's own footprint in normal mode, full screen
+    // height in island mode so the island can grow inside THIS surface without
+    // ever resizing a mapped layer surface (a reconfigure is the flash class
+    // this repo avoids). Keep the 40 in sync with BarPopup.elevationMargin.
+    readonly property int restingSurfaceHeight: Settings.barMax
+        + Settings.barTopGapMax + 40
+    implicitHeight: Settings.dynamicIslandMode && bar.screen
+        ? Math.max(bar.screen.height, bar.restingSurfaceHeight)
+        : bar.restingSurfaceHeight
     // The pill itself draws the bar (BarPopup below). The surface stays
-    // transparent; `mask` keeps everything outside the pill click-through.
+    // transparent; `mask` keeps everything outside the visible shell
+    // click-through.
     color: "transparent"
-    // Render above normal windows (default Top layer) but below fullscreen
-    // ones — the bar hides under fullscreen by design. Top layer surfaces are
-    // still drawn at full scale by the scroll overview (it skips xdg-popups,
-    // which is why the pill lives here and not in a PopupWindow), so the bar
-    // stays visible there too.
-    aboveWindows: true
+    // One surface, two layers. At rest the bar is Top-layer (above normal
+    // windows, under fullscreen ones — the bar hides under fullscreen by
+    // design). From the moment an island panel/OSD/toast starts opening until
+    // its close settles it switches to Overlay on the SAME surface, so the
+    // island draws above a fullscreen window from its first frame.
+    // `set_layer` is double-buffered and quickshell sends it on commit; niri
+    // re-arranges the layer map on every commit, so nothing is unmapped,
+    // remapped or resized for the switch.
+    //
+    // `aboveWindows` is deliberately NOT set: it writes the same layer property
+    // and two writers made the last evaluation win.
+    WlrLayershell.layer: (Settings.dynamicIslandMode && islandSurface.layerOverlay)
+        ? WlrLayer.Overlay : WlrLayer.Top
+    // Keyboard focus follows the island panel, with the same rules as PopupBase:
+    // niri takes exclusive focus while a real panel is open (its type-to-filter
+    // needs it); Hyprland relies on its grab helper and uses on-demand. Closed,
+    // OSD and toast keep None.
+    WlrLayershell.keyboardFocus: Session.isNiri
+        ? (islandSurface.niriKeyboardHeld
+            ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None)
+        : (islandSurface.grabbing
+            ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None)
     // Stable layer namespace, matched by niri's shell-blur layer rule (see
     // qsnative look.rs: xray false for the bar + every panel).
     WlrLayershell.namespace: "quickshell-bar"
     // Reserve exactly the visible resting bar: the surface is taller (shadow
-    // frame), so implicitHeight would over-reserve. A floating pill's top gap is
-    // INSIDE the reservation (windows must start below the pill's bottom edge,
-    // otherwise a gapless niri layout puts the window's top row under the pill).
-    // This only changes when a toggle flips — the pill itself still eases inside
-    // the fixed surface, so the layer surface is never resized.
+    // frame / island headroom), so implicitHeight would over-reserve. A
+    // floating pill's top gap is INSIDE the reservation (windows must start
+    // below the pill's bottom edge, otherwise a gapless niri layout puts the
+    // window's top row under the pill).
     //
     // Island mode shrinks the pill HORIZONTALLY only; its bottom edge is still
     // barHeight + top gap, so the reservation is unchanged and tiled windows
     // keep their position. NEVER feed the expanded/animated island geometry into
     // this value: exclusiveZone is what moves windows, and the island is meant
-    // to grow OVER them, not push them down. Stacking is free — this surface is
-    // Top-layer (`aboveWindows`), so a grown island already draws above normal
-    // windows while their layout stays below the resting bar bottom.
+    // to grow OVER them, not push them down.
     exclusiveZone: Settings.barHeight + ((Settings.barFloating || Settings.dynamicIslandMode) ? Settings.barTopGap : 0)
 
-    // Limit input to the pill so the transparent shadow frame is
+    // Input follows what is actually drawn: the resting pill, the island shell
+    // while it is open (the whole surface while niri's click-outside catcher is
+    // armed), or nothing while the shell is shrinking — that shrink is visual
+    // only and clicks must pass through. The transparent shadow frame is always
     // click-through.
-    mask: Region {
+    Region {
+        id: pillMask
         item: barPopup.contentBase
     }
+    mask: !Settings.dynamicIslandMode || !islandSurface.shellShown
+        ? pillMask
+        : !islandSurface.isOpen
+            ? islandSurface.emptyMask
+            : (Session.isNiri && islandSurface.grabbing)
+                ? null
+                : islandSurface.shellMask
 
     // Output name of this bar's screen (Hyprland monitor name / niri output),
     // resolved through the session backend so no compositor module is imported
@@ -71,7 +99,7 @@ PanelWindow {
     readonly property string monitorName: Session.ops ? Session.ops.outputNameFor(screen) : ""
 
     // The focused-output gate shared by both OSD presentations: the standalone
-    // popup (below the bar) and, in dynamic island mode, the island host.
+    // popup (below the bar) and, in dynamic island mode, the island surface.
     readonly property bool osdOnThisOutput: bar.monitorName !== "" && Session.focusedOutputName === bar.monitorName
 
     // Island toast: the newest queue entry while it is actually on screen.
@@ -131,15 +159,15 @@ PanelWindow {
         anchors.fill: parent
         barHeight: Settings.barHeight
         panelWidth: bar.width
-        // The island host draws the same rect/colour from its own surface while
-        // it is on screen; the pill steps aside so the fill is not composited
-        // twice (and its blur is dropped below). `covered` hides the content at
-        // once; `backgroundCovered` keeps the fill/border/shadow up until the
-        // island's first frame is actually on screen — on the very first open
-        // the lazily mapped surface took longer than the state flip, so hiding
-        // the whole pill immediately made the island appear to flash.
-        covered: islandHost.covered
-        backgroundCovered: islandHost.covered && islandHost.presented
+        // The island shell is drawn by THIS surface now, seeded with the pill's
+        // exact rect. When the shell is up the pill steps aside in the same
+        // frame so the translucent fill is not composited twice: the fill,
+        // border and shadow are swapped with the shell's (identical at the
+        // seed), while the clock/dots/battery fade out behind the shell fill.
+        // When the shell lands back on the pill the reverse happens in the same
+        // frame; the resting content fades back in only then.
+        covered: islandSurface.shellShown
+        backgroundCovered: islandSurface.shellShown
 
         // The three zones render Settings.barLeft/barCenter/barRight in order.
         // Widgets not listed there do not exist at all (BarWidget is a Loader),
@@ -194,17 +222,19 @@ PanelWindow {
 
         // The island pill is empty (its zones list everything out) except for
         // the clock, which sits dead center as the single resting glyph. It
-        // yields to whatever the island host draws (a panel, the OSD or a
-        // toast): the host paints the same pill rect from its Overlay surface,
-        // and `covered` hides this whole pill while it is up.
+        // yields to whatever the island surface draws (a panel, the OSD or a
+        // toast): the shell is seeded with this same pill rect in THIS surface,
+        // and `covered` hides the pill while the shell is up. The fade runs
+        // behind the shell's translucent fill, so the clock dissolves into the
+        // island instead of popping.
         Clock {
             id: islandClock
             visible: Settings.dynamicIslandMode
             anchors.centerIn: parent
             barHeight: Settings.barHeight
-            // Fades back in as the island host finishes collapsing into the
-            // pill; the pill itself appears with the shrinking shell, so only
-            // the clock needs to ease in.
+            // Fades back in only after the island shell has landed on the pill
+            // (covered clears at closeSettled); the pill fill appears with the
+            // shrinking shell, so only the clock needs to ease in.
             opacity: barPopup.covered ? 0 : 1
             enabled: !barPopup.covered
 
@@ -260,8 +290,8 @@ PanelWindow {
         // Battery glyph on the island's right edge. Island mode drops every bar
         // widget, so this keeps the resting pill informative with a single icon
         // (no percentage). It sits on the pill, not the surface, and yields to
-        // the island host exactly like the clock. Clicking opens the same power
-        // panel.
+        // the island surface exactly like the clock. Clicking opens the same
+        // power panel.
         Battery {
             visible: Settings.dynamicIslandMode
             anchors.right: parent.right
@@ -284,67 +314,88 @@ PanelWindow {
             onClicked: bar.toggleHostPanel(BarWidgets.panelOf("battery"))
         }
 
-        // The OSD is NOT drawn here: the pill lives in this bar surface, which is
-        // Top-layer and therefore covered by fullscreen windows. The island host
-        // draws it instead, from its Overlay-layer surface (IslandHost.showOsd),
-        // so volume/brightness pop over fullscreen exactly like an island panel.
+        // The OSD is NOT drawn here. It lives on the ISLAND surface below,
+        // which is this same bar window switched to the Overlay layer while the
+        // OSD is up — that is what puts volume/brightness above a fullscreen
+        // window. Keeping it on this surface (rather than the pill's Top-layer
+        // drawing) is what makes the OSD and a panel use one shell.
     }
 
-    // Quickshell's Region builds integer rectangles and rounds an item by up
-    // to a pixel PAST its geometry (mapToScene truncation + ceil size), which
-    // showed as a stair-stepped halo just outside the pill's anti-aliased
-    // edge. Inset by 2 px and shrink the radius by the same amount: the hard
-    // blur edge (and its coarsely rounded corners) sits under the fill.
+    // The dynamic island, drawn INSIDE this PanelWindow. One surface, one
+    // shell: it seeds at the resting pill's rect, grows to the active
+    // panel/OSD/toast, and shrinks back. Its fill/border/notch outline, shadow,
+    // blur region and mask are the only ones while it is up; the pill under it
+    // is hidden in the same frame. See components/Island/IslandSurface.qml.
+    IslandSurface {
+        id: islandSurface
+        anchors.fill: parent
+        anchorWindow: bar
+        barHeight: Settings.barHeight
+    }
+
+    // The blur rect is the pill's own rect grown by ONE pixel, with the radius
+    // grown by the same amount (so the corner arcs stay concentric).
+    //
+    // The fill is translucent: any part of the shape the blur does not reach
+    // shows the raw backdrop through it — a 1 px unblurred line along every
+    // edge and a crescent at each rounded corner (most visible at the island's
+    // bottom corners and along the bar's border). Region rasterizes its rounded
+    // rect INWARD (pixel centres inside the shape), so an exact rect still
+    // leaves that rim. One pixel outward removes it completely, and the extra
+    // blur lands on the wallpaper outside the pill, where blurred-vs-sharp is
+    // invisible (unlike the unblurred window content visible through the fill).
     Item {
         id: barBlurProbe
-        readonly property int inset: 2
-        // Notch overhang: the pill's top edge widens by this on each side.
-        readonly property real overhang: barPopup.notchRadius * barPopup.notchProgress
-        x: barPopup.blurItem.x + inset
-        y: barPopup.blurItem.y + inset
-        width: Math.max(0, barPopup.blurItem.width - inset * 2)
-        height: Math.max(0, barPopup.blurItem.height - inset * 2)
+        readonly property int outset: 1
+        x: barPopup.blurItem.x - outset
+        y: barPopup.blurItem.y - outset
+        width: barPopup.blurItem.width + outset * 2
+        height: barPopup.blurItem.height + outset * 2
     }
 
-    // Region {
-    //     id: barBlurRegion
-    //     item: barBlurProbe
-    //     // Concentric with the pill's corner (same arc centre), 2 px inward.
-    //     readonly property int baseRadius: Math.max(0, Math.round(barPopup.radius) - barBlurProbe.inset)
-    //     radius: baseRadius
-    //     // Notch mode squares the pill's top corners (the concave fillet IS the
-    //     // corner). A rounded blur corner left those see-through corners
-    //     // showing a sharp, unblurred background, which read as more opaque
-    //     // than the rest of the island. Flatten the blur's top corners in step
-    //     // with notchProgress (0 untouched, 1 square).
-    //     topLeftRadius: Math.round(baseRadius * (1 - barPopup.notchProgress))
-    //     topRightRadius: Math.round(baseRadius * (1 - barPopup.notchProgress))
-    //
-    //     // The concave overhang sits outside the body rect; cover it with a
-    //     // short strip as tall as the fillet, inset exactly like the body.
-    //     Region {
-    //         readonly property int pad: barBlurProbe.inset + Math.round(barBlurProbe.overhang)
-    //         x: -pad
-    //         y: -barBlurProbe.inset
-    //         width: pad
-    //         height: Math.max(0, Math.round(barBlurProbe.overhang))
-    //     }
-    //     Region {
-    //         readonly property int pad: barBlurProbe.inset + Math.round(barBlurProbe.overhang)
-    //         x: barBlurProbe.width
-    //         y: -barBlurProbe.inset
-    //         width: pad
-    //         height: Math.max(0, Math.round(barBlurProbe.overhang))
-    //     }
-    // }
+    Region {
+        id: barBlurRegion
+        item: barBlurProbe
+        // Concentric with the pill's corner (same arc centre, one px further).
+        readonly property int baseRadius: Math.max(0, Math.round(barPopup.radius) + barBlurProbe.outset)
+        radius: baseRadius
+        // Notch mode squares the pill's top corners (the concave fillet IS the
+        // corner). A rounded blur corner left those see-through corners showing
+        // a sharp, unblurred background, which read as more opaque than the
+        // rest of the island. Flatten the blur's top corners in step with
+        // notchProgress (0 untouched, 1 square).
+        topLeftRadius: Math.round(baseRadius * (1 - barPopup.notchProgress))
+        topRightRadius: Math.round(baseRadius * (1 - barPopup.notchProgress))
 
-    // The bar's own pill blur is OFF: `barBlurRegion` above stays commented out
-    // (its overhang strips had the same absolute-vs-relative bug the popup
-    // region had, so it painted a stray rectangle at the pill's left), and the
-    // island host owns the island's blur from its own surface. Bind to null
-    // explicitly instead of to an undefined id — that threw a ReferenceError on
-    // every evaluation and left BackgroundEffect.blurRegion in QML's error path.
-    BackgroundEffect.blurRegion: null
+        // Notched top edge (top gap 0): the widened top strip with each concave
+        // fillet subtracted, so the blur follows the pill's silhouette exactly
+        // instead of sticking out beside the corners as two blurred squares.
+        // Child Regions take ABSOLUTE window coordinates (they are built on
+        // their own and united into this one), which is what BarPopup's
+        // cornerL/cornerH are relative to — the pill's top-left.
+        NotchBlurCorners {
+            bodyX: barPopup.blurItem.x
+            bodyY: barPopup.blurItem.y
+            bodyW: barPopup.blurItem.width
+            overhangW: Math.max(0, -barPopup.cornerL)
+            overhangH: barPopup.cornerH
+        }
+    }
+
+    // Background blur behind the resting pill (ext-background-effect-v1), on
+    // the SAME switch as the compositor's window blur.
+    //
+    // This surface owns it in every state: the normal bar pill, the resting
+    // island pill, and the expanded island shell are all drawn here. While the
+    // shell is up its blur region follows the ANIMATED shell (identical to the
+    // pill's region at the seed) and stays until the shell lands; otherwise the
+    // resting pill's region is used. Same window, so the region swap commits in
+    // the same frame as the fill/shape swap — the blur never goes sharp in the
+    // middle of a grow/shrink.
+    BackgroundEffect.blurRegion: Settings.shellBlur
+        ? (Settings.dynamicIslandMode && islandSurface.shellShown
+            ? islandSurface.blurRegion : barBlurRegion)
+        : null
 
     // Single shared popup surface for every user-toggled panel. Content and
     // anchors swap inside it (see PopupHost); OSD and Polkit keep their own
@@ -425,77 +476,59 @@ PanelWindow {
 
     // Show the OSD on the monitor that owns the focused workspace only, so a
     // volume/brightness change does not light up every bar at once. In dynamic
-    // island mode the OSD is drawn by the ISLAND HOST instead — its Overlay
-    // surface is the only way it can appear above fullscreen windows (the pill
-    // lives on this bar's Top layer, which fullscreen covers) — so this
-    // standalone surface stays shut there.
+    // island mode it is drawn by the island surface — this same bar window,
+    // switched to Overlay while it is up — so it can appear above a fullscreen
+    // window. The standalone surface stays shut there.
     Connections {
         target: Osd
         enabled: bar.osdOnThisOutput
 
         function onShown() {
-            // Prefer the island (Overlay layer, so above fullscreen windows).
-            // When a toast or a panel already owns it, fall back to the
-            // standalone popup — also Overlay-layer — instead of dropping the
-            // volume/brightness feedback.
-            if (!Settings.dynamicIslandMode || !islandHost.showOsd())
+            // When a toast or a panel already owns the island, fall back to the
+            // standalone popup instead of dropping the volume/brightness
+            // feedback.
+            if (!Settings.dynamicIslandMode || !islandSurface.showOsd())
                 osdPopup.open();
         }
 
         function onHidden() {
             if (Settings.dynamicIslandMode)
-                islandHost.hideOsd();
+                islandSurface.hideOsd();
             osdPopup.close();
         }
-    }
-
-    // Dynamic island panels (services/IslandPanels.qml) get their own surface
-    // that grows out of the bar's pill instead of sliding down from the bar
-    // bottom. It is Overlay-layer with exclusiveZone 0, so it draws over
-    // windows without ever moving them. Instantiated unconditionally: it maps
-    // lazily on first open (PopupBase.armed), so a non-island session pays
-    // nothing but one idle object.
-    IslandHost {
-        id: islandHost
-        anchorWindow: bar
-        anchorContentItem: barPopup.contentBase
-        barHeight: Settings.barHeight
     }
 
     // Drive the island toast from the queue head. Only the focused output shows
     // it; every other bar resolves islandToast to null and dismisses (a no-op
-    // when its host is closed).
+    // when its island is closed).
     Connections {
         target: bar
         function onIslandToastChanged() {
             if (bar.islandToast)
-                islandHost.showToast(bar.islandToast);
+                islandSurface.showToast(bar.islandToast);
             else
-                islandHost.dismissToast();
+                islandSurface.dismissToast();
         }
     }
 
-    // The island panel paints the same rect and color as the pill, from another
-    // surface (see BarPopup.covered).
-
-    // The pill and the panel host only agree on geometry while the mode holds:
-    // flipping dynamic island mode must not leave a panel open on a surface
-    // that no longer matches the bar (or swallow the next open). Closing both
-    // hosts is the cheapest correct answer.
+    // Flipping dynamic island mode changes the bar surface height (full screen
+    // <-> resting footprint) and which host owns panels. Close both hosts
+    // first: a panel must never be left open on a surface that no longer
+    // matches the bar, and the next open must not be swallowed.
     Connections {
         target: Settings
         function onDynamicIslandModeChanged() {
             popupHost.close();
-            islandHost.close();
-            // The OSD changes surface with the mode: the standalone popup or
-            // the island host (whose Overlay layer is what puts it above
-            // fullscreen windows). Hand it over while it is still within its
-            // show window — the `shown` signal already fired, so it would
-            // otherwise be dropped.
+            // Immediate: the surface is about to resize, so there is no shrink
+            // worth animating across the reconfigure.
+            islandSurface.closeImmediate();
+            // The OSD changes host with the mode. Hand it over while it is
+            // still within its show window — the `shown` signal already fired,
+            // so it would otherwise be dropped.
             osdPopup.close();
             if (Osd.visible && bar.osdOnThisOutput) {
                 if (Settings.dynamicIslandMode)
-                    islandHost.showOsd();
+                    islandSurface.showOsd();
                 else
                     osdPopup.open();
             }
@@ -504,37 +537,35 @@ PanelWindow {
             // A toast that was on screen during the switch now belongs to the
             // island (the close above may have run after its own open).
             if (Settings.dynamicIslandMode && bar.islandToast)
-                islandHost.showToast(bar.islandToast);
+                islandSurface.showToast(bar.islandToast);
         }
     }
 
     // Host state for shell.qml's routing (ids are file-private, so the raw
-    // popupHost id cannot be read from outside the Bar). The island host is
-    // reported too: it is the same "a panel is open on this bar" concept, just
-    // a different motion and surface.
-    readonly property bool hostOpen: popupHost.isOpen || islandHost.isOpen
-    readonly property string hostPanel: islandHost.isOpen ? islandHost.activeName : popupHost.activeName
+    // popupHost id cannot be read from outside the Bar). The island surface is
+    // reported too: it is the same "a panel is open on this bar" concept.
+    readonly property bool hostOpen: popupHost.isOpen || islandSurface.isOpen
+    readonly property string hostPanel: islandSurface.isOpen
+        ? islandSurface.activeName : popupHost.activeName
 
-    // Island panels open in their own host (it grows out of the pill), every
-    // other panel keeps the bar-anchored popup host. Routing lives HERE so
-    // shell.qml's Panels.current handling stays mode-agnostic.
-    // Entry points for shell.qml's Panels.current routing: open (or swap to)
-    // a panel on this bar, or close the host. Both hosts are closed when the
-    // mode or the panel changes, so a panel can never be left open in the
-    // surface the user just switched away from.
+    // Island panels open inside the bar's own surface (it grows out of the
+    // pill); every other panel keeps the bar-anchored popup host. Routing lives
+    // HERE so shell.qml's Panels.current handling stays mode-agnostic. Both
+    // hosts are closed when the mode or the panel changes, so a panel can never
+    // be left open in the surface the user just switched away from.
     function openHostPanel(name: string, x: real) {
         if (Settings.dynamicIslandMode && IslandPanels.has(name)) {
             popupHost.close();
-            islandHost.openPanel(name);
+            islandSurface.openPanel(name);
             return;
         }
-        islandHost.close();
+        islandSurface.close();
         popupHost.openPanel(name, x);
     }
 
     function closeHost() {
         popupHost.close();
-        islandHost.close();
+        islandSurface.close();
     }
 
     // Bar-widget clicks: toggle the widget's panel in whichever host owns it.
@@ -546,10 +577,10 @@ PanelWindow {
             return;
         if (Settings.dynamicIslandMode && IslandPanels.has(name)) {
             popupHost.close();
-            islandHost.togglePanel(name);
+            islandSurface.togglePanel(name);
             return;
         }
-        islandHost.close();
+        islandSurface.close();
         popupHost.togglePanel(name);
     }
 

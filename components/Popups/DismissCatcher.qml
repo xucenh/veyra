@@ -34,7 +34,16 @@ PanelWindow {
     // idle fullscreen QQuickWindow + GL context for a surface that is only
     // useful while a foreign panel is open.
     property bool armed: false
-    onCapturingChanged: if (capturing) armed = true
+    // Mapping the surface flips the window's screen state, which would
+    // re-enter `capturing` if it were armed synchronously from its own change
+    // handler (QML reports that as a binding loop). Arm on the next tick.
+    onCapturingChanged: {
+        if (capturing && !root.armed)
+            Qt.callLater(() => {
+                if (root.capturing)
+                    root.armed = true;
+            });
+    }
     visible: Session.isNiri && root.armed
 
     color: "transparent"
@@ -63,8 +72,15 @@ PanelWindow {
     // Not while the region-select overlay is armed: it is the topmost surface
     // then, and this catcher must never eat the drag (or close the panel the
     // user asked to keep) just because it lives on another output.
-    readonly property bool capturing: Panels.anyOpen && !Screenshot.regionActive
-        && Panels.openScreen !== (root.screen ? String(root.screen.name) : "")
+    //
+    // One string comparison and no `Panels.anyOpen` (itself a binding over
+    // openScreen) keeps this out of the derived-property re-entrancy QML
+    // reports as a binding loop at startup.
+    readonly property string screenName:
+        root.modelData ? String(root.modelData.name) : ""
+    readonly property bool capturing: Panels.openScreen !== ""
+        && Panels.openScreen !== root.screenName
+        && !Screenshot.regionActive
 
     mask: root.capturing ? null : emptyMask
 

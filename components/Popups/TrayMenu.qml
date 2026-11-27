@@ -251,8 +251,8 @@ Item {
         // during a card animation.
         anchor.adjustment: PopupAdjustment.None
         anchor.onAnchoring: popup.anchor.rect = Qt.rect(0, 0, Math.round(root.popupWidth), Math.round(root.popupHeight))
-        width: Math.max(1, root.popupWidth)
-        height: Math.max(1, root.popupHeight)
+        implicitWidth: Math.max(1, root.popupWidth)
+        implicitHeight: Math.max(1, root.popupHeight)
 
         BackgroundEffect.blurRegion: (Settings.shellBlur && popup.visible && root.revealed)
             ? blurRegion : null
@@ -394,16 +394,22 @@ Item {
 
         Item {
             id: blurProbe
-            x: card.x + 2
-            y: card.y + root.slideOffset + 2
-            width: Math.max(0, card.width - 4)
-            height: Math.max(0, card.height - 4)
+            // One px OUTSIDE the card, radius grown with it: the card fill is
+            // translucent and Region rasterizes its rounded rect inward, so an
+            // inset (or even exact) rect leaves a rim of unblurred backdrop
+            // along the border and at the corners. The extra blur on the
+            // wallpaper outside the card is invisible.
+            readonly property int outset: 1
+            x: card.x - outset
+            y: card.y + root.slideOffset - outset
+            width: card.width + outset * 2
+            height: card.height + outset * 2
         }
 
         Region {
             id: blurRegion
             item: blurProbe
-            radius: Math.max(0, Math.round(card.radius) - 2)
+            radius: Math.max(0, Math.round(card.radius) + blurProbe.outset)
         }
     }
 }

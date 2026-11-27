@@ -57,10 +57,10 @@ Singleton {
     property bool dynamicIslandMode: false
     // ── dynamic island geometry ──────────────────────────────────────────
     // ONE source for the resting island rect. The bar pill (BarPopup) draws at
-    // this size and the island host (components/Island/IslandHost.qml) opens
-    // FROM this exact rect, so the two can never drift apart and the launcher
-    // visibly grows out of the pill. The island always floats: it keeps the
-    // floating top gap even when the bar itself is sticky.
+    // this size and the island surface (components/Island/IslandSurface.qml)
+    // seeds FROM this exact rect, so the two can never drift apart and the
+    // launcher visibly grows out of the pill. The island always floats: it
+    // keeps the floating top gap even when the bar itself is sticky.
     readonly property real islandMaxWidth: 220
     readonly property real islandMinSideInset: 12
     readonly property real islandTopInset: root.barTopGap

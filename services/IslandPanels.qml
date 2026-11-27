@@ -5,11 +5,11 @@ import Quickshell
 
 // Registry of the panels that may open INSIDE the dynamic island instead of the
 // bar's shared popup host. Same role as services/BarWidgets.qml for the bar:
-// the island host (components/Island/IslandHost.qml) is data-driven from this
-// list, so putting a panel in the island is ONE row here — never an edit in the
-// host itself.
+// the island surface (components/Island/IslandSurface.qml) is data-driven from
+// this list, so putting a panel in the island is ONE row here — never an edit
+// in the host itself.
 //
-// `file` is resolved relative to IslandHost.qml (the only place that loads
+// `file` is resolved relative to IslandSurface.qml (the only place that loads
 // these), so paths start from components/Island/. Keep the plain file name for
 // panels that live next to the host.
 //

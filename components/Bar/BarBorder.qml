@@ -1,12 +1,12 @@
 import QtQuick
 import QtQuick.Shapes
 
-// Sticky-bar border. A Rectangle's `border` strokes all four sides, but a
-// sticky bar is flush to the screen's top edge — a top hairline there is just a
-// line across the screen, and the sides only make sense when the bar is inset.
-// So this draws the OUTLINE OF THE BOTTOM HALF only (bottom edge + both bottom
-// corner arcs, following the pill radius), plus the two side lines when
-// `sides` is set. SVG path, because the arc sweep flags are unambiguous there.
+// Full-width sticky bar border. A Rectangle's `border` would stroke a top
+// hairline across the screen edge, so this draws the BOTTOM edge (and bottom
+// corner arcs, should the full-width bar ever round) only. Every other bar
+// state — floating, island, or notched/inset sticky — draws its own continuous
+// outline in BarPopup, sides included. SVG path, because the arc sweep flags
+// are unambiguous there.
 Item {
     id: root
 
@@ -15,9 +15,6 @@ Item {
     property real radius: 0
     property real thickness: 0
     property color color: "transparent"
-    // Draw the straight left/right lines too (bar is inset from the screen
-    // edges). Off when the bar spans the full width.
-    property bool sides: false
 
     visible: root.thickness > 0
 
@@ -37,10 +34,6 @@ Item {
                 + " L " + n(x1 - r) + " " + n(y1)
                 + " A " + n(r) + " " + n(r) + " 0 0 0 " + n(x1) + " " + n(y1 - r)
             : "M " + n(x0) + " " + n(y1) + " L " + n(x1) + " " + n(y1);
-        if (root.sides) {
-            d += " M " + n(x0) + " " + n(y0 + r) + " L " + n(x0) + " " + n(y1 - r)
-                + " M " + n(x1) + " " + n(y0 + r) + " L " + n(x1) + " " + n(y1 - r);
-        }
         return d;
     }
 

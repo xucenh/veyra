@@ -29,16 +29,15 @@ Item {
     // Island mode: a small pill floating at the top center, far narrower than
     // the screen. Sits on a top gap even when the bar is sticky, so it reads as
     // a floating island rather than a shrunken full-width bar. Geometry comes
-    // from Settings (one source shared with IslandHost, which opens FROM this
-    // rect), so the two can never drift.
+    // from Settings (one source shared with IslandSurface, which seeds FROM
+    // this rect), so the two can never drift.
     //
     // EXPANSION CONTRACT: the bar's `exclusiveZone` (Bar.qml) stays fixed at the
     // resting pill's bottom and is the ONLY thing that keeps windows out of the
-    // top strip. A panel opening inside the island is hosted by IslandHost, a
-    // separate Overlay-layer surface that grows out of this rect and draws over
-    // windows — never grow the reservation with it. Vertical headroom is bounded
-    // by the bar surface's fixed `implicitHeight`; raise that constant (never
-    // resize on toggle) if the island itself ever expands downward.
+    // top strip. The island surface lives in THIS PanelWindow and grows out of
+    // this rect over windows — never grow the reservation with it. The bar
+    // surface is full screen height in island mode so that growth never resizes
+    // a mapped layer surface.
     readonly property bool island: Settings.dynamicIslandMode
 
     // Round when floating, or when sticky but still inset from the screen edges
@@ -66,8 +65,10 @@ Item {
     // its gap is 0) and to the normal bar whenever it is inset from the sides
     // and flush at the top. `notchProgress` eases 0 (plain rounded pill) <->
     // 1 (notched), so attaching to/detaching from the edge animates instead of
-    // snapping. The whole outline is one Shape path, so the top corners morph
-    // continuously and nothing overlaps (a translucent fill would darken).
+    // snapping. The fill is one closed path, so the top corners morph
+    // continuously and a translucent fill is composited once. The border is the
+    // same closed path in a clipped Shape, so its top edge can be removed
+    // without splitting it into capped open strokes.
     readonly property real notchRadius: Radii.fixed(Math.round(root.barHeight * 0.64))
     readonly property bool notchActive: root.topInset <= 0 && root.radius > 0 && (root.island || root.sideInset > 0)
     property real notchProgress: 0
@@ -88,6 +89,18 @@ Item {
     // settledWidth jumps to the target instantly. Reading the target here made
     // the drawn silhouette snap to the new width while x glided.
     readonly property real cornerR: pill.width - root.radius + root.notchProgress * (root.radius + root.notchRadius)
+
+    // The border switches between two one-stroke paths at the very end of the
+    // notch animation:
+    //  - not attached: the closed path, top edge included, so a floating pill
+    //    has a complete outline and no open-stroke caps at the top corners.
+    //  - attached: the open perimeter WITHOUT the top edge, so no hairline runs
+    //    across the screen edge, while both fillets still reach the top edge
+    //    (their caps sit exactly at y=0; there is no clipped gap).
+    // Only one path is drawn at a time, so their strokes can never overlap.
+    readonly property bool notchAttached: root.notchProgress >= 0.999
+    readonly property bool pillBorder: root.island || Settings.barFloating
+        || root.notchActive
 
     Behavior on notchProgress {
         enabled: root.ready && Settings.animationsEnabled
@@ -123,13 +136,14 @@ Item {
     // frame.
     property real elevationMargin: 40
 
-    // Pill visibility. The island host draws a panel over this exact rect while
-    // it is on screen (`covered`), and both surfaces paint the same translucent
-    // color — compositing them twice would darken the island. `covered` is the
-    // moment the island TAKES OVER (content hides, input stops); the fill,
-    // border and shadow follow `backgroundCovered`, which may stay false a
-    // frame longer so this surface never goes blank before the island's first
-    // frame is actually on screen (see IslandHost.presented).
+    // Pill visibility. The island shell is drawn by the SAME surface, seeded
+    // with this exact rect (`covered` = the shell is up). Both paint the same
+    // translucent fill, so the pill's fill/border/shadow and resting content
+    // step aside in the same frame the shell appears; the resting content's
+    // opacity has a fade, so it dissolves into the island instead of popping.
+    // `backgroundCovered` is kept as the fill/border/shadow switch (it is the
+    // same value today, but it keeps the two concepts explicit for readers and
+    // for future seeds).
     property bool covered: false
     property bool backgroundCovered: false
     // Mapping base for PopupBase seat math: covers the pill, so x coordinates
@@ -189,8 +203,9 @@ Item {
 
     // The pill outline. A Shape (not a Rectangle) because the top corners morph
     // between an ordinary round pill and the notch's concave fillet (see
-    // notchProgress above). ONE continuous path means the translucent fill is
-    // never composited on top of itself, which would show as a darker corner.
+    // notchProgress above). The fill is one closed path, never composited on top
+    // of itself; the border is that path stroked once (closed), or the same perimeter
+    // without the top edge when the notch is attached.
     Item {
         id: pill
         anchors.horizontalCenter: parent.horizontalCenter
@@ -199,7 +214,8 @@ Item {
         y: root.topInset
         width: root.settledWidth
         height: root.settledHeight
-        // The island host draws the panel over this rect (see `covered`).
+        // The island shell is seeded with this rect in the SAME surface (see
+        // `covered`).
         opacity: root.backgroundCovered ? 0 : 1
 
         // Floating/sticky + bar-height changes ease the pill instead of
@@ -250,8 +266,10 @@ Item {
             readonly property real h: Math.max(0.001, pill.height)
             readonly property real r: Math.max(0.001, root.radius)
 
-            // Fill only. The border is stroked by the two paths below so the
-            // top edge can be dropped while the bar is notched.
+            // Fill only. The border is the same path stroked once below:
+            // closed (top edge included) while floating, or the open perimeter
+            // without the top edge when attached. One stroke, no caps at a
+            // junction with a separate top-edge path, hence no cap stubs.
             ShapePath {
                 fillColor: Settings.surface(Colors.surface)
                 strokeWidth: 0
@@ -307,16 +325,88 @@ Item {
                     control2Y: 0
                 }
             }
+        }
 
-            // Perimeter border WITHOUT the top edge: starts at the top-right
-            // point, runs down/around/up and ends at the top-left point. This is
-            // what stays visible when the bar is stuck to the screen edge.
+        // Not attached (floating pill): one CLOSED stroke, top edge included.
+        Shape {
+            id: borderClosed
+            anchors.fill: outline
+            visible: root.pillBorder && Settings.barBorder > 0 && !root.notchAttached
+            preferredRendererType: Shape.CurveRenderer
+
             ShapePath {
                 fillColor: "transparent"
-                // Floating (and the island, which always floats) gets the
-                // all-round outline; sticky is drawn by BarBorder below.
-                strokeColor: (root.island || Settings.barFloating) ? Settings.borderColor : "transparent"
-                strokeWidth: (root.island || Settings.barFloating) ? Settings.barBorder : 0
+                strokeColor: Settings.borderColor
+                strokeWidth: Settings.barBorder
+                joinStyle: ShapePath.RoundJoin
+                capStyle: ShapePath.FlatCap
+
+                startX: outline.ox + root.cornerL
+                startY: 0
+                PathLine {
+                    x: outline.ox + root.cornerR
+                    y: 0
+                }
+                PathCubic {
+                    x: outline.ox + outline.w
+                    y: root.cornerH
+                    control1X: outline.ox + root.cornerR - root.cornerS * root.cornerK
+                    control1Y: 0
+                    control2X: outline.ox + outline.w
+                    control2Y: root.cornerH - root.cornerK
+                }
+                PathLine {
+                    x: outline.ox + outline.w
+                    y: outline.h - outline.r
+                }
+                PathArc {
+                    x: outline.ox + outline.w - outline.r
+                    y: outline.h
+                    radiusX: outline.r
+                    radiusY: outline.r
+                    direction: PathArc.Clockwise
+                }
+                PathLine {
+                    x: outline.ox + outline.r
+                    y: outline.h
+                }
+                PathArc {
+                    x: outline.ox
+                    y: outline.h - outline.r
+                    radiusX: outline.r
+                    radiusY: outline.r
+                    direction: PathArc.Clockwise
+                }
+                PathLine {
+                    x: outline.ox
+                    y: root.cornerH
+                }
+                PathCubic {
+                    x: outline.ox + root.cornerL
+                    y: 0
+                    control1X: outline.ox
+                    control1Y: root.cornerH - root.cornerK
+                    control2X: outline.ox + root.cornerL + root.cornerS * root.cornerK
+                    control2Y: 0
+                }
+            }
+        }
+
+        // Attached: one OPEN perimeter stroke, no top edge. Its ends sit at
+        // y=0, so the fillet borders touch the screen edge instead of stopping
+        // short of it.
+        Shape {
+            id: borderOpen
+            anchors.fill: outline
+            visible: root.pillBorder && Settings.barBorder > 0 && root.notchAttached
+            preferredRendererType: Shape.CurveRenderer
+
+            ShapePath {
+                fillColor: "transparent"
+                strokeColor: Settings.borderColor
+                strokeWidth: Settings.barBorder
+                joinStyle: ShapePath.RoundJoin
+                capStyle: ShapePath.FlatCap
 
                 startX: outline.ox + root.cornerR
                 startY: 0
@@ -363,21 +453,6 @@ Item {
                     control2Y: 0
                 }
             }
-
-            // Top edge border: fades out as the notch forms, so a flush bar has
-            // no line across the screen edge (it would cut through the attach).
-            ShapePath {
-                fillColor: "transparent"
-                strokeWidth: (root.island || Settings.barFloating) ? Settings.barBorder : 0
-                strokeColor: Qt.rgba(Settings.borderColor.r, Settings.borderColor.g, Settings.borderColor.b, Settings.borderColor.a * (1 - root.notchProgress))
-
-                startX: outline.ox + root.cornerL
-                startY: 0
-                PathLine {
-                    x: outline.ox + root.cornerR
-                    y: 0
-                }
-            }
         }
 
         // Right-click on empty bar space opens the control center under the
@@ -405,9 +480,9 @@ Item {
         anchors.fill: pill
         radius: root.radius
         visible: !root.backgroundCovered
-        thickness: (root.island || Settings.barFloating) ? 0 : Settings.barBorder
+        thickness: (root.island || Settings.barFloating || root.notchActive)
+            ? 0 : Settings.barBorder
         color: Settings.borderColor
-        sides: root.sideInset > 0
     }
 
     // Content overlays the pill exactly.

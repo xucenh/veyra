@@ -8,8 +8,8 @@ import qs.services
 // dismissed by a stray click) and the window mask is limited to the panel.
 //
 // The visuals live in OsdContent, shared with the dynamic island
-// (IslandHost.qml), which draws the same row inside the island's Overlay-layer
-// surface instead of this one.
+// (IslandSurface.qml), which draws the same row in the bar's own surface —
+// switched to the Overlay layer while the OSD is up — instead of this one.
 PopupBase {
     id: root
 
