@@ -13,8 +13,8 @@ import qs.services
 //
 //     include "<variant>.kdl"
 //
-// The files, their KDL and the colour alphas are built and written by qsnative
-// (qsnative/src/look.rs, op `look.push`): this file only says what the user
+// The files, their KDL and the colour alphas are built and written by veyra
+// (veyra/src/look.rs, op `look.push`): this file only says what the user
 // chose. That deleted a `sh -c "printf … && printf …"` fork per debounced
 // change, and with it the `"undefined"` palette — a bad colour is now a refused
 // write instead of a niri config that fails to load and silently falls back.
@@ -46,7 +46,7 @@ Singleton {
     })
 
     // Blur tuning shared with services/HyprLook.qml: passes/noise/saturation
-    // are one value on both compositors, offset is niri-only. qsnative writes
+    // are one value on both compositors, offset is niri-only. veyra writes
     // these into blur/on.kdl; the blur toggle above still picks on/off.
     readonly property var blur: ({
         passes: Settings.blurPasses,
@@ -57,7 +57,7 @@ Singleton {
 
     // Shadow tuning shared with services/HyprLook.qml (softness/offset) and
     // the shell's RectangularShadow (softness/spread/offset). `behindWindow`
-    // is niri-only. qsnative writes these into shadow/on.kdl; the shadow toggle
+    // is niri-only. veyra writes these into shadow/on.kdl; the shadow toggle
     // above still picks on/off.
     readonly property var shadow: ({
         softness: Settings.shadowSoftness,
@@ -112,7 +112,7 @@ Singleton {
     }
 
     // ── write path ───────────────────────────────────────────────────────
-    // Debounced, then one socket round trip. qsnative refuses the push when this
+    // Debounced, then one socket round trip. veyra refuses the push when this
     // is not a niri session (no NIRI_SOCKET), so no compositor that is not
     // running is ever written.
     function schedule(): void {

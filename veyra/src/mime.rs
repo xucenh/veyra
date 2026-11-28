@@ -21,8 +21,8 @@
 //! write answers with the defaults it just produced, so the caller never
 //! re-reads the file (and then re-queries for the refreshed page).
 //!
-//! Env overrides (tests only): `QSNATIVE_MIME_DIR`, `QSNATIVE_MIME_APPS`
-//! (colon-separated desktop-entry dirs), `QSNATIVE_MIMEAPPS`.
+//! Env overrides (tests only): `VEYRA_MIME_DIR`, `VEYRA_MIME_APPS`
+//! (colon-separated desktop-entry dirs), `VEYRA_MIMEAPPS`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -84,7 +84,7 @@ fn env(var: &str) -> Option<String> {
 }
 
 fn mime_dir() -> PathBuf {
-    env("QSNATIVE_MIME_DIR")
+    env("VEYRA_MIME_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/usr/share/mime"))
 }
@@ -100,14 +100,14 @@ fn home() -> PathBuf {
 /// used to be only knew `/usr/share` and `~/.local/share`, so any app installed
 /// into `/usr/local/share/applications` was missing from every handler list.
 fn app_dirs() -> Vec<PathBuf> {
-    if let Some(list) = env("QSNATIVE_MIME_APPS") {
+    if let Some(list) = env("VEYRA_MIME_APPS") {
         return list.split(':').filter(|p| !p.is_empty()).map(PathBuf::from).collect();
     }
     crate::desktop::dirs()
 }
 
 fn mimeapps_path() -> PathBuf {
-    env("QSNATIVE_MIMEAPPS")
+    env("VEYRA_MIMEAPPS")
         .map(PathBuf::from)
         .unwrap_or_else(|| home().join(".config/mimeapps.list"))
 }
@@ -622,7 +622,7 @@ pub fn dispatch(op: &str, args: &str) -> Result<String, String> {
     }
 }
 
-/// Hidden one-shot mode: `qsnative mime-bench` — cold build cost, index size
+/// Hidden one-shot mode: `veyra mime-bench` — cold build cost, index size
 /// and query latency, so the lazy-build + release choice is measured rather
 /// than argued.
 pub fn bench() -> Result<(), String> {
@@ -692,15 +692,15 @@ mod tests {
             "[MIME Cache]\ntext/plain=fake.desktop;\n",
         )
         .unwrap();
-        std::env::set_var("QSNATIVE_MIME_DIR", &mime);
-        std::env::set_var("QSNATIVE_MIME_APPS", dir.join("apps"));
-        std::env::set_var("QSNATIVE_MIMEAPPS", dir.join("mimeapps.list"));
+        std::env::set_var("VEYRA_MIME_DIR", &mime);
+        std::env::set_var("VEYRA_MIME_APPS", dir.join("apps"));
+        std::env::set_var("VEYRA_MIMEAPPS", dir.join("mimeapps.list"));
     }
 
     #[test]
     fn index_and_default_writes() {
         let _guard = crate::store::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let dir = std::env::temp_dir().join(format!("qsnative-mime-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("veyra-mime-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         fixture(&dir);
@@ -782,7 +782,7 @@ mod tests {
     #[test]
     fn app_dirs_follow_xdg() {
         let _guard = crate::store::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        std::env::remove_var("QSNATIVE_MIME_APPS");
+        std::env::remove_var("VEYRA_MIME_APPS");
         std::env::set_var("XDG_DATA_HOME", "/tmp/xdg-home");
         std::env::set_var("XDG_DATA_DIRS", "/opt/one:/opt/two");
         let dirs = app_dirs();

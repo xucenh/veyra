@@ -14,7 +14,7 @@ use serde_json::{Map, Value};
 const REL: &str = ".config/quickshell/matugen.colors";
 
 pub fn path() -> PathBuf {
-    if let Ok(p) = env::var("QSNATIVE_COLORS") {
+    if let Ok(p) = env::var("VEYRA_COLORS") {
         return PathBuf::from(p);
     }
     crate::home().join(REL)

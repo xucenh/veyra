@@ -4,7 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Request/response client for the qsnative store (qsnative/src/store.rs).
+// Request/response client for the veyra store (veyra/src/store.rs).
 //
 // ONE socket for every SQLite consumer: each caller sends a named op plus a
 // JSON object and gets the JSON result in a callback. Nobody else opens the
@@ -24,7 +24,7 @@ Singleton {
 
     readonly property string controlSock: {
         const runtime = Quickshell.env("XDG_RUNTIME_DIR") || "/tmp";
-        return runtime + "/qsnative-" + Quickshell.processId + "/qsnative-control.sock";
+        return runtime + "/veyra-" + Quickshell.processId + "/veyra-control.sock";
     }
 
     readonly property bool ready: sock.connected

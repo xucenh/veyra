@@ -9,7 +9,7 @@ fn home() -> PathBuf {
 }
 
 pub fn settings_path() -> PathBuf {
-    if let Ok(p) = env::var("QSNATIVE_SETTINGS") {
+    if let Ok(p) = env::var("VEYRA_SETTINGS") {
         return PathBuf::from(p);
     }
     home().join(SETTINGS_REL)
@@ -52,7 +52,7 @@ pub fn set(json: &str) -> Result<(), String> {
 
 /// Block for the lifetime of the process, calling `on_text` with the settings
 /// text whenever the file changes on disk (a hand edit, or a one-shot
-/// `qsnative settings set`). The inotify watch lives in `watch::file_changed`,
+/// `veyra settings set`). The inotify watch lives in `watch::file_changed`,
 /// so the shell and the daemon are not two observers of one file.
 pub fn watch(on_text: impl FnMut(&str)) {
     crate::watch::file_changed(settings_path(), on_text);

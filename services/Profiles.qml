@@ -753,7 +753,7 @@ Singleton {
             root._seeding = false;
             root._seeded = d.seeded === true;
             // The decoration word is dead: profiles own the look now. The unlink
-            // is qsnative's (`state.drop`, whitelisted cache name) — no `rm -f`
+            // is veyra's (`state.drop`, whitelisted cache name) — no `rm -f`
             // fork, and no path from QML.
             Store.rpc("state.drop", { name: "power-decor" });
             root.gotRows(d);

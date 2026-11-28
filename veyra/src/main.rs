@@ -2,6 +2,7 @@ use std::env;
 use std::fs;
 use std::fs::File;
 use std::os::unix::io::AsRawFd;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -25,9 +26,9 @@ mod watch;
 
 const WALLPAPER_REL: &str = ".config/quickshell/wallpaper.state";
 
-/// PID of the quickshell process this qsnative belongs to (0 = unknown, legacy
+/// PID of the quickshell process this veyra belongs to (0 = unknown, legacy
 /// global paths). Set from `daemon <pid>` / `ensure-daemon <pid>`; a one-shot
-/// CLI can also pass it via `QSNATIVE_INSTANCE`.
+/// CLI can also pass it via `VEYRA_INSTANCE`.
 static SHELL_PID: AtomicU32 = AtomicU32::new(0);
 
 pub fn shell_pid() -> Option<u32> {
@@ -35,7 +36,7 @@ pub fn shell_pid() -> Option<u32> {
     if pid != 0 {
         return Some(pid);
     }
-    env::var("QSNATIVE_INSTANCE").ok().and_then(|v| v.parse().ok())
+    env::var("VEYRA_INSTANCE").ok().and_then(|v| v.parse().ok())
 }
 
 fn parse_pid(arg: Option<String>) -> Option<u32> {
@@ -48,14 +49,14 @@ fn runtime_dir() -> PathBuf {
 
 fn instance_dir_for(pid: Option<u32>) -> PathBuf {
     match pid {
-        Some(pid) => runtime_dir().join(format!("qsnative-{pid}")),
+        Some(pid) => runtime_dir().join(format!("veyra-{pid}")),
         None => runtime_dir(),
     }
 }
 
-/// Runtime directory of THIS shell's qsnative instance. Sockets live here, so
+/// Runtime directory of THIS shell's veyra instance. Sockets live here, so
 /// two quickshell processes (this config + another project's) never share or
-/// fight over a socket: each pair owns `$XDG_RUNTIME_DIR/qsnative-<qs-pid>/`.
+/// fight over a socket: each pair owns `$XDG_RUNTIME_DIR/veyra-<qs-pid>/`.
 /// No pid known (manual CLI) falls back to the old global paths.
 pub fn instance_dir() -> PathBuf {
     instance_dir_for(shell_pid())
@@ -73,7 +74,7 @@ fn prune_stale_instances() {
         let name = entry.file_name();
         let Some(pid) = name
             .to_str()
-            .and_then(|n| n.strip_prefix("qsnative-"))
+            .and_then(|n| n.strip_prefix("veyra-"))
             .and_then(|rest| rest.parse::<u32>().ok())
         else {
             continue;
@@ -88,8 +89,114 @@ fn home() -> PathBuf {
     PathBuf::from(env::var("HOME").unwrap_or_else(|_| "/root".into()))
 }
 
+/// Log rules the launcher must pass on every start. `//@ pragma Env` in
+/// shell.qml is applied too late for QT_LOGGING_RULES, so the only working
+/// place for the SNI watcher mute is the launch command itself.
+const SHELL_LOG_RULES: &str = "quickshell.service.sni.watcher.warning=false";
+
+fn config_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    match env::var_os("XDG_CONFIG_HOME") {
+        Some(v) => dirs.push(PathBuf::from(v)),
+        None => dirs.push(home().join(".config")),
+    }
+    if let Some(list) = env::var_os("XDG_CONFIG_DIRS") {
+        dirs.extend(
+            list.to_string_lossy()
+                .split(':')
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from),
+        );
+    } else {
+        dirs.push(PathBuf::from("/etc/xdg"));
+    }
+    dirs
+}
+
+/// Locate this shell's QML root:
+///   1. `VEYRA_SHELL_DIR` (explicit override),
+///   2. the checkout this binary lives in (`<repo>/veyra/target/<profile>/veyra`),
+///   3. a `veyra` config dir, then the legacy `quickshell` one, under the XDG
+///      config dirs.
+///
+/// The checkout itself stays `~/.config/quickshell/shell.qml`: quickshell
+/// resolves that exact path for the default config and for `qs ipc` (the key
+/// bindings), so the project name lives on the binary, not the folder.
+fn shell_dir() -> Result<PathBuf, String> {
+    if let Some(dir) = env::var_os("VEYRA_SHELL_DIR") {
+        let dir = PathBuf::from(dir);
+        if dir.join("shell.qml").is_file() {
+            return Ok(dir);
+        }
+        return Err(format!(
+            "VEYRA_SHELL_DIR={} contains no shell.qml",
+            dir.display()
+        ));
+    }
+    if let Ok(exe) = env::current_exe() {
+        for anc in exe.ancestors().skip(1) {
+            if anc.join("shell.qml").is_file() && anc.join("veyra").is_dir() {
+                return Ok(anc.to_path_buf());
+            }
+        }
+    }
+    for base in config_dirs() {
+        for name in ["veyra", "quickshell"] {
+            let dir = base.join(name);
+            if dir.join("shell.qml").is_file() {
+                return Ok(dir);
+            }
+        }
+    }
+    Err("no shell.qml found; set VEYRA_SHELL_DIR or keep it in ~/.config/quickshell".into())
+}
+
+/// Default entry point: replace this process with quickshell running this
+/// checkout's QML. `exec` (not `spawn`) keeps signals, exit codes and the
+/// compositor's process supervision exactly as if quickshell had been started
+/// directly.
+fn cmd_launch(daemonize: bool) -> Result<(), String> {
+    let dir = shell_dir()?;
+    let mut cmd = Command::new("quickshell");
+    cmd.arg("-p")
+        .arg(&dir)
+        .arg("--log-rules")
+        .arg(SHELL_LOG_RULES);
+    // `qs -d` semantics: quickshell forks itself off the controlling terminal
+    // after this exec, so the parent exits and the shell keeps running.
+    if daemonize {
+        cmd.arg("-d");
+    }
+    let err = cmd.exec();
+    Err(format!("exec quickshell: {err}"))
+}
+
+fn print_help() {
+    println!(
+        "veyra — native backend for the quickshell shell
+
+usage:
+  veyra                 start the shell (quickshell -p <config dir>)
+  veyra -d, --daemonize start detached in the background (qs -d)
+  veyra --help          show this help
+
+internal (spawned by the QML side):
+  veyra ensure-daemon <pid>
+  veyra daemon [pid]
+  veyra ensure <nightlight|clipboard|kblayout> [pid]
+  veyra wallpaper get|set <path>
+  veyra nightlight daemon|ping|set <kelvin> [gamma]
+  veyra clipboard daemon|ping
+  veyra kblayout daemon|ping
+  veyra settings get|set <json>
+
+env:
+  VEYRA_SHELL_DIR       override the QML root the launcher starts"
+    );
+}
+
 fn wallpaper_path() -> PathBuf {
-    if let Ok(p) = env::var("QSNATIVE_WALLPAPER") {
+    if let Ok(p) = env::var("VEYRA_WALLPAPER") {
         return PathBuf::from(p);
     }
     home().join(WALLPAPER_REL)
@@ -114,7 +221,7 @@ fn spawn_detached_daemon(pid: Option<u32>) -> Result<(), String> {
     cmd.arg("daemon");
     if let Some(pid) = pid {
         cmd.arg(pid.to_string());
-        cmd.env("QSNATIVE_INSTANCE", pid.to_string());
+        cmd.env("VEYRA_INSTANCE", pid.to_string());
     }
     cmd.stdin(std::process::Stdio::null());
     cmd.stdout(std::process::Stdio::null());
@@ -122,7 +229,6 @@ fn spawn_detached_daemon(pid: Option<u32>) -> Result<(), String> {
     // SAFETY: pre_exec runs in the forked child before exec; setsid()+fork()
     // detach it into a new session so shell exit can never signal it.
     unsafe {
-        use std::os::unix::process::CommandExt;
         cmd.pre_exec(|| {
             if libc_setsid() < 0 {
                 return Err(std::io::Error::last_os_error());
@@ -235,14 +341,14 @@ fn cmd_daemon() -> Result<(), String> {
         Some(lock) => std::mem::forget(lock), // keep the fd (and the lock) open for life
         None => {
             eprintln!(
-                "qsnative daemon: {} already owned by a live daemon; exiting",
+                "veyra daemon: {} already owned by a live daemon; exiting",
                 dir.display()
             );
             return Ok(());
         }
     }
 
-    // qsnative cannot outlive its shell: the daemon is a child of nothing, so
+    // veyra cannot outlive its shell: the daemon is a child of nothing, so
     // poll the pid it was spawned for and take every thread down with us.
     if let Some(pid) = shell_pid() {
         thread::spawn(move || shell_watchdog(pid));
@@ -262,10 +368,10 @@ fn cmd_daemon() -> Result<(), String> {
         handles.push(thread::spawn(move || {
             match run() {
                 Ok(()) => eprintln!(
-                    "qsnative daemon/{name}: not owner or loop ended; parking thread"
+                    "veyra daemon/{name}: not owner or loop ended; parking thread"
                 ),
                 Err(e) => eprintln!(
-                    "qsnative daemon/{name}: fatal: {e}; parking thread (other subsystems keep running)"
+                    "veyra daemon/{name}: fatal: {e}; parking thread (other subsystems keep running)"
                 ),
             }
             // Park instead of returning/exiting: the surviving subsystems keep
@@ -312,7 +418,7 @@ fn shell_watchdog(pid: u32) {
     loop {
         thread::sleep(Duration::from_secs(1));
         if !Path::new(&proc).exists() {
-            eprintln!("qsnative daemon: shell pid {pid} is gone; exiting");
+            eprintln!("veyra daemon: shell pid {pid} is gone; exiting");
             std::process::exit(0);
         }
     }
@@ -359,6 +465,12 @@ pub fn wallpaper_set(value: &str) -> Result<(), String> {
 fn main() {
     let mode = env::args().nth(1).unwrap_or_default();
     let result = match mode.as_str() {
+        "" => cmd_launch(false),
+        "-d" | "--daemonize" => cmd_launch(true),
+        "-h" | "--help" => {
+            print_help();
+            Ok(())
+        }
         "daemon" => {
             if let Some(pid) = parse_pid(env::args().nth(2)) {
                 SHELL_PID.store(pid, Ordering::Relaxed);
@@ -427,7 +539,7 @@ fn main() {
         )),
     };
     if let Err(e) = result {
-        eprintln!("qsnative: {e}");
+        eprintln!("veyra: {e}");
         std::process::exit(1);
     }
 }

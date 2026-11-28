@@ -207,22 +207,22 @@ fn gamma_table_bytes(ramps: &[Vec<u16>; 3]) -> Vec<u8> {
 /// dropped right after `set_gamma`.
 fn gamma_fd(ramps: &[Vec<u16>; 3]) -> Option<OwnedFd> {
     let bytes = gamma_table_bytes(ramps);
-    let name = b"qsnative-gamma\0";
+    let name = b"veyra-gamma\0";
     let raw = unsafe { memfd_create(name.as_ptr().cast(), 0) };
     if raw < 0 {
         eprintln!(
-            "qsnative nightlight: memfd_create failed: {}",
+            "veyra nightlight: memfd_create failed: {}",
             std::io::Error::last_os_error()
         );
         return None;
     }
     let mut file = std::fs::File::from(unsafe { OwnedFd::from_raw_fd(raw) });
     if let Err(e) = file.write_all(&bytes) {
-        eprintln!("qsnative nightlight: write gamma table: {e}");
+        eprintln!("veyra nightlight: write gamma table: {e}");
         return None;
     }
     if let Err(e) = file.seek(SeekFrom::Start(0)) {
-        eprintln!("qsnative nightlight: rewind gamma table: {e}");
+        eprintln!("veyra nightlight: rewind gamma table: {e}");
         return None;
     }
     Some(file.into())
@@ -231,11 +231,11 @@ fn gamma_fd(ramps: &[Vec<u16>; 3]) -> Option<OwnedFd> {
 // ── Socket path / state ─────────────────────────────────────────────────────
 
 fn socket_path() -> PathBuf {
-    if let Ok(p) = std::env::var("QSNATIVE_NIGHTLIGHT_SOCK") {
+    if let Ok(p) = std::env::var("VEYRA_NIGHTLIGHT_SOCK") {
         return PathBuf::from(p);
     }
     // Per-shell instance dir: another quickshell process gets its own dir.
-    crate::instance_dir().join("qsnative-nightlight.sock")
+    crate::instance_dir().join("veyra-nightlight.sock")
 }
 
 // ── Daemon ──────────────────────────────────────────────────────────────────
@@ -423,7 +423,7 @@ impl Dispatch<ZwlrGammaControlV1, u32> for Daemon {
                     output.gamma_failed = true;
                 }
                 eprintln!(
-                    "qsnative nightlight: output {data} rejected gamma control (size {size})"
+                    "veyra nightlight: output {data} rejected gamma control (size {size})"
                 );
             }
         }
@@ -433,12 +433,12 @@ impl Dispatch<ZwlrGammaControlV1, u32> for Daemon {
 /// Bind Hyprland's CTM manager when present, else wlr-gamma (niri).
 fn bind_backend(globals: &GlobalList, qh: &QueueHandle<Daemon>) -> Result<Backend, String> {
     if let Ok(manager) = globals.bind::<HyprlandCtmControlManagerV1, _, _>(qh, 1..=2, ()) {
-        eprintln!("qsnative nightlight: backend hyprland_ctm_control_manager_v1");
+        eprintln!("veyra nightlight: backend hyprland_ctm_control_manager_v1");
         return Ok(Backend::Ctm(manager));
     }
     match globals.bind::<ZwlrGammaControlManagerV1, _, _>(qh, 1..=1, ()) {
         Ok(manager) => {
-            eprintln!("qsnative nightlight: backend zwlr_gamma_control_manager_v1");
+            eprintln!("veyra nightlight: backend zwlr_gamma_control_manager_v1");
             Ok(Backend::Gamma(manager))
         }
         Err(e) => Err(format!(
@@ -570,7 +570,7 @@ pub fn daemon() -> Result<(), String> {
     let listener_fd = listener.as_raw_fd();
 
     eprintln!(
-        "qsnative nightlight: daemon ready ({} outputs)",
+        "veyra nightlight: daemon ready ({} outputs)",
         state.outputs.len()
     );
 
@@ -587,7 +587,7 @@ pub fn daemon() -> Result<(), String> {
             Some(g) => g,
             None => {
                 if let Err(e) = event_queue.dispatch_pending(&mut state) {
-                    eprintln!("qsnative nightlight: dispatch: {e}");
+                    eprintln!("veyra nightlight: dispatch: {e}");
                     break;
                 }
                 continue;
@@ -667,7 +667,7 @@ pub fn daemon() -> Result<(), String> {
                                     state.dirty = true;
                                 }
                                 eprintln!(
-                                    "qsnative nightlight: set target r={:.3} g={:.3} b={:.3}",
+                                    "veyra nightlight: set target r={:.3} g={:.3} b={:.3}",
                                     target[0], target[1], target[2]
                                 );
                             }
@@ -684,11 +684,11 @@ pub fn daemon() -> Result<(), String> {
         // Wayland events (output hotplug, gamma size, failures).
         if fds[0].revents & POLLIN != 0 {
             if let Err(e) = guard.read() {
-                eprintln!("qsnative nightlight: wayland read: {e}");
+                eprintln!("veyra nightlight: wayland read: {e}");
                 break;
             }
             if let Err(e) = event_queue.dispatch_pending(&mut state) {
-                eprintln!("qsnative nightlight: dispatch: {e}");
+                eprintln!("veyra nightlight: dispatch: {e}");
                 break;
             }
         }
@@ -701,7 +701,7 @@ pub fn daemon() -> Result<(), String> {
             state.dirty = false;
             state.last_apply = std::time::Instant::now();
             if let Err(e) = conn.flush() {
-                eprintln!("qsnative nightlight: flush: {e}");
+                eprintln!("veyra nightlight: flush: {e}");
             }
         }
     }

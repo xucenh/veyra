@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Install the `qsnative` helper (Rust side of this shell) without needing Rust.
+# Install the `veyra` helper (Rust side of this shell) without needing Rust.
 #
 #   ./install.sh                  download the release binary into ~/.local/bin
 #   ./install.sh --from-source    cargo build --release instead (needs Rust)
@@ -7,7 +7,7 @@
 #   ./install.sh --repo own/name  GitHub slug used for the download
 #
 # The QML side always execs
-#   $repo/qsnative/target/release/qsnative
+#   $repo/veyra/target/release/veyra
 # so a downloaded binary is linked there. A later `cargo build --release`
 # replaces the symlink with the real file and wins — no QML change, no second
 # knob. Nothing needs root, nothing is written outside $HOME.
@@ -15,7 +15,7 @@ set -eu
 
 repo_dir=$(cd "$(dirname "$0")" && pwd)
 bin_dir=${XDG_BIN_HOME:-$HOME/.local/bin}
-repo_slug=${QSNATIVE_REPO:-}
+repo_slug=${VEYRA_REPO:-}
 mode=download
 
 die() { printf 'install.sh: %s\n' "$1" >&2; exit 1; }
@@ -39,19 +39,22 @@ if [ "$mode" = download ] && [ -z "$repo_slug" ]; then
     [ -n "$repo_slug" ] || die "no git remote found; pass --repo owner/name"
 fi
 
-built="$repo_dir/qsnative/target/release/qsnative"
+built="$repo_dir/veyra/target/release/veyra"
 
 if [ "$mode" = source ]; then
     command -v cargo >/dev/null 2>&1 || die "--from-source needs cargo (or drop the flag to download)"
-    say "building qsnative (release)…"
-    cargo build --release --manifest-path "$repo_dir/qsnative/Cargo.toml"
+    say "building veyra (release)…"
+    cargo build --release --manifest-path "$repo_dir/veyra/Cargo.toml"
     src="$built"
+    # `veyra` is the launch command now, so the build must also be on PATH.
+    install -d "$bin_dir"
+    ln -sfn "$built" "$bin_dir/veyra"
 else
     case $(uname -m) in
         x86_64|aarch64) arch=$(uname -m) ;;
         *) die "unsupported architecture: $(uname -m) (use --from-source)" ;;
     esac
-    asset="qsnative-$arch-linux"
+    asset="veyra-$arch-linux"
     url="https://github.com/$repo_slug/releases/latest/download/$asset"
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
@@ -67,8 +70,9 @@ else
     fi
 
     install -d "$bin_dir"
-    install -m755 "$tmp/$asset" "$bin_dir/qsnative"
-    src="$bin_dir/qsnative"
+    rm -f "$bin_dir/veyra"
+    install -m755 "$tmp/$asset" "$bin_dir/veyra"
+    src="$bin_dir/veyra"
 fi
 
 # QML execs the repo path: point it at the installed binary.
@@ -77,12 +81,12 @@ if [ "$src" != "$built" ]; then
     ln -sfn "$src" "$built"
 fi
 
-# Wallpaper source (services/Wallpapers.qml scans it) and PATH hint.
+# Wallpaper source (services/Wallpapers.qml scans it) and PATH check.
 mkdir -p "$HOME/Pictures/Wallpaper"
 case ":${PATH:-}:" in
     *":$bin_dir:"*) ;;
-    *) say "note: $bin_dir is not on PATH (only matters for manual use; the shell execs the absolute path)" ;;
+    *) say "warning: $bin_dir is not on PATH; add it so \`veyra\` starts the shell" >&2 ;;
 esac
 
-say "qsnative installed: $src"
-say "now start the shell: qs"
+say "veyra installed: $src"
+say "now start the shell: veyra"

@@ -3,7 +3,7 @@ import qs.services
 import qs.components.Networking
 
 // Blue-light filter panel: on/off toggle + a single warmth (Kelvin) control.
-// The filter itself is applied natively by the qsnative nightlight daemon; this
+// The filter itself is applied natively by the veyra nightlight daemon; this
 // only edits NightLight state. No brightness/gamma controls by design.
 // Host content inside PopupHost (not a window): stateless, no activation
 // hooks; see PopupHost for the interface.

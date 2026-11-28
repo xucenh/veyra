@@ -9,7 +9,7 @@ import qs.services
 // and `$XDG_DATA_DIRS/applications`, so a flatpak app is invisible to it
 // whenever the session did not export `~/.local/share/flatpak/exports/share`
 // before the shell started. The daemon appends the flatpak export dirs
-// explicitly (qsnative/src/desktop/index.rs), so anything that lists or names
+// explicitly (veyra/src/desktop/index.rs), so anything that lists or names
 // applications reads the daemon's index instead — one source of truth, the
 // same one the launcher already launches from.
 //

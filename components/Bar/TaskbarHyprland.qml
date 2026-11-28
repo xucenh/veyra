@@ -19,7 +19,7 @@ import qs.services
 // props, positions from `lastIpcObject.at` after `refreshToplevels()`.
 // A Rust helper would open a SECOND Hyprland socket plus fork hyprctl plus
 // `qs ipc` per change — strictly more CPU/RAM for the same bytes, so there
-// is deliberately no qsnative involvement.
+// is deliberately no veyra involvement.
 //
 // Signal-driven only: every refresh is answered from a signal handler.
 // Same-workspace swaps (SUPER+SHIFT+H/L/K/J, brackets) emit zero Hyprland

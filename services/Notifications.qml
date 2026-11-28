@@ -8,7 +8,7 @@ import qs.services
 import qs.components.Notifications
 
 // The notification daemon. Owns the NotificationServer, the tracked record
-// list, the toast queue, and persistence through the qsnative store (one owner
+// list, the toast queue, and persistence through the veyra store (one owner
 // of the SQLite files; no SQL or path in QML).
 //
 // Semantics:
@@ -476,7 +476,7 @@ Singleton {
         }
     }
 
-    // ── persistence (qsnative store) ──
+    // ── persistence (veyra store) ──
     // Only durable images are worth persisting. `image://qsimage/N` and other
     // provider URLs are transient (the client's data is gone after the
     // notification, and the DB is read back in a fresh process), so restored
@@ -490,7 +490,7 @@ Singleton {
 
     // ── Deferred history bootstrap ──
     // One store call for BOTH the schema and the history read (both live in
-    // qsnative now), started after the first frames (Startup.warm) or
+    // veyra now), started after the first frames (Startup.warm) or
     // immediately when the notification panel is opened. The NotificationServer
     // itself still registers at boot — only the history read is delayed, and a
     // notification arriving before it persists straight away.

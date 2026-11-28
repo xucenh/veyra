@@ -1,5 +1,5 @@
 night light for niri
-qsnative optimization per hyprland and niri
+veyra optimization per hyprland and niri
 panel monitor fix for niri
 tray icons menu fix for niri
 

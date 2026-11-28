@@ -87,10 +87,10 @@ fn home() -> PathBuf {
     env("HOME").map(PathBuf::from).unwrap_or_default()
 }
 
-/// Application dirs in precedence order (see `index::dirs`). `QSNATIVE_DESKTOP_DIRS`
+/// Application dirs in precedence order (see `index::dirs`). `VEYRA_DESKTOP_DIRS`
 /// replaces the whole list for a fixture test.
 pub fn dirs() -> Vec<PathBuf> {
-    if let Some(list) = env("QSNATIVE_DESKTOP_DIRS") {
+    if let Some(list) = env("VEYRA_DESKTOP_DIRS") {
         return list
             .split(':')
             .filter(|p| !p.is_empty())
@@ -111,7 +111,7 @@ pub fn dirs() -> Vec<PathBuf> {
 
 /// `LC_ALL` → `LC_MESSAGES` → `LANG`, resolved once per scan.
 pub fn locale() -> String {
-    env("QSNATIVE_DESKTOP_LOCALE")
+    env("VEYRA_DESKTOP_LOCALE")
         .or_else(|| env("LC_ALL"))
         .or_else(|| env("LC_MESSAGES"))
         .or_else(|| env("LANG"))

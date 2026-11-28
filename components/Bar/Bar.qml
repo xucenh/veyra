@@ -60,7 +60,7 @@ PanelWindow {
         : (islandSurface.grabbing
             ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None)
     // Stable layer namespace, matched by niri's shell-blur layer rule (see
-    // qsnative look.rs: xray false for the bar + every panel).
+    // veyra look.rs: xray false for the bar + every panel).
     WlrLayershell.namespace: "quickshell-bar"
     // Reserve exactly the visible resting bar: the surface is taller (shadow
     // frame / island headroom), so implicitHeight would over-reserve. A

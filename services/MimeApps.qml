@@ -8,8 +8,8 @@ import qs.services
 //
 // The universe (every mime type in /usr/share/mime/types union every
 // MimeType= declared by an installed desktop entry), the token scorer, the
-// ranking and the mimeapps.list read/write all live in qsnative's `mime` module
-// (qsnative/src/mime.rs). This file sends {query, group} and renders the page it
+// ranking and the mimeapps.list read/write all live in veyra's `mime` module
+// (veyra/src/mime.rs). This file sends {query, group} and renders the page it
 // gets back: no index, no scorer, no O(n) lookups in the shell process.
 //
 // The index is built on the first query and dropped by `mime.release` when the
@@ -94,7 +94,7 @@ Singleton {
         if (!Settings.visible)
             return;
         if (!Store.ready) {
-            root.error = "qsnative is not running";
+            root.error = "veyra is not running";
             return;
         }
         if (root._inFlight) {
@@ -139,7 +139,7 @@ Singleton {
         onTriggered: {
             root._inFlight = false;
             root._pending = null;
-            root.error = "no answer from qsnative";
+            root.error = "no answer from veyra";
         }
     }
 
@@ -153,7 +153,7 @@ Singleton {
         }
     }
 
-    // ── writes (qsnative `mime.setDefault` / `mime.resetDefault`) ──
+    // ── writes (veyra `mime.setDefault` / `mime.resetDefault`) ──
     // Rust edits [Default Applications] line-preservingly (set) or drops the
     // type's line (reset, which xdg-mime cannot express). The refreshed page is
     // one query away (~0.2 ms), so there is no optimistic patch to undo.

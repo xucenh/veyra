@@ -46,7 +46,7 @@ Singleton {
     // config already uses (see matugen.lua). `alpha` is deliberately UNTYPED:
     // QML converts an omitted argument to the declared type, and for `: string`
     // `undefined` becomes the literal string "undefined" (the palette bug that
-    // once made niri reject its config — qsnative's look.rs builds that side
+    // once made niri reject its config — veyra's look.rs builds that side
     // now, so only `hyprctl eval` still carries the hazard).
     function rgbaOf(c: color, alpha): string {
         const h = v => Math.round(v * 255).toString(16).padStart(2, "0");

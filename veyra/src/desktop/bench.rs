@@ -1,4 +1,4 @@
-//! Hidden one-shot mode: `qsnative desktop-bench [query]`.
+//! Hidden one-shot mode: `veyra desktop-bench [query]`.
 //!
 //! Prints scan cost, index size, query latency and RSS so a commit can carry
 //! measured numbers instead of an opinion. No new dependency, no build gate.

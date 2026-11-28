@@ -137,7 +137,7 @@ Singleton {
         id: ctl
         path: {
             const runtime = Quickshell.env("XDG_RUNTIME_DIR") || "/tmp";
-            return runtime + "/qsnative-" + Quickshell.processId + "/qsnative-control.sock";
+            return runtime + "/veyra-" + Quickshell.processId + "/veyra-control.sock";
         }
         connected: false
 

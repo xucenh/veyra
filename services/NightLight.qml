@@ -5,7 +5,7 @@ import Quickshell
 import Quickshell.Io
 
 // Native blue-light filter. The actual colour transform is applied by the
-// `qsnative nightlight` daemon; this singleton is the UI-facing state
+// `veyra nightlight` daemon; this singleton is the UI-facing state
 // (on/off + colour temperature) and the socket client.
 //
 // Only colour temperature is exposed: a blue-light filter shifts the white
@@ -19,14 +19,14 @@ import Quickshell.Io
 Singleton {
     id: root
 
-    readonly property string qsnative: Quickshell.shellDir + "/qsnative/target/release/qsnative"
+    readonly property string veyra: Quickshell.shellDir + "/veyra/target/release/veyra"
 
-    // Per-shell instance dir, matching qsnative's instance_dir(): every
+    // Per-shell instance dir, matching veyra's instance_dir(): every
     // quickshell process (this config or another project's) talks to ITS OWN
     // daemon only.
     readonly property string sockPath: {
         const runtime = Quickshell.env("XDG_RUNTIME_DIR") || "/tmp";
-        return runtime + "/qsnative-" + Quickshell.processId + "/qsnative-nightlight.sock";
+        return runtime + "/veyra-" + Quickshell.processId + "/veyra-nightlight.sock";
     }
     readonly property string stateFile: {
         const home = Quickshell.env("HOME") || "";
@@ -103,7 +103,7 @@ Singleton {
         root.apply();
     }
 
-    // The state file is written by qsnative (`state.put`): the file path lives
+    // The state file is written by veyra (`state.put`): the file path lives
     // there, so one sh-`printf` fork per debounced slider release is gone. Save
     // once the user stops (or on a toggle, immediately).
     function persist() {

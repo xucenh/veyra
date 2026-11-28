@@ -1,5 +1,5 @@
 # ── Rust build artifacts ───────────────────────────────────────────────
-qsnative/target/
+veyra/target/
 
 # ── Machine-local runtime state (absolute paths, per-host) ─────────────
 # user settings, persisted by Settings.schedulePersist()

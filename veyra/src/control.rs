@@ -5,7 +5,7 @@
 //! binary per message — ~22 ms — after a 1 s mtime poll) and the separate
 //! settings-watch thread. The shell connects once and keeps the connection;
 //! commands go down the same socket the daemon pushes events on, the same
-//! shape `qsnative-clipboard.sock` already uses.
+//! shape `veyra-clipboard.sock` already uses.
 //!
 //! Wire format, one line per message, `op\tpayload`:
 //!   shell -> daemon   `ping` | `settings.set\t<json>` | `wallpaper.set\t<path>`
@@ -16,7 +16,7 @@
 //!
 //! State lives in QML; the daemon owns the FILES (it is the only writer and the
 //! only watcher of `settings.json` and `matugen.colors`). `state` is an
-//! EXTERNAL settings change — a hand edit or a one-shot `qsnative settings
+//! EXTERNAL settings change — a hand edit or a one-shot `veyra settings
 //! set` — pushed from `watch::file_changed`, i.e. on the inotify event, never
 //! on a timer. The daemon's own writes are deduped against `last_written`, so
 //! the shell never receives an echo of a write it just made — that echo is what
@@ -34,10 +34,10 @@ use std::time::Duration;
 use crate::settings;
 
 pub fn sock_path() -> PathBuf {
-    if let Ok(p) = std::env::var("QSNATIVE_CONTROL_SOCK") {
+    if let Ok(p) = std::env::var("VEYRA_CONTROL_SOCK") {
         return PathBuf::from(p);
     }
-    crate::instance_dir().join("qsnative-control.sock")
+    crate::instance_dir().join("veyra-control.sock")
 }
 
 /// True when a daemon is answering on this shell's control socket.
@@ -332,15 +332,15 @@ mod tests {
         let _guard = crate::store::TEST_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let dir = std::env::temp_dir().join(format!("qsnative-ctl-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("veyra-ctl-{}", std::process::id()));
         let _ = fs::create_dir_all(&dir);
         let sock = dir.join("control.sock");
-        std::env::set_var("QSNATIVE_SETTINGS", dir.join("settings.json"));
-        std::env::set_var("QSNATIVE_DB_DIR", dir.join("db"));
-        std::env::set_var("QSNATIVE_CONTROL_SOCK", &sock);
+        std::env::set_var("VEYRA_SETTINGS", dir.join("settings.json"));
+        std::env::set_var("VEYRA_DB_DIR", dir.join("db"));
+        std::env::set_var("VEYRA_CONTROL_SOCK", &sock);
         // The daemon is matugen.colors' only watcher, so it pushes the palette
         // to every client the moment it connects.
-        std::env::set_var("QSNATIVE_COLORS", dir.join("matugen.colors"));
+        std::env::set_var("VEYRA_COLORS", dir.join("matugen.colors"));
         fs::write(dir.join("matugen.colors"), "primary: #112233\n").unwrap();
 
         thread::spawn(|| {

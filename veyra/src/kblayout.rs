@@ -5,7 +5,7 @@
 //! per window address: refocusing a window restores the layout it last used
 //! (`hyprctl switchxkblayout`). New windows get layout 0 unless
 //! `~/.config/hyprland-per-window-layout/options.toml` maps their class to
-//! another index. Runs as a thread of the merged `qsnative daemon`; a socket
+//! another index. Runs as a thread of the merged `veyra daemon`; a socket
 //! with `ping`/`pong` keeps the single-instance guard + `ensure-daemon`
 //! story identical to nightlight/clipboard.
 //!
@@ -23,15 +23,15 @@ use std::time::Duration;
 // ── Paths ───────────────────────────────────────────────────────────────────
 
 fn socket_path() -> PathBuf {
-    if let Ok(p) = std::env::var("QSNATIVE_KBLAYOUT_SOCK") {
+    if let Ok(p) = std::env::var("VEYRA_KBLAYOUT_SOCK") {
         return PathBuf::from(p);
     }
     // Per-shell instance dir: another quickshell process gets its own dir.
-    crate::instance_dir().join("qsnative-kblayout.sock")
+    crate::instance_dir().join("veyra-kblayout.sock")
 }
 
 fn options_path() -> PathBuf {
-    if let Ok(p) = std::env::var("QSNATIVE_KBLAYOUT_OPTIONS") {
+    if let Ok(p) = std::env::var("VEYRA_KBLAYOUT_OPTIONS") {
         return PathBuf::from(p);
     }
     let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
@@ -195,7 +195,7 @@ fn change_layout(st: &mut Kb, index: u16) {
             continue;
         }
         if let Err(e) = hyprctl(&["switchxkblayout", "--", kb, &idx]) {
-            eprintln!("qsnative kblayout: dropping keyboard {kb}: {e}");
+            eprintln!("veyra kblayout: dropping keyboard {kb}: {e}");
             trash.push(i);
         }
     }
@@ -207,14 +207,14 @@ fn change_layout(st: &mut Kb, index: u16) {
 fn debug_on() -> bool {
     // Off by default: `activelayout` fires once PER KEYBOARD per switch, so
     // an unconditional log line turns every manual switch into a 10-line
-    // burst. Enable with QSNATIVE_KBLAYOUT_DEBUG=1 when tracing.
+    // burst. Enable with VEYRA_KBLAYOUT_DEBUG=1 when tracing.
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("QSNATIVE_KBLAYOUT_DEBUG").is_ok())
+    *ON.get_or_init(|| std::env::var("VEYRA_KBLAYOUT_DEBUG").is_ok())
 }
 
 fn event(st: &mut Kb, name: &str, data: &str) {
     if debug_on() {
-        eprintln!("qsnative kblayout: {name}>>{data}");
+        eprintln!("veyra kblayout: {name}>>{data}");
     }
     match name {
         "activewindow" => {
@@ -391,7 +391,7 @@ pub fn daemon() -> Result<(), String> {
                 attempt += 1;
                 if attempt >= 30 {
                     eprintln!(
-                        "qsnative kblayout: hyprctl unreachable after 30s, continuing undiscovered"
+                        "veyra kblayout: hyprctl unreachable after 30s, continuing undiscovered"
                     );
                     break;
                 }
@@ -401,7 +401,7 @@ pub fn daemon() -> Result<(), String> {
     }
 
     eprintln!(
-        "qsnative kblayout: ready ({} keyboards)",
+        "veyra kblayout: ready ({} keyboards)",
         st.keyboards.len()
     );
     let mut clients: Vec<UnixStream> = Vec::new();
@@ -417,7 +417,7 @@ pub fn daemon() -> Result<(), String> {
                     let _ = s.set_nonblocking(true);
                     hypr = Some(s);
                     pending.clear();
-                    eprintln!("qsnative kblayout: connected to hyprland");
+                    eprintln!("veyra kblayout: connected to hyprland");
                 }
                 None => {
                     std::thread::sleep(Duration::from_secs(1));
@@ -478,7 +478,7 @@ pub fn daemon() -> Result<(), String> {
             }
         }
         if gone {
-            eprintln!("qsnative kblayout: hyprland socket closed, reconnecting");
+            eprintln!("veyra kblayout: hyprland socket closed, reconnecting");
             hypr = None;
         }
     }

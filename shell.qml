@@ -8,9 +8,9 @@
 // The rule CANNOT live here: `//@ pragma Env` is applied inside launch(), but
 // Quickshell reads QT_LOGGING_RULES earlier (LogManager::init, right after CLI
 // parsing), so a pragma for logging rules is dead code — this file used to
-// carry one and the warning kept appearing. The launch command owns it instead
-// (niri `shared.kdl` spawn-sh-at-startup, Hyprland `autostart.lua`):
-//   qs --log-rules quickshell.service.sni.watcher.warning=false
+// carry one and the warning kept appearing. The launch command owns it: start
+// the shell with `veyra`, which execs quickshell with
+//   --log-rules quickshell.service.sni.watcher.warning=false
 // Remove it when debugging the tray: the rest of that category is real startup
 // DBus failures.
 
@@ -31,13 +31,13 @@ import qs.components.Settings
 ShellRoot {
     id: root
 
-    readonly property string qsnative: Quickshell.shellDir + "/qsnative/target/release/qsnative"
+    readonly property string veyra: Quickshell.shellDir + "/veyra/target/release/veyra"
 
     // matugen.colors: the daemon is the ONLY watcher (colors.rs) and pushes the
     // palette over the control socket; the shell's FileView reads it once for
     // the first frame, before the daemon exists.
 
-    // Single qsnative daemon process: control socket (settings + store + the
+    // Single veyra daemon process: control socket (settings + store + the
     // matugen.colors watch) + nightlight + clipboard history + kblayout run as
     // threads in one detached binary
     // (survives shell reloads). One-shot `ensure-daemon <pid>` pings all
@@ -47,7 +47,7 @@ ShellRoot {
     //
     // The pid binds the pair ONE WAY ONLY: the daemon watches /proc/<pid> and
     // exits as soon as this shell dies. The shell does not monitor the daemon
-    // (no revive loop) — if qsnative dies, its sockets just stop answering and
+    // (no revive loop) — if veyra dies, its sockets just stop answering and
     // the QML clients retry. The sockets live in a per-pid runtime dir, so a
     // second quickshell process (another project) gets its own daemon and its
     // own sockets instead of fighting over the global ones.
@@ -58,8 +58,8 @@ ShellRoot {
     // nothing is lost — they just connect on their first retry instead of at
     // t=0 (until then Settings persists through the one-shot CLI fallback).
     Process {
-        id: qsnativeDaemon
-        command: [qsnative, "ensure-daemon", "" + Quickshell.processId]
+        id: veyraDaemon
+        command: [veyra, "ensure-daemon", "" + Quickshell.processId]
         running: Startup.warm
         // ensure-daemon waits until every socket answers, so this is the
         // moment the socket clients may dial. Never reset it: a later daemon
@@ -72,7 +72,7 @@ ShellRoot {
 
     // Native clipboard history. The daemon binds ext_data_control itself (no
     // wl-clipboard/cliphist) and owns the SQLite history; Clipboard.qml
-    // mirrors it over a Unix socket. Spawned via `qsnativeDaemon` above.
+    // mirrors it over a Unix socket. Spawned via `veyraDaemon` above.
     readonly property var clipboardService: Clipboard
 
     Variants {
@@ -108,7 +108,7 @@ ShellRoot {
 
     // Appearance settings: instantiate at boot so settings.json is restored
     // (FileView) before the first frame and the control socket is connected
-    // early (qsnative daemon starts at Startup.warm).
+    // early (veyra daemon starts at Startup.warm).
     readonly property var settingsService: Settings
 
     // Power mode: instantiate at boot so the profile is adopted (and its
@@ -121,7 +121,7 @@ ShellRoot {
     readonly property var niriLookService: NiriLook
 
     // kitty terminal opacity: the shell transparency written into kitty's
-    // config. Instantiated at boot for its `Startup.warm` push; qsnative also
+    // config. Instantiated at boot for its `Startup.warm` push; veyra also
     // signals running kitty to reload, since includes are not watched.
     readonly property var kittyLookService: KittyLook
 
@@ -134,7 +134,7 @@ ShellRoot {
     // Launcher service: instantiate at boot so its `Startup.warm`
     // `desktop.state` call runs even if the panel is never opened — the taskbar
     // tooltip's "open in terminal" action reads Launcher.terminal. The index,
-    // the ranking and the usage cache live in qsnative's desktop module.
+    // the ranking and the usage cache live in veyra's desktop module.
     readonly property var launcherService: Launcher
 
     // Startup staging: keep the singleton (and its phase timers) alive from the
@@ -146,7 +146,7 @@ ShellRoot {
     // the session backend before the first panel open.
     readonly property var displaysService: Displays
 
-    // MIME defaults are NOT indexed here: qsnative builds the type index (and
+    // MIME defaults are NOT indexed here: veyra builds the type index (and
     // ranks it) on the settings window's first `mime.query`, and drops it again
     // on `mime.release` when that window hides. Startup pays nothing, and the
     // snapshot never outlives the panel (see services/MimeApps.qml).

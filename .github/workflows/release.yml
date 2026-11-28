@@ -1,8 +1,8 @@
 name: release
 
-# Prebuilt qsnative for people who do not want a Rust toolchain: install.sh
-# downloads `qsnative-<arch>-linux` from the latest release and links it to
-# qsnative/target/release/qsnative, which is the path the QML execs.
+# Prebuilt veyra for people who do not want a Rust toolchain: install.sh
+# downloads `veyra-<arch>-linux` from the latest release and links it to
+# veyra/target/release/veyra, which is the path the QML execs.
 on:
   push:
     tags: ["v*"]
@@ -19,16 +19,16 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - name: build
-        run: cargo build --release --manifest-path qsnative/Cargo.toml
+        run: cargo build --release --manifest-path veyra/Cargo.toml
       - name: package
         run: |
-          cd qsnative/target/release
-          strip qsnative
-          mv qsnative qsnative-x86_64-linux
-          sha256sum qsnative-x86_64-linux > qsnative-x86_64-linux.sha256
+          cd veyra/target/release
+          strip veyra
+          mv veyra veyra-x86_64-linux
+          sha256sum veyra-x86_64-linux > veyra-x86_64-linux.sha256
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
           files: |
-            qsnative/target/release/qsnative-x86_64-linux
-            qsnative/target/release/qsnative-x86_64-linux.sha256
+            veyra/target/release/veyra-x86_64-linux
+            veyra/target/release/veyra-x86_64-linux.sha256

@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 const MODES: [&str; 3] = ["power-saver", "balanced", "performance"];
 
 pub fn path() -> PathBuf {
-    if let Ok(p) = env::var("QSNATIVE_POWER_MODE") {
+    if let Ok(p) = env::var("VEYRA_POWER_MODE") {
         return PathBuf::from(p);
     }
     PathBuf::from(env::var("HOME").unwrap_or_else(|_| "/root".into())).join(".cache/power-mode")
@@ -41,7 +41,7 @@ mod tests {
 
     #[test]
     fn writes_valid_mode_and_refuses_junk() {
-        let path = std::env::temp_dir().join("qsnative-power-mode-test");
+        let path = std::env::temp_dir().join("veyra-power-mode-test");
         write_at(&path, "performance").unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "performance");
         assert!(write_at(&path, "turbo").is_err());

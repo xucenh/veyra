@@ -40,14 +40,14 @@ fn home() -> PathBuf {
 }
 
 fn wall_dir() -> PathBuf {
-    match env::var_os("QSNATIVE_WALLPAPER_DIR") {
+    match env::var_os("VEYRA_WALLPAPER_DIR") {
         Some(v) => PathBuf::from(v),
         None => home().join("Pictures/Wallpaper"),
     }
 }
 
 fn cache_dir() -> PathBuf {
-    match env::var_os("QSNATIVE_WALLPAPER_CACHE") {
+    match env::var_os("VEYRA_WALLPAPER_CACHE") {
         Some(v) => PathBuf::from(v),
         None => home().join(".cache/quickshell-wallpapers"),
     }
@@ -232,7 +232,7 @@ mod tests {
         let _guard = crate::store::TEST_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let root = env::temp_dir().join(format!("qsnative-wall-{}", std::process::id()));
+        let root = env::temp_dir().join(format!("veyra-wall-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let (dir, cache) = (root.join("wall"), root.join("cache"));
         fs::create_dir_all(&dir).unwrap();
@@ -240,8 +240,8 @@ mod tests {
             fs::write(dir.join(name), PNG).unwrap();
         }
         fs::write(dir.join("notes.txt"), b"not an image").unwrap();
-        env::set_var("QSNATIVE_WALLPAPER_DIR", &dir);
-        env::set_var("QSNATIVE_WALLPAPER_CACHE", &cache);
+        env::set_var("VEYRA_WALLPAPER_DIR", &dir);
+        env::set_var("VEYRA_WALLPAPER_CACHE", &cache);
 
         let first: Value = serde_json::from_str(&scan()).unwrap();
         let rows = first["rows"].as_array().unwrap();

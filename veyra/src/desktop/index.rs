@@ -90,7 +90,7 @@ mod tests {
 
     fn tempdir() -> PathBuf {
         let d = std::env::temp_dir().join(format!(
-            "qsnative-desktop-{}-{}",
+            "veyra-desktop-{}-{}",
             std::process::id(),
             N.fetch_add(1, Ordering::Relaxed)
         ));

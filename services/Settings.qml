@@ -5,7 +5,7 @@ import Quickshell
 import Quickshell.Io
 
 // Global appearance settings. Source of truth is
-// ~/.config/quickshell/settings.json, owned by qsnative. Writes go over the
+// ~/.config/quickshell/settings.json, owned by veyra. Writes go over the
 // daemon's control socket (`settings.set`, one write — no fork); the daemon
 // pushes EXTERNAL edits back on the same connection, and the FileView below
 // covers the first frame and a dead daemon. This singleton is the UI-facing
@@ -14,7 +14,7 @@ import Quickshell.Io
 Singleton {
     id: root
 
-    readonly property string qsnative: Quickshell.shellDir + "/qsnative/target/release/qsnative"
+    readonly property string veyra: Quickshell.shellDir + "/veyra/target/release/veyra"
 
     // Ranges (also enforced in the window sliders).
     readonly property int barMin: 24
@@ -294,12 +294,12 @@ Singleton {
     // the first open's window creation time does not eat into the cooldown.
     property bool _settling: false
 
-    // Daemon control socket (qsnative/src/control.rs): saving costs one
+    // Daemon control socket (veyra/src/control.rs): saving costs one
     // write() instead of a process fork, and external file edits come back on
     // the same connection.
     readonly property string controlSock: {
         const runtime = Quickshell.env("XDG_RUNTIME_DIR") || "/tmp";
-        return runtime + "/qsnative-" + Quickshell.processId + "/qsnative-control.sock";
+        return runtime + "/veyra-" + Quickshell.processId + "/veyra-control.sock";
     }
     // Exact text last handed to the daemon. The FileView watch fires on our own
     // write too; comparing content drops that echo without a time-based guard.
@@ -899,7 +899,7 @@ Singleton {
             persistTimer.restart();
             return;
         }
-        writer.command = [root.qsnative, "settings", "set", json];
+        writer.command = [root.veyra, "settings", "set", json];
         writer.running = true;
     }
 

@@ -11,7 +11,7 @@ import qs.services
 // panels use (1.0 while transparency is off), so kitty never drifts from the
 // shell's surfaces.
 //
-// The files and the reload live in qsnative (qsnative/src/kitty.rs, op
+// The files and the reload live in veyra (veyra/src/kitty.rs, op
 // `kitty.push`): it rewrites ~/.config/kitty/quickshell.conf, makes sure
 // kitty.conf ends with `include quickshell.conf`, and signals running kitty
 // processes with SIGUSR1. kitty does NOT watch included files, so the reload

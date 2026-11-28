@@ -54,7 +54,7 @@ CREATE TABLE IF NOT EXISTS launcher_usage (app_id TEXT PRIMARY KEY,
   count INTEGER NOT NULL DEFAULT 0, last_used INTEGER NOT NULL DEFAULT 0);";
 
 fn db_dir() -> PathBuf {
-    if let Ok(d) = std::env::var("QSNATIVE_DB_DIR") {
+    if let Ok(d) = std::env::var("VEYRA_DB_DIR") {
         return PathBuf::from(d);
     }
     crate::home().join(".config/quickshell")
@@ -74,7 +74,7 @@ fn open(name: &str, schema: &str) -> Result<Connection, String> {
 }
 
 /// One connection per DB file, opened on first use and leaked (two entries,
-/// bounded). Keyed by PATH, not by a fixed slot: a test or a `QSNATIVE_DB_DIR`
+/// bounded). Keyed by PATH, not by a fixed slot: a test or a `VEYRA_DB_DIR`
 /// switch must never be served by a handle opened against another folder
 /// ("attempt to write a readonly database" after the first folder is gone).
 fn conn_for(name: &str, schema: &str) -> Result<&'static Mutex<Connection>, String> {
@@ -704,8 +704,8 @@ fn displays_save(a: &Value) -> Result<String, String> {
     Ok(json!({ "ok": true }).to_string())
 }
 
-/// Env vars are process-global: every test that moves QSNATIVE_DB_DIR /
-/// QSNATIVE_CONTROL_SOCK in one process has to take this.
+/// Env vars are process-global: every test that moves VEYRA_DB_DIR /
+/// VEYRA_CONTROL_SOCK in one process has to take this.
 #[cfg(test)]
 pub(crate) static TEST_LOCK: Mutex<()> = Mutex::new(());
 
@@ -716,9 +716,9 @@ mod tests {
     #[test]
     fn profiles_roundtrip_keeps_unfetched_payloads() {
         let _guard = super::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let dir = std::env::temp_dir().join(format!("qsnative-store-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("veyra-store-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        std::env::set_var("QSNATIVE_DB_DIR", &dir);
+        std::env::set_var("VEYRA_DB_DIR", &dir);
 
         let a = |s: &str| serde_json::from_str::<Value>(s).unwrap();
         profiles_seed(&a(r#"{"profiles":[
@@ -762,8 +762,8 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    // Same process-global QSNATIVE_DB_DIR as the test above, so run inside it.
-    fn notifications_launcher_and_displays(dir: &std::path::Path) {        std::env::set_var("QSNATIVE_DB_DIR", dir);
+    // Same process-global VEYRA_DB_DIR as the test above, so run inside it.
+    fn notifications_launcher_and_displays(dir: &std::path::Path) {        std::env::set_var("VEYRA_DB_DIR", dir);
         let a = |s: &str| serde_json::from_str::<Value>(s).unwrap();
 
         notifications_put(&a(
@@ -804,9 +804,9 @@ mod tests {
     #[test]
     fn writer_coalesces_puts_and_pushes_the_snapshot() {
         let _guard = super::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let dir = std::env::temp_dir().join(format!("qsnative-store-w-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("veyra-store-w-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        std::env::set_var("QSNATIVE_DB_DIR", &dir);
+        std::env::set_var("VEYRA_DB_DIR", &dir);
 
         let (tx, rx) = mpsc::channel::<String>();
         set_push(move |line| {

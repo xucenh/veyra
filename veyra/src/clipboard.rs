@@ -46,11 +46,11 @@ const MIME_IMAGE: &str = "image/png";
 // ── Paths ───────────────────────────────────────────────────────────────────
 
 fn socket_path() -> PathBuf {
-    if let Ok(p) = std::env::var("QSNATIVE_CLIPBOARD_SOCK") {
+    if let Ok(p) = std::env::var("VEYRA_CLIPBOARD_SOCK") {
         return PathBuf::from(p);
     }
     // Per-shell instance dir: another quickshell process gets its own dir.
-    crate::instance_dir().join("qsnative-clipboard.sock")
+    crate::instance_dir().join("veyra-clipboard.sock")
 }
 
 fn cache_dir() -> PathBuf {
@@ -393,7 +393,7 @@ fn capture_offer(state: &mut Clip, conn: &Connection, offer: ExtDataControlOffer
         match read_offer(conn, &offer, &m) {
             Ok(b) => ("text", "txt", b),
             Err(e) => {
-                eprintln!("qsnative clipboard: text capture: {e}");
+                eprintln!("veyra clipboard: text capture: {e}");
                 return;
             }
         }
@@ -401,7 +401,7 @@ fn capture_offer(state: &mut Clip, conn: &Connection, offer: ExtDataControlOffer
         match read_offer(conn, &offer, &m) {
             Ok(b) => ("image", "png", b),
             Err(e) => {
-                eprintln!("qsnative clipboard: image capture: {e}");
+                eprintln!("veyra clipboard: image capture: {e}");
                 return;
             }
         }
@@ -415,12 +415,12 @@ fn capture_offer(state: &mut Clip, conn: &Connection, offer: ExtDataControlOffer
 
     let sha = format!("{:x}", Sha1::digest(&bytes));
     if let Err(e) = std::fs::create_dir_all(&state.cache) {
-        eprintln!("qsnative clipboard: cache dir: {e}");
+        eprintln!("veyra clipboard: cache dir: {e}");
         return;
     }
     let file = format!("{sha}.{ext}");
     if let Err(e) = std::fs::write(state.cache.join(&file), &bytes) {
-        eprintln!("qsnative clipboard: write cache: {e}");
+        eprintln!("veyra clipboard: write cache: {e}");
         return;
     }
 
@@ -435,13 +435,13 @@ fn capture_offer(state: &mut Clip, conn: &Connection, offer: ExtDataControlOffer
         .db
         .execute("DELETE FROM clipboard WHERE sha1 = ?1", params![sha]);
     if let Err(e) = res {
-        eprintln!("qsnative clipboard: dedupe: {e}");
+        eprintln!("veyra clipboard: dedupe: {e}");
     }
     if let Err(e) = state.db.execute(
         "INSERT INTO clipboard (ctype, snippet, sha1, file, ts) VALUES (?1, ?2, ?3, ?4, ?5)",
         params![ctype, snippet, sha, file, now_ms()],
     ) {
-        eprintln!("qsnative clipboard: insert: {e}");
+        eprintln!("veyra clipboard: insert: {e}");
         return;
     }
     trim_history(state);
@@ -520,7 +520,7 @@ fn do_copy(state: &mut Clip, conn: &Connection, id: i64, qh: &QueueHandle<Clip>)
     let bytes = match std::fs::read(state.cache.join(&file)) {
         Ok(b) => b,
         Err(e) => {
-            eprintln!("qsnative clipboard: read cache: {e}");
+            eprintln!("veyra clipboard: read cache: {e}");
             return;
         }
     };
@@ -542,7 +542,7 @@ fn do_copy(state: &mut Clip, conn: &Connection, id: i64, qh: &QueueHandle<Clip>)
     }
     state.live_source = Some(source);
     if let Err(e) = conn.flush() {
-        eprintln!("qsnative clipboard: flush copy: {e}");
+        eprintln!("veyra clipboard: flush copy: {e}");
     }
     state.sync_pending = true;
 }
@@ -686,7 +686,7 @@ pub fn daemon() -> Result<(), String> {
     // we existed. Only capture selections that arrive from here on.
     state.capture = None;
 
-    eprintln!("qsnative clipboard: daemon ready");
+    eprintln!("veyra clipboard: daemon ready");
     let listener_fd = listener.as_raw_fd();
 
     loop {
@@ -731,7 +731,7 @@ pub fn daemon() -> Result<(), String> {
             Some(g) => g,
             None => {
                 if let Err(e) = event_queue.dispatch_pending(&mut state) {
-                    eprintln!("qsnative clipboard: dispatch: {e}");
+                    eprintln!("veyra clipboard: dispatch: {e}");
                     break;
                 }
                 continue;
@@ -766,11 +766,11 @@ pub fn daemon() -> Result<(), String> {
             // read() consumes the guard; when the fd was not readable the guard
             // is dropped at the end of this iteration, cancelling the read.
             if let Err(e) = guard.read() {
-                eprintln!("qsnative clipboard: wayland read: {e}");
+                eprintln!("veyra clipboard: wayland read: {e}");
                 break;
             }
             if let Err(e) = event_queue.dispatch_pending(&mut state) {
-                eprintln!("qsnative clipboard: dispatch: {e}");
+                eprintln!("veyra clipboard: dispatch: {e}");
                 break;
             }
 

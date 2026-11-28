@@ -4,7 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Clipboard history, backed by the `qsnative clipboard daemon`. The daemon owns
+// Clipboard history, backed by the `veyra clipboard daemon`. The daemon owns
 // the ext_data_control protocol (it watches the selection and re-sets it) and
 // the SQLite history, so this singleton only mirrors the list for the UI and
 // forwards actions over a Unix socket.
@@ -17,14 +17,14 @@ import Quickshell.Io
 Singleton {
     id: root
 
-    readonly property string qsnative: Quickshell.shellDir + "/qsnative/target/release/qsnative"
+    readonly property string veyra: Quickshell.shellDir + "/veyra/target/release/veyra"
 
-    // Per-shell instance dir, matching qsnative's instance_dir(): every
+    // Per-shell instance dir, matching veyra's instance_dir(): every
     // quickshell process (this config or another project's) talks to ITS OWN
     // daemon only.
     readonly property string sockPath: {
         const runtime = Quickshell.env("XDG_RUNTIME_DIR") || "/tmp";
-        return runtime + "/qsnative-" + Quickshell.processId + "/qsnative-clipboard.sock";
+        return runtime + "/veyra-" + Quickshell.processId + "/veyra-clipboard.sock";
     }
 
     // Must match the daemon's cache_dir(): $XDG_CACHE_HOME/quickshell/clipboard.

@@ -7,7 +7,7 @@ import qs.services
 // Launcher front end.
 //
 // The application index, the search ranking and the usage cache live in
-// qsnative's `desktop` module (qsnative/src/desktop/): this file sends a query
+// veyra's `desktop` module (veyra/src/desktop/): this file sends a query
 // and renders the rows it gets back, so no `.desktop` parsing, sorting, TSV
 // building or `fzf` fork happens in the shell process any more.
 //

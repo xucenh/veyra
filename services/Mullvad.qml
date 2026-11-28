@@ -4,7 +4,7 @@ import QtQuick
 import Quickshell
 import qs.services
 
-// Mullvad VPN — thin view over the daemon ADAPTER (qsnative/src/mullvad.rs).
+// Mullvad VPN — thin view over the daemon ADAPTER (veyra/src/mullvad.rs).
 //
 // Every CLI invocation, its parser, the per-relay feature sets and the 1.5 s
 // status poll live in Rust now; this singleton only mirrors two pushed

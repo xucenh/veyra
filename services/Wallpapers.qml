@@ -8,9 +8,9 @@ import qs.services
 Singleton {
     id: root
 
-    // Both paths live in the daemon (qsnative/src/wallpapers.rs) now: it owns
+    // Both paths live in the daemon (veyra/src/wallpapers.rs) now: it owns
     // the folder, the cache key and the thumbnails. Overridable there for tests
-    // via QSNATIVE_WALLPAPER_DIR / QSNATIVE_WALLPAPER_CACHE.
+    // via VEYRA_WALLPAPER_DIR / VEYRA_WALLPAPER_CACHE.
     property var wallpapers: []
     property int selectedIndex: 0
     property string current: ""
@@ -22,7 +22,7 @@ Singleton {
 
     readonly property int count: wallpapers.length
 
-    // The scan itself is `wallpapers.scan` in the daemon (qsnative/src/
+    // The scan itself is `wallpapers.scan` in the daemon (veyra/src/
     // wallpapers.rs): read_dir, the thumbnail cache key, a small pool of
     // `magick` workers and the prune. It answers on its own thread, so a big
     // folder never blocks `wallpaper.set` on this same socket.
@@ -105,13 +105,13 @@ Singleton {
         greeterEtc.startDetached();
     }
 
-    readonly property string qsnative: Quickshell.shellDir + "/qsnative/target/release/qsnative"
+    readonly property string veyra: Quickshell.shellDir + "/veyra/target/release/veyra"
 
-    // Daemon control socket (qsnative/src/control.rs): the state file is one
+    // Daemon control socket (veyra/src/control.rs): the state file is one
     // `write()` on the connection the shell already has, not a process fork.
     readonly property string controlSock: {
         const runtime = Quickshell.env("XDG_RUNTIME_DIR") || "/tmp";
-        return runtime + "/qsnative-" + Quickshell.processId + "/qsnative-control.sock";
+        return runtime + "/veyra-" + Quickshell.processId + "/veyra-control.sock";
     }
 
     function persist(path) {
@@ -122,7 +122,7 @@ Singleton {
         }
         // Dead daemon (the shell does not revive it — see AGENTS.md): fall back
         // to the one-shot CLI so a crash never loses the saved wallpaper.
-        stateWrite.command = [qsnative, "wallpaper", "set", path];
+        stateWrite.command = [veyra, "wallpaper", "set", path];
         stateWrite.startDetached();
     }
 
@@ -153,7 +153,7 @@ Singleton {
         }
     }
 
-    // Restore the saved path in-process (FileView, no qsnative fork): this is
+    // Restore the saved path in-process (FileView, no veyra fork): this is
     // on the first-frame path, and the wallpaper background binds to it.
     FileView {
         id: stateView
