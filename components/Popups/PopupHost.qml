@@ -34,6 +34,13 @@ PopupBase {
     // instant and state is preserved.
     property string activeName: ""
 
+    // Esc from a drilled-down panel restores the panel it covered, in place
+    // (PopupBase.dismiss pops the stack and hands us the name).
+    backAction: function(name) {
+        root.swapTo(name, true);
+        Panels.current = name;
+    }
+
     // Panel name -> anchor item (bar tray, clock, or null for bar-centered).
     // Set by the Bar; unknown names fall back to bar-centered.
     property var anchorMap: ({})
@@ -191,8 +198,12 @@ PopupBase {
             root.openPanel(name, -1);
             return;
         }
-        if (root.activeName !== name)
+        if (root.activeName !== name) {
+            // Drill-down: remember what this panel covers so Esc can return.
+            if (root.activeName !== "")
+                root.panelBackStack = root.panelBackStack.concat([root.activeName]);
             root.swapTo(name, true);
+        }
     }
 
     // Swap content while open: old fades out (deactivated at once so scans
@@ -278,6 +289,7 @@ PopupBase {
             // second host opening mid-close cannot be cut off by us.
             if (Panels.openScreen === (root.screen ? String(root.screen.name) : ""))
                 Panels.openScreen = "";
+            root.panelBackStack = [];
             root.finalizeFade();
             if (root.currentItem)
                 root.currentItem.active = false;

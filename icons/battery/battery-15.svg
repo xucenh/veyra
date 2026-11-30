@@ -2,25 +2,41 @@
     xmlns="http://www.w3.org/2000/svg"
     viewBox="0 0 24 24"
 >
-    <path
+    <clipPath
+        id="body"
+    >
+        <rect
+            x="2.4"
+            y="7.2"
+            width="16.1"
+            height="9.6"
+            rx="3.2"
+        />
+    </clipPath>
+    <rect
         fill="currentColor"
-        fill-rule="evenodd"
-        d="M 4.8 7.5 H 16.2 Q 19 7.5 19 10.3 V 13.7 Q 19 16.5 16.2 16.5 H 4.8 Q 2 16.5 2 13.7 V 10.3 Q 2 7.5 4.8 7.5 Z M 5.04 9.14 H 15.96 Q 17.36 9.14 17.36 10.54 V 13.46 Q 17.36 14.86 15.96 14.86 H 5.04 Q 3.64 14.86 3.64 13.46 V 10.54 Q 3.64 9.14 5.04 9.14 Z"
+        fill-opacity="0.35"
+        x="2.4"
+        y="7.2"
+        width="16.1"
+        height="9.6"
+        rx="3.2"
     />
     <rect
         fill="currentColor"
-        x="20"
-        y="10.25"
-        width="2"
-        height="3.5"
-        rx="1.2"
+        clip-path="url(#body)"
+        x="2.4"
+        y="7.2"
+        width="2.42"
+        height="9.6"
+        rx="3.2"
     />
     <rect
         fill="currentColor"
-        x="4.8"
-        y="10.13"
-        width="1.71"
-        height="3.74"
-        rx="0.86"
+        x="19.9"
+        y="9.8"
+        width="1.8"
+        height="4.4"
+        rx="0.9"
     />
 </svg>

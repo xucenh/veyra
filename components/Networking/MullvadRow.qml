@@ -7,12 +7,17 @@ Rectangle {
     id: root
 
     required property int barHeight
+    // Keyboard cursor (vim j/k in the network panel): see NetworkRow.
+    property bool selected: false
 
     signal openRequested
     signal toggleRequested
 
     implicitHeight: Math.round(barHeight * 1.05)
     radius: Radii.pill(height)
+    border.width: root.selected ? 1 : 0
+    // Tertiary, matching NetworkRow's cursor ring.
+    border.color: Colors.tertiary
     color: rowHover.containsMouse || power.hovered || openButton.hovered
         ? Settings.innerSurface(Colors.surface_container_high) : "transparent"
 

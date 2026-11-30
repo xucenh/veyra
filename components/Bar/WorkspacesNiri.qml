@@ -33,6 +33,19 @@ Item {
     // Connection-level state only; `entries` below is the UI state.
     property int stateRevision: 0
 
+    // The bump is DEFERRED through Qt.callLater (same rule as TaskbarNiri):
+    // the plugin emits `rawEventReceived` BEFORE it applies the event to its
+    // workspace model, so rebuilding synchronously snapshots the PREVIOUS
+    // rows. `entries` has no binding on the model rows themselves (they are
+    // read through `get()`), so nothing would re-evaluate afterwards and the
+    // strip would sit one event behind. Most visible in the overview, where a
+    // workspace switch emits a single `WorkspaceActivated` and no follow-up
+    // event to correct it. `Qt.callLater` coalesces the same function, so a
+    // burst of events costs one rebuild.
+    function bump() {
+        root.stateRevision++;
+    }
+
     // Shared connection owned by SessionNiri (see services/Session.qml): the
     // whole shell keeps ONE niri socket, not one per bar. Null until the
     // session backend is loaded, so the bindings below guard it.
@@ -41,21 +54,21 @@ Item {
     Connections {
         target: root.niri
         function onRawEventReceived(event) {
-            root.stateRevision++;
+            Qt.callLater(root.bump);
         }
     }
 
     Connections {
         target: root.niri
         function onConnected() {
-            root.stateRevision++;
+            Qt.callLater(root.bump);
         }
     }
 
     Connections {
         target: root.niri ? root.niri.workspaces : null
         function onCountChanged() {
-            root.stateRevision++;
+            Qt.callLater(root.bump);
         }
     }
 

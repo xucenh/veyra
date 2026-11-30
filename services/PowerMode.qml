@@ -27,6 +27,18 @@ Singleton {
 
     readonly property var modes: ["power-saver", "balanced", "performance"]
 
+    // SVG icon dir (icons/power/): power panel rows and the control-center
+    // tile use file paths, not glyphs.
+    readonly property string iconDir: Quickshell.shellDir + "/icons/power"
+
+    function modeIcon(m: string): string {
+        switch (m) {
+        case "power-saver": return root.iconDir + "/power-saver.svg";
+        case "performance": return root.iconDir + "/power-performance.svg";
+        }
+        return root.iconDir + "/power-balanced.svg";
+    }
+
     // Single source of truth for the UI (power panel + control center).
     property string mode: "balanced"
     readonly property bool saver: root.mode === "power-saver"

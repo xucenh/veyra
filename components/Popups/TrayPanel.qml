@@ -122,7 +122,7 @@ Item {
         width: parent.width
         height: 0
         focus: root.active
-        Keys.onEscapePressed: root.host.close()
+        Keys.onEscapePressed: root.host.dismiss()
     }
 
     Grid {

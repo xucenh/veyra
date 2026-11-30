@@ -19,8 +19,11 @@ Item {
 
     readonly property int padding: 16
     readonly property int gap: 8
-    readonly property int cellSize: Math.round(barHeight * 1.05)
+    // Same panel width as every other popup (network is the reference);
+    // the 7-column grid takes exactly the leftover width.
+    property real contentWidth: 360
     readonly property int cellGap: 2
+    readonly property real cellSize: (root.contentWidth - root.padding * 2 - root.cellGap * 6) / 7
 
     property date viewDate: {
         const n = clock.date;
@@ -59,7 +62,6 @@ Item {
         return names;
     }
 
-    property real contentWidth: 7 * cellSize + 6 * cellGap + padding * 2
     property real contentHeight: layout.implicitHeight + padding * 2
 
     function prevMonth() {
@@ -97,7 +99,7 @@ Item {
             width: parent.width
             height: 0
             focus: root.active
-            Keys.onEscapePressed: root.host.close()
+            Keys.onEscapePressed: root.host.dismiss()
         }
 
         RowLayout {

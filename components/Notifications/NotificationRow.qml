@@ -41,7 +41,7 @@ Item {
         radius: Radii.fixed(24)
         color: entry && entry.isCritical ? Qt.rgba(Colors.error.r, Colors.error.g, Colors.error.b, 0.12) : Settings.innerSurface(Colors.surface_container_high)
         border.width: root.selected || (entry && entry.isCritical) ? 1 : 0
-        border.color: root.selected ? Colors.primary : Colors.error
+        border.color: root.selected ? Colors.tertiary : Colors.error
 
         Behavior on border.width {
             enabled: Settings.animationsEnabled

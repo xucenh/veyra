@@ -110,7 +110,7 @@ Item {
                 root.mode = "select";
                 keys.forceActiveFocus();
             } else {
-                root.host.close();
+                root.host.dismiss();
             }
             event.accepted = true;
         } else if ((event.key === Qt.Key_Slash || event.key === Qt.Key_I) && !root.searching) {
@@ -199,7 +199,11 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onEntered: Launcher.select(index)
+                    onEntered: list.hoverIndex = index
+                    onExited: {
+                        if (list.hoverIndex === index)
+                            list.hoverIndex = -1;
+                    }
                     onClicked: root.launchCurrent()
                 }
             }

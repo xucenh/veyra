@@ -2,19 +2,21 @@ import QtQuick
 import qs.services
 import qs.components.Networking
 
-// Reusable square control-center tile. Left click = toggle/cycle (primary
-// action), right click = secondary action (e.g. network: open panel).
-// Selected state uses the Material selection role (`primary` bg + `on_primary`
-// glyph), idle uses a container fill with a state-layer hover tint.
+// Reusable thin control-center row tile: icon and one line of text, both
+// left-aligned. Left click = toggle/cycle (primary action), right click =
+// secondary action (e.g. network: open panel). Selected state uses the
+// Material selection role (`primary` bg + `on_primary` content), idle uses a
+// container fill with a state-layer hover tint.
 //
-// No label: state is shown by the glyph + colour. An optional `detail` line
-// (e.g. the connected wifi/bluetooth device name) sits under the icon.
+// The text is the live `detail` when there is one (connected network/device
+// name), otherwise the static `label`.
 Rectangle {
     id: root
 
     required property int barHeight
     property string glyph: ""
     property string iconSource: ""
+    property string label: ""
     readonly property bool isSvg: root.iconSource !== ""
     property string detail: ""
     property bool active: false
@@ -23,7 +25,7 @@ Rectangle {
     signal activated
     signal secondaryActivated
 
-    readonly property bool hasDetail: root.detail !== ""
+    readonly property string text: root.detail !== "" ? root.detail : root.label
 
     radius: Radii.fixed(24)
     color: root.active ? Colors.primary : (hover.containsMouse ? Settings.innerSurface(Colors.surface_container_highest) : Settings.innerSurface(Colors.surface_container_high))
@@ -38,10 +40,11 @@ Rectangle {
 
     TintedIcon {
         id: svgIcon
-        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.left: parent.left
+        anchors.leftMargin: Math.round(root.barHeight * 0.36)
         anchors.verticalCenter: parent.verticalCenter
         visible: root.isSvg
-        width: Math.round(parent.height * 0.54 * Settings.iconScale)
+        width: Math.round(parent.height * 0.46 * Settings.iconScale)
         height: width
         path: root.iconSource
         tint: root.active ? Colors.on_primary : Colors.on_surface
@@ -49,13 +52,14 @@ Rectangle {
 
     Text {
         id: glyphText
-        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.left: parent.left
+        anchors.leftMargin: Math.round(root.barHeight * 0.36)
         anchors.verticalCenter: parent.verticalCenter
         visible: !root.isSvg
         text: root.glyph
         color: root.active ? Colors.on_primary : Colors.on_surface
         font.family: Fonts.icons
-        font.pixelSize: Math.round(parent.height * 0.324 * Settings.fontScale)
+        font.pixelSize: Math.round(parent.height * 0.42 * Settings.fontScale)
 
         Behavior on color {
             enabled: Settings.animationsEnabled
@@ -85,17 +89,18 @@ Rectangle {
     }
 
     Text {
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: root.isSvg ? svgIcon.bottom : glyphText.bottom
-        anchors.topMargin: Math.round(root.barHeight * 0.14)
-        width: parent.width - 16
-        visible: root.hasDetail
-        text: root.detail
-        color: root.active ? Colors.on_primary : Colors.on_surface_variant
+        anchors.left: root.isSvg ? svgIcon.right : glyphText.right
+        anchors.leftMargin: Math.round(root.barHeight * 0.24)
+        anchors.right: parent.right
+        anchors.rightMargin: Math.round(root.barHeight * 0.36)
+        anchors.verticalCenter: parent.verticalCenter
+        text: root.text
+        color: root.active ? Colors.on_primary
+            : root.detail !== "" ? Colors.on_surface_variant : Colors.on_surface
         font.family: Fonts.regular
-        font.pixelSize: Math.round(root.barHeight * 0.26 * Settings.fontScale)
-        horizontalAlignment: Text.AlignHCenter
+        font.pixelSize: Math.round(root.barHeight * 0.36 * Settings.fontScale)
         elide: Text.ElideRight
+        maximumLineCount: 1
 
         Behavior on color {
             enabled: Settings.animationsEnabled

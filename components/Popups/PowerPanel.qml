@@ -19,8 +19,25 @@ Item {
     readonly property int padding: 16
     readonly property int gap: 10
 
-    property real contentWidth: 340
+    property real contentWidth: 360
     property real contentHeight: layout.implicitHeight + root.padding * 2
+
+    // ── Vim cursor ───────────────────────────────────────────────────────
+    // Two columns share one cursor layer: "mode" (left) and "profile"
+    // (right). j/k move inside the active column, l crosses right (and
+    // selects when already on the profile column), h crosses left and acts
+    // as Esc from the mode column. Enter/space apply the cursor row.
+    property string column: "mode"
+    property int modeIndex: -1
+    property int profileIndex: -1
+    // Mode side: 0 saver, 1 balanced, 2 performance, 3 the fan row below both
+    // columns. The fan is reachable only while the mode column is active.
+    readonly property int fanIndex: 3
+    readonly property var profileRows: Profiles.rowsFor(PowerMode.mode)
+    readonly property int modeCount: 4
+    readonly property int profileCount: root.profileRows.length
+    onProfileRowsChanged: root.profileIndex = Math.min(root.profileIndex,
+        root.profileCount - 1)
 
     // ── Battery ──────────────────────────────────────────────────────────
     readonly property var device: UPower.displayDevice
@@ -83,6 +100,9 @@ Item {
         ? "health " + Math.round(device.healthPercentage * 100) + "%"
         : ""
 
+    Keys.onEscapePressed: root.back()
+    Keys.onPressed: event => root.handleKey(event)
+
     function fmt(v) {
         return (v === undefined || v === null) ? "" : v.toFixed(1);
     }
@@ -91,12 +111,94 @@ Item {
         if (active) {
             Power.startWatch();
             Profiles.ensureLoaded();
+            root.column = "mode";
+            root.modeIndex = -1;
+            root.profileIndex = -1;
         } else {
             Power.stopWatch();
         }
     }
 
     function focusFirst() {
+        keys.forceActiveFocus();
+    }
+
+    // Esc/h: profile column -> mode column; mode column -> dismiss the popup
+    // (the host pops its drill-down stack, so a panel opened from the control
+    // center returns there).
+    function back() {
+        if (root.column !== "mode") {
+            root.column = "mode";
+            return;
+        }
+        root.host.dismiss();
+    }
+
+    function moveCursor(delta) {
+        if (root.column === "mode") {
+            root.modeIndex = Math.max(-1, Math.min(root.modeCount - 1,
+                root.modeIndex + delta));
+            return;
+        }
+        const n = root.profileCount;
+        if (n === 0) {
+            root.profileIndex = -1;
+            return;
+        }
+        root.profileIndex = Math.max(-1, Math.min(n - 1,
+            root.profileIndex + delta));
+    }
+
+    // Enter/space/l-on-profile: apply the cursor row. l on the mode column is
+    // a column switch, not an apply.
+    function applyCursor() {
+        if (root.column === "mode") {
+            const i = root.modeIndex;
+            if (i < 0)
+                return;
+            if (i === root.fanIndex) {
+                if (!Power.fanBusy)
+                    Power.setFanMax(!Power.fanMax);
+                return;
+            }
+            const modes = ["power-saver", "balanced", "performance"];
+            if (modes[i] === "performance" && !PowerProfiles.hasPerformanceProfile)
+                return;
+            PowerMode.set(modes[i]);
+            return;
+        }
+        const row = root.profileRows[root.profileIndex];
+        if (row)
+            Profiles.select(row.id);
+    }
+
+    function handleKey(event) {
+        switch (event.text) {
+        case "j":
+            root.moveCursor(1);
+            break;
+        case "k":
+            root.moveCursor(-1);
+            break;
+        case "h":
+            root.back();
+            break;
+        case "l":
+            if (root.column === "mode")
+                root.column = "profile";
+            else
+                root.applyCursor();
+            break;
+        case " ":
+            root.applyCursor();
+            break;
+        default:
+            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                root.applyCursor();
+            else
+                return;
+        }
+        event.accepted = true;
     }
 
     Column {
@@ -109,12 +211,12 @@ Item {
         height: Math.max(implicitHeight, 0)
 
         // Focus holder (no input field here): gives the window a focus target
-        // so Esc reaches us and closes the host.
+        // so list keys land here. h/Esc bubble to root.back().
         Item {
+            id: keys
             width: parent.width
             height: 0
             focus: root.active
-            Keys.onEscapePressed: root.host.close()
         }
 
         // ── Header: battery ──────────────────────────────────────────────
@@ -228,7 +330,8 @@ Item {
                 width: modeHeader.colWidth
                 topPadding: 4
                 text: "power mode"
-                color: Colors.on_surface_variant
+                color: root.column === "mode"
+                    ? Colors.primary : Colors.on_surface_variant
                 font.family: Fonts.regular
                 font.pixelSize: Math.round(root.barHeight * 0.3 * Settings.fontScale)
                 font.bold: true
@@ -238,7 +341,8 @@ Item {
                 width: modeHeader.colWidth
                 topPadding: 4
                 text: "profile"
-                color: Colors.on_surface_variant
+                color: root.column === "profile"
+                    ? Colors.primary : Colors.on_surface_variant
                 font.family: Fonts.regular
                 font.pixelSize: Math.round(root.barHeight * 0.3 * Settings.fontScale)
                 font.bold: true
@@ -258,28 +362,31 @@ Item {
                 OptionRow {
                     width: parent.width
                     barHeight: root.barHeight
-                    glyph: "\udb83\ude63"
+                    iconSource: PowerMode.modeIcon("power-saver")
                     label: "saver"
                     selected: PowerMode.mode === "power-saver"
+                    cursor: root.column === "mode" && root.modeIndex === 0
                     onActivated: PowerMode.set("power-saver")
                 }
 
                 OptionRow {
                     width: parent.width
                     barHeight: root.barHeight
-                    glyph: "\uf24e"
+                    iconSource: PowerMode.modeIcon("balanced")
                     label: "balanced"
                     selected: PowerMode.mode === "balanced"
+                    cursor: root.column === "mode" && root.modeIndex === 1
                     onActivated: PowerMode.set("balanced")
                 }
 
                 OptionRow {
                     width: parent.width
                     barHeight: root.barHeight
-                    glyph: "\udb81\udcc5"
+                    iconSource: PowerMode.modeIcon("performance")
                     label: "performance"
                     enabled: PowerProfiles.hasPerformanceProfile
                     selected: PowerMode.mode === "performance"
+                    cursor: root.column === "mode" && root.modeIndex === 2
                     onActivated: {
                         if (PowerProfiles.hasPerformanceProfile)
                             PowerMode.set("performance");
@@ -296,11 +403,13 @@ Item {
 
                     OptionRow {
                         required property var modelData
+                        required property int index
 
                         width: modeBody.colWidth
                         barHeight: root.barHeight
                         label: modelData.name !== "" ? modelData.name : "(unnamed)"
                         selected: Profiles.isActive(modelData.id)
+                        cursor: root.column === "profile" && index === root.profileIndex
                         onActivated: Profiles.select(modelData.id)
                     }
                 }
@@ -331,49 +440,31 @@ Item {
             wrapMode: Text.WordWrap
         }
 
-        // ── Fan + bar ────────────────────────────────────────────────────
+        // ── Fan ──────────────────────────────────────────────────────────
         Text {
             width: layout.width
             topPadding: 4
-            text: "fan / bar"
+            text: "fan"
             color: Colors.on_surface_variant
             font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.3 * Settings.fontScale)
             font.bold: true
         }
 
-        Row {
+        OptionRow {
+            id: fanRow
             width: layout.width
-            spacing: 8
-
-            OptionRow {
-                id: fanRow
-                width: parent.width - floatingToggle.width - 8
-                barHeight: root.barHeight
-                glyph: "\udb85\udf97"
-                label: "maximum speed"
-                trailing: Power.fanBusy ? "\u2026"
-                    : (Power.fanReady ? Power.fanStatusText : "")
-                selected: Power.fanMax
-                enabled: !Power.fanBusy
-                onActivated: {
-                    if (!Power.fanBusy)
-                        Power.setFanMax(!Power.fanMax);
-                }
-            }
-
-            // Floating/sticky bar toggle (md-dock_window / md-dock_top). No
-            // lock: a profile that forces the sticky bar can be overridden by
-            // hand until the profile is applied again.
-            IconButton {
-                id: floatingToggle
-                barHeight: root.barHeight
-                sizeFactor: 1.45
-                glyph: Settings.barFloating ? "\u{f10ac}" : "\u{f1513}"
-                tint: Settings.barFloating ? Colors.on_primary : Colors.on_surface
-                baseColor: Settings.barFloating ? Colors.primary : "transparent"
-                hoverColor: Settings.barFloating ? Colors.primary : Settings.innerSurface(Colors.surface_container_high)
-                onActivated: Settings.setBarFloating(!Settings.barFloating)
+            barHeight: root.barHeight
+            glyph: "\udb85\udf97"
+            label: "maximum speed"
+            trailing: Power.fanBusy ? "\u2026"
+                : (Power.fanReady ? Power.fanStatusText : "")
+            selected: Power.fanMax
+            cursor: root.column === "mode" && root.modeIndex === root.fanIndex
+            enabled: !Power.fanBusy
+            onActivated: {
+                if (!Power.fanBusy)
+                    Power.setFanMax(!Power.fanMax);
             }
         }
     }

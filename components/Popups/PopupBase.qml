@@ -117,6 +117,28 @@ PanelWindow {
     // focusGrab — content inside a shared host must not touch the grab.
     property bool grabSuspended: false
     property bool isOpen: false
+
+    // ── drill-down navigation ───────────────────────────────────────────
+    // Panels opened ON TOP of another (control center -> a tile's panel) push
+    // the panel they cover here. dismiss() pops exactly one level (Esc);
+    // close() still closes everything (Ctrl+C, outside click, explicit close).
+    // PopupHost installs `backAction` to restore the covered panel in place;
+    // surfaces without a panel stack never push, so dismiss() is close().
+    property var panelBackStack: []
+    property var backAction: null
+
+    function dismiss(): void {
+        const n = root.panelBackStack.length;
+        if (root.isOpen && n > 0) {
+            const prev = root.panelBackStack[n - 1];
+            root.panelBackStack = root.panelBackStack.slice(0, n - 1);
+            if (root.backAction) {
+                root.backAction(prev);
+                return;
+            }
+        }
+        root.close();
+    }
     // True while a seeded popup (see openSeedWidth) is animating back INTO its
     // seed rect after close(). Keeps the shell opaque and its size Behaviors
     // enabled until the shrink settles, so the panel appears to collapse into
@@ -718,6 +740,16 @@ PanelWindow {
         borderWidth: root.contentBorderWidth
     }
 
+    // Ctrl+C closes the whole popup from any panel depth. A real Shortcut (not
+    // Keys) so it does not depend on which panel item owns focus; focused text
+    // fields still keep their standard copy shortcut first (ShortcutOverride).
+    Shortcut {
+        sequence: "Ctrl+C"
+        context: Qt.WindowShortcut
+        enabled: root.isOpen && root.focusGrab
+        onActivated: root.close()
+    }
+
     Rectangle {
         id: shell
 
@@ -795,7 +827,7 @@ PanelWindow {
         }
 
         focus: true
-        Keys.onEscapePressed: root.close()
+        Keys.onEscapePressed: root.dismiss()
     }
 
     // Background-blur region of the visible shell. PanelBlurRegion mirrors the

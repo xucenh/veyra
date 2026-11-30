@@ -12,6 +12,9 @@ Column {
 
     signal saved
     signal cancelled
+    // A saved connection was removed from this page; the panel returns to the
+    // list, which drops the row on the next model update.
+    signal forgotten
 
     readonly property bool isNew: network == null
     readonly property var settings: network && network.nmSettings.length > 0
@@ -30,7 +33,13 @@ Column {
             hidden = true;
     }
 
-    spacing: Math.round(barHeight * 0.5)
+    // Compact vertical rhythm: every editor row is label+control already, so
+    // the big list-panel gap (0.5*barHeight) only added dead space here.
+    spacing: Math.round(barHeight * 0.3)
+
+    // Hold focus when no field wants it; Esc/h are owned by NetworkPanel's
+    // root back handler and bubble up from here (and from focused fields).
+    focus: true
 
     Row {
         width: parent.width
@@ -45,7 +54,8 @@ Column {
 
         Text {
             anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - y
+            width: parent.width - x
+                - (forgetButton.visible ? forgetButton.width + parent.spacing : 0)
             text: root.isNew ? "add network"
                 : root.network && root.network.name
                 ? "edit \u201c" + root.network.name + "\u201d" : "edit connection"
@@ -54,6 +64,19 @@ Column {
             font.pixelSize: Math.round(root.barHeight * 0.5 * Settings.fontScale)
             font.bold: true
             elide: Text.ElideRight
+        }
+
+        // Destructive action pinned top-right, away from the primary
+        // save/cancel flow. Only a saved connection has something to forget;
+        // a password prompt for an unknown network does not.
+        ActionButton {
+            id: forgetButton
+            anchors.verticalCenter: parent.verticalCenter
+            barHeight: root.barHeight
+            label: "forget"
+            danger: true
+            visible: !root.isNew && !!root.network && root.network.known
+            onActivated: root.forget()
         }
     }
 
@@ -116,8 +139,6 @@ Column {
         font.pixelSize: Math.round(root.barHeight * 0.32 * Settings.fontScale)
         wrapMode: Text.WordWrap
     }
-
-    Item { width: 1; height: Math.round(root.barHeight * 0.1) }
 
     Row {
         width: parent.width
@@ -196,6 +217,14 @@ Column {
         }
         addProc.command = ["nmcli"].concat(args);
         addProc.running = true;
+    }
+
+    // Remove the saved connection, then hand control back to the list.
+    function forget() {
+        if (!root.network)
+            return;
+        root.network.forget();
+        root.forgotten();
     }
 
     function commit() {

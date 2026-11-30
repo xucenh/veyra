@@ -29,7 +29,7 @@ Item {
         { label: "day", temp: 6500 }
     ]
 
-    property real contentWidth: 320
+    property real contentWidth: 360
     property real contentHeight: layout.implicitHeight + root.padding * 2
 
     Column {
@@ -47,7 +47,7 @@ Item {
             width: parent.width
             height: 0
             focus: root.active
-            Keys.onEscapePressed: root.host.close()
+            Keys.onEscapePressed: root.host.dismiss()
         }
 
         // ── Header ───────────────────────────────────────────────────────
@@ -55,14 +55,14 @@ Item {
             width: layout.width
             spacing: 10
 
-            Text {
+            TintedIcon {
                 anchors.verticalCenter: parent.verticalCenter
-                text: "\u{f0594}"
-                color: NightLight.enabled ? Colors.primary : Colors.on_surface
-                font.family: Fonts.icons
-                font.pixelSize: Math.round(root.barHeight * 0.5 * Settings.fontScale)
+                width: Math.round(root.barHeight * 0.5)
+                height: width
+                path: NightLight.icon
+                tint: NightLight.enabled ? Colors.primary : Colors.on_surface
 
-                Behavior on color {
+                Behavior on tint {
                     enabled: Settings.animationsEnabled
                     ColorAnimation { duration: 150 }
                 }

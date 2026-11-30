@@ -164,6 +164,7 @@ Item {
             spacing: 8
 
             IconButton {
+                anchors.verticalCenter: parent.verticalCenter
                 barHeight: root.barHeight
                 sizeFactor: 1.2
                 glyph: "\u{f074}"
@@ -176,9 +177,10 @@ Item {
             }
 
             IconButton {
+                anchors.verticalCenter: parent.verticalCenter
                 barHeight: root.barHeight
                 sizeFactor: 1.2
-                glyph: "\udb81\udcae"
+                iconSource: Media.prevIcon
                 tint: (player && player.canGoPrevious)
                     ? Colors.on_surface_variant : Colors.outline
                 onActivated: {
@@ -187,17 +189,19 @@ Item {
             }
 
             IconButton {
+                anchors.verticalCenter: parent.verticalCenter
                 barHeight: root.barHeight
                 sizeFactor: 1.4
-                glyph: Media.isPlaying ? "\u{f04c}" : "\u{f04b}"
+                iconSource: Media.isPlaying ? Media.pauseIcon : Media.resumeIcon
                 tint: Colors.primary
                 onActivated: Media.toggle()
             }
 
             IconButton {
+                anchors.verticalCenter: parent.verticalCenter
                 barHeight: root.barHeight
                 sizeFactor: 1.2
-                glyph: "\udb81\udcad"
+                iconSource: Media.nextIcon
                 tint: (player && player.canGoNext)
                     ? Colors.on_surface_variant : Colors.outline
                 onActivated: {
@@ -207,6 +211,7 @@ Item {
             }
 
             IconButton {
+                anchors.verticalCenter: parent.verticalCenter
                 barHeight: root.barHeight
                 sizeFactor: 1.2
                 glyph: root.loopGlyph()
@@ -216,6 +221,7 @@ Item {
             }
 
             IconButton {
+                anchors.verticalCenter: parent.verticalCenter
                 barHeight: root.barHeight
                 sizeFactor: 1.2
                 glyph: "\u{f04d}"

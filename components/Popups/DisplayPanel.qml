@@ -150,7 +150,7 @@ Item {
             width: parent.width
             height: 0
             focus: root.active
-            Keys.onEscapePressed: root.host.close()
+            Keys.onEscapePressed: root.host.dismiss()
             // Enter / keypad Enter save the current draft (same as the button;
             // a no-op save writes nothing since unchanged entries are skipped).
             Keys.onReturnPressed: Displays.saveAll()
@@ -162,12 +162,12 @@ Item {
             width: parent.width
             spacing: 10
 
-            Text {
+            TintedIcon {
                 anchors.verticalCenter: parent.verticalCenter
-                text: "\u{f108}"
-                color: Colors.primary
-                font.family: Fonts.icons
-                font.pixelSize: Math.round(root.barHeight * 0.5 * Settings.fontScale)
+                width: Math.round(root.barHeight * 0.5)
+                height: width
+                path: Displays.icon
+                tint: Colors.primary
             }
 
             Text {

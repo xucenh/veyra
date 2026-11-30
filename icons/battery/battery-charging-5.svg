@@ -2,8 +2,19 @@
     xmlns="http://www.w3.org/2000/svg"
     viewBox="0 0 24 24"
 >
+    <clipPath
+        id="body"
+    >
+        <rect
+            x="2.4"
+            y="7.2"
+            width="16.1"
+            height="9.6"
+            rx="3.2"
+        />
+    </clipPath>
     <mask
-        id="ch5"
+        id="bolt"
         x="0"
         y="0"
         width="24"
@@ -20,41 +31,39 @@
         <path
             fill="black"
             stroke="black"
-            stroke-width="2"
+            stroke-width="1"
             stroke-linejoin="round"
-            d="M 12.06 6.33 L 8.53 12.33 L 9.78 12.33 L 8.94 17.67 L 12.48 11.17 L 11.23 11.17 Z"
+            d="M 14.59 12.46 H 11.37 V 14.3 L 6.31 11.54 H 9.53 V 9.7 Z"
         />
     </mask>
     <g
-        mask="url(#ch5)"
+        mask="url(#bolt)"
     >
-        <path
+        <rect
             fill="currentColor"
-            fill-rule="evenodd"
-            d="M 4.8 7.5 H 16.2 Q 19 7.5 19 10.3 V 13.7 Q 19 16.5 16.2 16.5 H 4.8 Q 2 16.5 2 13.7 V 10.3 Q 2 7.5 4.8 7.5 Z M 5.04 9.14 H 15.96 Q 17.36 9.14 17.36 10.54 V 13.46 Q 17.36 14.86 15.96 14.86 H 5.04 Q 3.64 14.86 3.64 13.46 V 10.54 Q 3.64 9.14 5.04 9.14 Z"
+            fill-opacity="0.35"
+            x="2.4"
+            y="7.2"
+            width="16.1"
+            height="9.6"
+            rx="3.2"
         />
         <rect
             fill="currentColor"
-            x="4.8"
-            y="10.13"
-            width="1"
-            height="3.74"
-            rx="0.5"
+            clip-path="url(#body)"
+            x="2.4"
+            y="7.2"
+            width="0.81"
+            height="9.6"
+            rx="3.2"
         />
     </g>
     <rect
         fill="currentColor"
-        x="20"
-        y="10.25"
-        width="2"
-        height="3.5"
-        rx="1.2"
-    />
-    <path
-        fill="currentColor"
-        stroke="currentColor"
-        stroke-width="0.6"
-        stroke-linejoin="round"
-        d="M 12.06 6.33 L 8.53 12.33 L 9.78 12.33 L 8.94 17.67 L 12.48 11.17 L 11.23 11.17 Z"
+        x="19.9"
+        y="9.8"
+        width="1.8"
+        height="4.4"
+        rx="0.9"
     />
 </svg>

@@ -7,6 +7,8 @@ Rectangle {
     required property int barHeight
     property string label: ""
     property bool accent: false
+    // Destructive action (forget/delete): error-tinted label and border.
+    property bool danger: false
 
     // Exposed so a parent row can keep its own hover state layer while the
     // pointer is over this button (overlapping MouseAreas: the button takes
@@ -22,7 +24,8 @@ Rectangle {
         ? (hover.containsMouse ? Qt.lighter(Colors.primary, 1.18) : Colors.primary)
         : (hover.containsMouse ? Settings.innerSurface(Colors.surface_container_highest) : Settings.innerSurface(Colors.surface_container_high))
     border.width: 1
-    border.color: root.accent ? Colors.primary : Colors.outline_variant
+    border.color: root.danger ? Colors.error
+        : root.accent ? Colors.primary : Colors.outline_variant
 
     Behavior on color {
         enabled: Settings.animationsEnabled
@@ -33,7 +36,8 @@ Rectangle {
         id: text
         anchors.centerIn: parent
         text: root.label
-        color: root.accent ? Colors.on_primary : Colors.on_surface
+        color: root.danger ? Colors.error
+            : root.accent ? Colors.on_primary : Colors.on_surface
         font.family: Fonts.regular
         font.pixelSize: Math.round(root.barHeight * 0.36 * Settings.fontScale)
         font.bold: root.accent

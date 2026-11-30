@@ -2,31 +2,35 @@
     xmlns="http://www.w3.org/2000/svg"
     viewBox="0 0 24 24"
 >
-    <circle
+    <path
         fill="currentColor"
-        cx="7.77"
-        cy="13.65"
-        r="3"
+        d="M 6.06 18.94 A 8.4 8.4 0 1 1 17.94 18.94 L 16.17 17.17 A 5.9 5.9 0 1 0 7.83 17.17 Z"
     />
     <circle
         fill="currentColor"
-        cx="10.34"
-        cy="11.09"
-        r="2.6"
+        cx="6.94"
+        cy="18.06"
+        r="1.25"
     />
     <circle
         fill="currentColor"
-        cx="12.9"
-        cy="8.52"
-        r="2.1"
+        cx="17.06"
+        cy="18.06"
+        r="1.25"
     />
     <rect
         fill="currentColor"
-        x="3.75"
-        y="11.4"
-        width="16"
-        height="2.2"
-        rx="1.1"
-        transform="rotate(-45 11.75 12.5)"
+        x="11"
+        y="8"
+        width="2"
+        height="5"
+        rx="1"
+        transform="rotate(-100 12 13)"
+    />
+    <circle
+        fill="currentColor"
+        cx="12"
+        cy="13"
+        r="1.6"
     />
 </svg>

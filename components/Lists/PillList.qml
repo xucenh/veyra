@@ -15,6 +15,11 @@ ListView {
     property int rowH: Math.round(36 * 1.1)
     property bool filtering: false
     property real maxHeight: 0
+    // Pointer hover, independent of the selection: the hovered row only gets a
+    // lighter fill, it never moves `currentIndex`. -1 = no row hovered.
+    property int hoverIndex: -1
+
+    onCountChanged: root.hoverIndex = -1
 
     readonly property real fittedHeight: count === 0
         ? 0 : Math.min(count * rowH, maxHeight)
@@ -31,6 +36,18 @@ ListView {
     onAtYEndChanged: {
         if (atYEnd && contentHeight > height)
             root.reachedEnd();
+    }
+
+    Rectangle {
+        parent: root.contentItem
+        width: root.width
+        height: root.rowH
+        y: Math.max(0, root.hoverIndex) * (root.rowH + root.spacing)
+        radius: Radii.pill(height)
+        color: Colors.surface_container_high
+        visible: root.hoverIndex >= 0 && root.hoverIndex < root.count
+            && root.hoverIndex !== root.currentIndex
+        z: -2
     }
 
     Rectangle {

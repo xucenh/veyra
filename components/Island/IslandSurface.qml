@@ -117,6 +117,23 @@ Item {
     property bool focusGrab: !root.focusless
     property bool grabSuspended: false
 
+    // Panels opened ON TOP of another (control center -> a tile's panel) push
+    // the panel they cover here. dismiss() pops one level (Esc); close() still
+    // closes everything (Ctrl+C, outside click). Cleared whenever we close.
+    property var panelBackStack: []
+
+    function dismiss(): void {
+        const n = root.panelBackStack.length;
+        if (root.isOpen && n > 0) {
+            const prev = root.panelBackStack[n - 1];
+            root.panelBackStack = root.panelBackStack.slice(0, n - 1);
+            root.openPanel(prev);
+            Panels.current = prev;
+            return;
+        }
+        root.close();
+    }
+
     // ── screenshot freeze ────────────────────────────────────────────────
     // The freeze overlay must win: a panel open when the region selector maps
     // must not draw above the frozen frame (and a later layer switch must not
@@ -257,6 +274,15 @@ Item {
         borderWidth: Settings.barBorder
     }
 
+    // Ctrl+C closes the island outright from any panel depth; Esc only steps
+    // back one level. Text fields keep their copy shortcut via ShortcutOverride.
+    Shortcut {
+        sequence: "Ctrl+C"
+        context: Qt.WindowShortcut
+        enabled: root.isOpen && !root.focusless
+        onActivated: root.close()
+    }
+
     Item {
         id: shell
         visible: root.shellShown
@@ -269,7 +295,7 @@ Item {
         height: root.settledHeight
         clip: true
         focus: root.isOpen
-        Keys.onEscapePressed: root.close()
+        Keys.onEscapePressed: root.dismiss()
 
         Behavior on width {
             enabled: (root.isOpen || root.closing) && Settings.animationsEnabled
@@ -539,6 +565,7 @@ Item {
 
     function close() {
         root.openToken++;
+        root.panelBackStack = [];
         if (!root.isOpen) {
             // A pending first-open tick: cancel it and drop the early layer
             // switch. A real close (closing) keeps Overlay until the shrink
@@ -563,6 +590,7 @@ Item {
     // frame (layerOverlay false drives Bar.qml's layer binding).
     function closeImmediate() {
         root.openToken++;
+        root.panelBackStack = [];
         root.layerOverlay = false;
         if (!root.shellShown)
             return;
@@ -632,8 +660,12 @@ Item {
             root.openPanel(name);
             return;
         }
-        if (root.activeName !== name)
+        if (root.activeName !== name) {
+            // Drill-down: remember what this panel covers so Esc can return.
+            if (root.activeName !== "")
+                root.panelBackStack = root.panelBackStack.concat([root.activeName]);
             root.openPanel(name);
+        }
     }
 
     function togglePanel(name: string) {

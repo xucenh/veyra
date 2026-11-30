@@ -509,11 +509,18 @@ fn send_list(state: &Clip, client: &mut UnixStream) {
 
 fn do_copy(state: &mut Clip, conn: &Connection, id: i64, qh: &QueueHandle<Clip>) {
     let row = state.db.query_row(
-        "SELECT ctype, file FROM clipboard WHERE id = ?1",
+        "SELECT ctype, file, sha1, snippet FROM clipboard WHERE id = ?1",
         params![id],
-        |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+        |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+            ))
+        },
     );
-    let (ctype, file) = match row {
+    let (ctype, file, sha, snippet) = match row {
         Ok(v) => v,
         Err(_) => return,
     };
@@ -529,6 +536,24 @@ fn do_copy(state: &mut Clip, conn: &Connection, id: i64, qh: &QueueHandle<Clip>)
     } else {
         MIME_TEXT
     };
+
+    // Re-copy bumps the row to the top. The selection echo of our own
+    // set_selection is filtered by last_set, so capture_offer never sees it
+    // to re-insert with a fresh id; do the same dedupe/insert here instead.
+    // The cache file is unchanged (same sha1), so trim keeps it referenced.
+    if let Err(e) = state
+        .db
+        .execute("DELETE FROM clipboard WHERE sha1 = ?1", params![sha])
+    {
+        eprintln!("veyra clipboard: reorder dedupe: {e}");
+    }
+    if let Err(e) = state.db.execute(
+        "INSERT INTO clipboard (ctype, snippet, sha1, file, ts) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![ctype, snippet, sha, file, now_ms()],
+    ) {
+        eprintln!("veyra clipboard: reorder: {e}");
+    }
+    trim_history(state);
 
     let source = state.manager.create_data_source(qh, ());
     source.offer(mime.to_string());

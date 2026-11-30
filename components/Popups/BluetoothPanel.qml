@@ -15,10 +15,27 @@ Item {
     property int barHeight: 36
     property bool active: false
 
-    property real contentWidth: 380
+    // Back gesture for every view: key events from any focused child (list
+    // holder, editor input) bubble up to this item. Matches NetworkPanel.
+    Keys.onEscapePressed: root.back()
+    Keys.onPressed: event => {
+        if (event.text === "h") {
+            root.back();
+            event.accepted = true;
+        }
+    }
+
+    property real contentWidth: 360
 
     property string view: "list"
     property var editTarget: null
+
+    // Vim cursor over the device list: -1 = nothing selected (l then edits the
+    // first connected device). Mirrors NetworkPanel.
+    property int selectedIndex: -1
+    readonly property int navCount: BluetoothStatus.ready ? root.deviceCount : 0
+    onNavCountChanged: root.selectedIndex = Math.min(root.selectedIndex,
+        root.navCount - 1)
 
     readonly property int gap: 12
     readonly property int padding: 16
@@ -43,20 +60,128 @@ Item {
         if (!active) {
             BluetoothStatus.stopScan();
             root.closeEditor();
+            return;
         }
+        root.selectedIndex = -1;
     }
 
     function focusFirst() {
+        // Zero-height holder owns the list keys; the editor needs the focus
+        // itself so its keys bubble up to root.back().
+        if (root.view !== "list" && editLoader.item) {
+            editLoader.item.forceActiveFocus();
+            return;
+        }
+        keys.forceActiveFocus();
+    }
+
+    // Esc/h: step back one level inside this panel (editor -> list); on the
+    // list, dismiss the popup like the control center does (the host pops its
+    // drill-down stack).
+    function back() {
+        if (root.view !== "list")
+            root.closeEditor();
+        else
+            root.host.dismiss();
     }
 
     function openEditor(device) {
         root.editTarget = device;
         root.view = "edit";
+        Qt.callLater(() => {
+            if (root.active && root.view === "edit" && editLoader.item)
+                editLoader.item.forceActiveFocus();
+        });
     }
 
     function closeEditor() {
         root.view = "list";
         root.editTarget = null;
+        // The holder lost focus to the editor's fields while hidden; take it
+        // back once the list column is visible again.
+        Qt.callLater(() => {
+            if (root.active && root.view === "list")
+                keys.forceActiveFocus();
+        });
+    }
+
+    // ── Vim list cursor ────────────────────────────────────────────────
+    function moveSelection(delta) {
+        const n = root.navCount;
+        if (n === 0) {
+            root.selectedIndex = -1;
+            return;
+        }
+        root.selectedIndex = Math.max(-1, Math.min(n - 1,
+            root.selectedIndex + delta));
+        if (root.selectedIndex >= 0)
+            listView.positionViewAtIndex(root.selectedIndex, ListView.Contain);
+    }
+
+    // l: edit the selected device; with nothing selected, edit the connected
+    // device (ignore when there is none).
+    function activateSelection() {
+        const i = root.selectedIndex;
+        if (i >= 0 && i < root.deviceCount) {
+            const d = BluetoothStatus.sortedDevices[i];
+            if (d)
+                root.openEditor(d);
+            return;
+        }
+        const connected = BluetoothStatus.sortedDevices.find(d => d
+            && d.state === BluetoothDeviceState.Connected);
+        if (connected)
+            root.openEditor(connected);
+    }
+
+    // c / Enter: connect/pair the selected device. No-op on connected,
+    // in-flight or absent rows (activate() already refuses blocked devices).
+    function connectSelection() {
+        const i = root.selectedIndex;
+        if (i < 0 || i >= root.deviceCount)
+            return;
+        const d = BluetoothStatus.sortedDevices[i];
+        if (!d || d.state === BluetoothDeviceState.Connected || d.pairing)
+            return;
+        BluetoothStatus.activate(d);
+    }
+
+    function handleKey(event) {
+        // Enter / keypad Enter = `c`: connect (or pair) the selected device.
+        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+            if (!event.isAutoRepeat)
+                root.connectSelection();
+            event.accepted = true;
+            return;
+        }
+        switch (event.text) {
+        case "t":
+            if (BluetoothStatus.hasAdapter && !BluetoothStatus.blocked)
+                BluetoothStatus.setEnabled(!BluetoothStatus.enabled);
+            break;
+        case "r":
+            if (BluetoothStatus.ready)
+                BluetoothStatus.startScan();
+            break;
+        case "j":
+            root.moveSelection(1);
+            break;
+        case "k":
+            root.moveSelection(-1);
+            break;
+        case "l":
+            root.activateSelection();
+            break;
+        case "c":
+            root.connectSelection();
+            break;
+        case "h":
+            root.back();
+            break;
+        default:
+            return;
+        }
+        event.accepted = true;
     }
 
     Column {
@@ -70,12 +195,13 @@ Item {
         height: Math.max(implicitHeight, 0)
 
         // Focus holder (no input field here): gives the window a focus target
-        // so Esc reaches us and closes the host.
+        // so list keys land here. Esc/h bubble to root.back().
         Item {
+            id: keys
             width: parent.width
             height: 0
             focus: root.active
-            Keys.onEscapePressed: root.host.close()
+            Keys.onPressed: event => root.handleKey(event)
         }
 
         RowLayout {
@@ -213,14 +339,15 @@ Item {
 
             delegate: BluetoothRow {
                 required property var modelData
+                required property int index
                 barHeight: root.barHeight
                 width: listView.width
                 device: modelData
+                selected: BluetoothStatus.ready && index === root.selectedIndex
 
                 onConnectRequested: BluetoothStatus.activate(modelData)
                 onDisconnectRequested: modelData.disconnect()
                 onCancelRequested: modelData.cancelPair()
-                onForgetRequested: modelData.forget()
                 onEditRequested: root.openEditor(modelData)
             }
         }

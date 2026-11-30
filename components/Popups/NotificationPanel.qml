@@ -5,7 +5,7 @@ import qs.components.Networking
 import qs.components.Notifications
 
 // The notification shade: every tracked notification (including restored ones
-// from SQLite), with a do-not-disturb toggle and a clear-all (trash) button.
+// from SQLite), with a do-not-disturb toggle and a clear-all button.
 // Opening it drops all current toasts.
 // Host content inside PopupHost (not a window): activation is driven by the
 // host; see PopupHost for the interface.
@@ -20,7 +20,7 @@ Item {
     readonly property int gap: 10
     readonly property int maxListHeight: Math.round(barHeight * 9)
 
-    property real contentWidth: 380
+    property real contentWidth: 360
     property real contentHeight: column.implicitHeight + padding * 2
 
     // Keyboard selection. The panel has no text field, so the arrows walk the
@@ -64,6 +64,7 @@ Item {
     }
 
     function focusFirst() {
+        keys.forceActiveFocus();
     }
 
     Column {
@@ -76,36 +77,67 @@ Item {
         height: Math.max(implicitHeight, 0)
 
         // Focus holder (no input field here): gives the window a focus target
-        // so Esc reaches us and closes the host.
+        // so list keys land here. Esc/h close the host.
         Item {
+            id: keys
             width: parent.width
             height: 0
             focus: root.active
-            Keys.onEscapePressed: root.host.close()
+            Keys.onEscapePressed: root.host.dismiss()
             Keys.onDownPressed: root.select(root.selectedIndex + 1)
             Keys.onUpPressed: root.select(root.selectedIndex - 1)
-            // Qt's Keys attached type has no onHomePressed/onEndPressed
-            // signals (only onPressed); referencing them fails to compile.
+            // Vim layer: j/k walk, h closes, l opens the cursor row. One
+            // handler because Qt's Keys attached type has no
+            // onHomePressed/onEndPressed signals (only onPressed);
+            // referencing them fails to compile.
             Keys.onPressed: event => {
-                if (event.key === Qt.Key_Home) {
-                    root.select(0);
-                    event.accepted = true;
-                } else if (event.key === Qt.Key_End) {
-                    root.select(Notifications.count - 1);
-                    event.accepted = true;
+                switch (event.text) {
+                case "j":
+                    root.select(root.selectedIndex + 1);
+                    break;
+                case "k":
+                    root.select(root.selectedIndex - 1);
+                    break;
+                case "h":
+                    root.host.dismiss();
+                    break;
+                case "l":
+                    root.openSelected();
+                    break;
+                case "c":
+                    Notifications.clearAll();
+                    break;
+                case "d":
+                    root.dismissSelected();
+                    break;
+                default:
+                    if (event.key === Qt.Key_Home) {
+                        root.select(0);
+                    } else if (event.key === Qt.Key_End) {
+                        root.select(Notifications.count - 1);
+                    } else {
+                        return;
+                    }
                 }
+                event.accepted = true;
             }
             Keys.onReturnPressed: root.openSelected()
             Keys.onEnterPressed: root.openSelected()
             Keys.onDeletePressed: root.dismissSelected()
         }
 
-        Row {
+        // Anchored, not a Row: the clear button only exists above 0
+        // notifications, and a Row would shift the mute toggle left when it
+        // disappears. Both buttons hang off the right edge instead.
+        Item {
             width: column.width
-            spacing: 8
+            height: Math.max(dndBtn.implicitHeight, titleText.implicitHeight)
 
             Text {
-                width: parent.width - dndBtn.width - clearBtn.width - 16
+                id: titleText
+                anchors.left: parent.left
+                anchors.right: clearBtn.visible ? clearBtn.left : dndBtn.left
+                anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
                 text: Notifications.count > 0
                     ? "notifications (" + Notifications.count + ")" : "notifications"
@@ -118,6 +150,7 @@ Item {
 
             IconButton {
                 id: dndBtn
+                anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 barHeight: root.barHeight
                 iconSource: Notifications.stateIcon
@@ -127,9 +160,12 @@ Item {
 
             IconButton {
                 id: clearBtn
+                anchors.right: dndBtn.left
+                anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
                 barHeight: root.barHeight
-                glyph: "\u{f01b4}"
+                // md-notification_clear_all (Nerd Font), not md-delete.
+                glyph: "\u{f039f}"
                 visible: Notifications.count > 0
                 onActivated: Notifications.clearAll()
             }

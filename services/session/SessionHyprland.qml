@@ -21,22 +21,15 @@ Item {
 
     readonly property string focusedOutputName: Hyprland.focusedMonitor ? String(Hyprland.focusedMonitor.name) : ""
 
-    // Output name / buffer scale for a quickshell screen (grim `-o`, bar
-    // identity). Reads through the Hyprland monitor wrapper, falling back to
-    // the screen itself when the monitor is not resolved (0.3.2 has no
-    // `name` on the wrapper in some builds).
+    // Output name for a quickshell screen (grim `-o`, bar identity). Reads
+    // through the Hyprland monitor wrapper, falling back to the screen itself
+    // when the monitor is not resolved (0.3.2 has no `name` on the wrapper in
+    // some builds).
     function outputNameFor(screen: var): string {
         const mon = screen ? Hyprland.monitorFor(screen) : null;
         if (mon && mon.name)
             return String(mon.name);
         return screen ? String(screen.name) : "";
-    }
-
-    function outputScaleFor(screen: var): real {
-        const mon = screen ? Hyprland.monitorFor(screen) : null;
-        if (mon && mon.scale)
-            return mon.scale;
-        return screen && screen.devicePixelRatio ? screen.devicePixelRatio : 1;
     }
 
     // Monitor added/removed (Displays re-reads its rows on this).

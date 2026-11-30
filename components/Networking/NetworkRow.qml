@@ -8,13 +8,15 @@ Rectangle {
     required property var network
     required property int barHeight
     // True for cached (last-scan) entries: plain snapshot data with no live
-    // object, so edit/forget/reconnect are unavailable. Tapping one rescans
+    // object, so the editor and reconnect are unavailable. Tapping one rescans
     // and connects once the network reappears (handled by NetworkPanel).
     property bool stale: false
+    // Keyboard cursor (vim j/k in the network panel): a ring around the row,
+    // separate from the pointer hover fill and the connected fill.
+    property bool selected: false
 
     signal connectRequested
     signal editRequested
-    signal forgetRequested
 
     // Double negation on the WHOLE expression: cached rows are plain snapshot
     // objects without these keys, and `!!network && network.connected` returns
@@ -35,17 +37,21 @@ Rectangle {
 
     implicitHeight: Math.round(barHeight * 1.05)
     radius: Radii.pill(height)
-    // Hover state layer stays on while the pointer is over one of the action
-    // buttons too (overlapping MouseAreas: the button takes hover delivery, so
+    border.width: root.selected ? 1 : 0
+    // Tertiary keeps the ring distinct from the primary (connected) fill and
+    // from the hover/selection tints, so it stays visible on connected rows.
+    border.color: Colors.tertiary
+    // Hover state layer stays on while the pointer is over the row's action
+    // button too (overlapping MouseAreas: the button takes hover delivery, so
     // rowHover.containsMouse drops to false). Connected rows are permanently
     // primary and ignore it.
     color: root.connected ? Colors.primary
-        : (rowHover.containsMouse || editButton.hovered || forgetButton.hovered)
+        : (rowHover.containsMouse || detailsButton.hovered)
             ? Settings.innerSurface(Colors.surface_container_high)
             : "transparent"
 
-    // Declared before `content` so it sits underneath; the action buttons in
-    // `content` stay clickable. A MouseArea declared after would cover them.
+    // Declared before `content` so it sits underneath; the action button in
+    // `content` stays clickable. A MouseArea declared after would cover it.
     MouseArea {
         id: rowHover
         anchors.fill: parent
@@ -111,9 +117,10 @@ Rectangle {
             spacing: 2
 
             IconButton {
-                id: editButton
+                id: detailsButton
                 barHeight: root.barHeight
-                glyph: "\u{f03eb}"
+                // Chevron: open the edit page. Forget lives there now.
+                glyph: "\u{f0142}"
                 // On the primary (connected) row the default muted tint is
                 // nearly invisible; on_primary + a translucent state layer keep
                 // it readable.
@@ -123,18 +130,6 @@ Rectangle {
                     : Settings.innerSurface(Colors.surface_container_highest)
                 visible: (root.connected || root.known) && !root.stale
                 onActivated: root.editRequested()
-            }
-
-            IconButton {
-                id: forgetButton
-                barHeight: root.barHeight
-                glyph: "\u{f01b4}"
-                tint: root.connected ? Colors.on_primary : Colors.error
-                hoverColor: root.connected
-                    ? Qt.rgba(Colors.on_primary.r, Colors.on_primary.g, Colors.on_primary.b, 0.12)
-                    : Settings.innerSurface(Colors.surface_container_highest)
-                visible: root.known && !root.stale
-                onActivated: root.forgetRequested()
             }
         }
     }

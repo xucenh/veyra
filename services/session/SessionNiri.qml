@@ -110,14 +110,10 @@ Item {
     // addition so known rows may auto-apply after a hotplug.
     signal monitorsChanged(added: bool)
 
-    // Output name / buffer scale for a quickshell screen: niri output names
-    // ARE the wl_output names quickshell reports, so both come off the screen.
+    // Output name for a quickshell screen: niri output names ARE the wl_output
+    // names quickshell reports, so it comes straight off the screen.
     function outputNameFor(screen: var): string {
         return screen ? String(screen.name) : "";
-    }
-
-    function outputScaleFor(screen: var): real {
-        return screen && screen.devicePixelRatio ? screen.devicePixelRatio : 1;
     }
 
     // ---- keyboard layout ---------------------------------------------------

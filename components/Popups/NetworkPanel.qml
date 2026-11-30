@@ -14,6 +14,17 @@ Item {
     property int barHeight: 36
     property bool active: false
 
+    // Back gesture for every view: key events from any focused child (list
+    // holder, editor input, VPN page) bubble up to this item. One place owns
+    // Esc/h so the views cannot disagree.
+    Keys.onEscapePressed: root.back()
+    Keys.onPressed: event => {
+        if (event.text === "h") {
+            root.back();
+            event.accepted = true;
+        }
+    }
+
     property real contentWidth: 360
 
     property string view: "list"
@@ -23,6 +34,18 @@ Item {
     // snapshot data with no live network object to connect, so the tap starts
     // a scan and this remembers what to connect once the network reappears.
     property string pendingConnect: ""
+
+    // Vim cursor over the visible list: -1 = nothing selected (l then edits
+    // the connected network). Indices are the wifi rows in order, then the
+    // mullvad row when it is shown.
+    property int selectedIndex: -1
+    readonly property bool vpnRowVisible: Mullvad.available && Mullvad.daemonUp
+    readonly property int navCount: (root.listActive ? root.networkCount : 0)
+        + (root.vpnRowVisible ? 1 : 0)
+    readonly property bool vpnSelected: root.vpnRowVisible
+        && root.navCount > 0 && root.selectedIndex === root.navCount - 1
+    onNavCountChanged: root.selectedIndex = Math.min(root.selectedIndex,
+        root.navCount - 1)
 
     readonly property int gap: 12
     readonly property int padding: 16
@@ -137,6 +160,7 @@ Item {
         if (active) {
             NetStatus.ensureNmcli();
             NetStatus.ensureDiscovery();
+            root.selectedIndex = -1;
             return;
         }
         root.pendingConnect = "";
@@ -149,20 +173,163 @@ Item {
     }
 
     function focusFirst() {
+        // Zero-height holder owns the list keys; the editor / VPN page need
+        // the focus themselves so their keys bubble up to root.back().
+        if (root.view !== "list") {
+            const page = root.pageItem;
+            if (page) {
+                page.forceActiveFocus();
+                return;
+            }
+        }
+        // A plain `focus: active` request is dropped while the panel surface
+        // is still mapping, so grab it explicitly.
+        keys.forceActiveFocus();
+    }
+
+    // Esc/h: step back one level inside this panel (editor / VPN page -> list);
+    // on the list, dismiss the popup exactly like the control center does (the
+    // host pops its drill-down stack, so a panel opened from the control
+    // center returns there).
+    function back() {
+        if (root.view !== "list")
+            root.closeEditor();
+        else
+            root.host.dismiss();
     }
 
     function openEditor(net) {
         editTarget = net;
         view = "edit";
+        Qt.callLater(() => {
+            if (root.active && root.view === "edit" && editLoader.item)
+                editLoader.item.forceActiveFocus();
+        });
     }
 
     function openMullvad() {
         view = "mullvad";
+        Qt.callLater(() => {
+            if (root.active && root.view === "mullvad" && mullvadLoader.item)
+                mullvadLoader.item.forceActiveFocus();
+        });
     }
 
     function closeEditor() {
         view = "list";
         editTarget = null;
+        // The holder lost focus to the editor's input fields while hidden;
+        // take it back once the list column is visible again.
+        Qt.callLater(() => {
+            if (root.active && root.view === "list")
+                keys.forceActiveFocus();
+        });
+    }
+
+    // ── Vim list cursor ────────────────────────────────────────────────
+    function moveSelection(delta) {
+        const n = root.navCount;
+        if (n === 0) {
+            root.selectedIndex = -1;
+            return;
+        }
+        root.selectedIndex = Math.max(-1, Math.min(n - 1,
+            root.selectedIndex + delta));
+        if (root.listActive && root.selectedIndex >= 0
+                && root.selectedIndex < root.networkCount)
+            listView.positionViewAtIndex(root.selectedIndex, ListView.Contain);
+    }
+
+    // l: edit the selected wifi row; on the mullvad row open the VPN page.
+    // With nothing selected, edit the connected network (ignore when there is
+    // none). Cached rows have no live object, so the editor is skipped there.
+    function activateSelection() {
+        const i = root.selectedIndex;
+        if (root.listActive && i >= 0 && i < root.networkCount) {
+            const net = root.displayNetworks[i];
+            if (net && net.stale !== true)
+                root.openEditor(net);
+            return;
+        }
+        if (root.vpnSelected) {
+            root.openMullvad();
+            return;
+        }
+        const connected = root.displayNetworks.find(n => n && n.connected === true
+            && n.stale !== true);
+        if (connected)
+            root.openEditor(connected);
+    }
+
+    // c / Enter: connect the selected network (pairing/password flow included),
+    // or connect the VPN when its row is selected. No-op on a connected row.
+    function connectSelection() {
+        const i = root.selectedIndex;
+        if (i < 0)
+            return;
+        if (root.listActive && i < root.networkCount) {
+            const net = root.displayNetworks[i];
+            if (!net || net.connected === true)
+                return;
+            // Cached rows have no live object: rescan, connect on reappear.
+            if (net.stale === true) {
+                root.pendingConnect = net.name;
+                NetStatus.startScan();
+                return;
+            }
+            if (net.security !== WifiSecurityType.Open && !net.known)
+                root.openEditor(net);
+            else
+                net.connect();
+            return;
+        }
+        if (root.vpnSelected && !Mullvad.up && !Mullvad.busy)
+            Mullvad.toggle();
+    }
+
+    function handleKey(event) {
+        // Enter / keypad Enter = `c`: connect (or pair) the selected row.
+        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+            if (!event.isAutoRepeat)
+                root.connectSelection();
+            event.accepted = true;
+            return;
+        }
+        switch (event.text) {
+        case "t":
+            if (!NetStatus.wifiHardwareBlocked)
+                NetStatus.setWifiEnabled(!Networking.wifiEnabled);
+            break;
+        case "a":
+            if (NetStatus.nmcliAvailable)
+                root.openEditor(null);
+            break;
+        case "r":
+            if (NetStatus.ready)
+                NetStatus.startScan();
+            break;
+        case "j":
+            root.moveSelection(1);
+            break;
+        case "k":
+            root.moveSelection(-1);
+            break;
+        case "l":
+            root.activateSelection();
+            break;
+        case "c":
+            root.connectSelection();
+            break;
+        case "v":
+            root.openMullvad();
+            break;
+        case "h":
+            root.back();
+            break;
+        default:
+            return;
+        }
+        event.accepted = true;
     }
 
     // Resolve a cached-row tap: connect as soon as a rescan brings the network
@@ -215,12 +382,14 @@ Item {
         height: Math.max(implicitHeight, 0)
 
         // Focus holder (no input field here): gives the window a focus target
-        // so Esc reaches us and closes the host.
+        // so list keys land here. Esc/h bubble to root.back() (the panel-level
+        // handler), so the same back gesture works from every view.
         Item {
+            id: keys
             width: parent.width
             height: 0
             focus: root.active
-            Keys.onEscapePressed: root.host.close()
+            Keys.onPressed: event => root.handleKey(event)
         }
 
         RowLayout {
@@ -362,10 +531,12 @@ Item {
 
             delegate: NetworkRow {
                 required property var modelData
+                required property int index
                 barHeight: root.barHeight
                 width: listView.width
                 network: modelData
                 stale: !!modelData && modelData.stale === true
+                selected: root.listActive && index === root.selectedIndex
 
                 onConnectRequested: {
                     // Cached (last-scan) rows have no live object: remember the
@@ -381,7 +552,6 @@ Item {
                         modelData.connect();
                 }
                 onEditRequested: root.openEditor(modelData)
-                onForgetRequested: modelData.forget()
             }
         }
 
@@ -398,7 +568,8 @@ Item {
             width: layout.width
             barHeight: root.barHeight
             // No daemon (or no CLI) = no Mullvad surface at all.
-            visible: Mullvad.available && Mullvad.daemonUp
+            visible: root.vpnRowVisible
+            selected: root.vpnSelected
             onOpenRequested: root.openMullvad()
             onToggleRequested: Mullvad.toggle()
         }
@@ -420,6 +591,7 @@ Item {
             network: root.editTarget
             onSaved: root.closeEditor()
             onCancelled: root.closeEditor()
+            onForgotten: root.closeEditor()
         }
     }
 

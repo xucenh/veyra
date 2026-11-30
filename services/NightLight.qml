@@ -21,6 +21,9 @@ Singleton {
 
     readonly property string veyra: Quickshell.shellDir + "/veyra/target/release/veyra"
 
+    // SVG icon (icons/display/night-light.svg): control-center tile + panel.
+    readonly property string icon: Quickshell.shellDir + "/icons/display/night-light.svg"
+
     // Per-shell instance dir, matching veyra's instance_dir(): every
     // quickshell process (this config or another project's) talks to ITS OWN
     // daemon only.

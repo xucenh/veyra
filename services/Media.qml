@@ -29,6 +29,14 @@ Singleton {
 
     readonly property real length: root.active ? root.active.length : 0
 
+    // ── Transport icons (icons/media/) ───────────────────────────────
+    // SVG assets, tinted by the button that shows them.
+    readonly property string iconDir: Quickshell.shellDir + "/icons/media"
+    readonly property string prevIcon: root.iconDir + "/prev-track.svg"
+    readonly property string nextIcon: root.iconDir + "/next-track.svg"
+    readonly property string pauseIcon: root.iconDir + "/pause.svg"
+    readonly property string resumeIcon: root.iconDir + "/resume.svg"
+
     // Track identity: quickshell bumps uniqueId on every trackChanged.
     readonly property int trackKey: root.active ? root.active.uniqueId : -1
     readonly property real rawPosition: root.active ? root.active.position : 0
@@ -131,7 +139,7 @@ Singleton {
     }
 
     // Position ticker: ref-counted like DMS. Runs only while a seek bar is
-    // on screen (MediaPanel / MediaBlock call addPositionRef/removePositionRef).
+    // on screen (MediaPlayerContent calls addPositionRef/removePositionRef).
     property int positionConsumers: 0
     function addPositionRef() { root.positionConsumers++; }
     function removePositionRef() { root.positionConsumers = Math.max(0, root.positionConsumers - 1); }

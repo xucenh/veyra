@@ -4,6 +4,33 @@
 >
     <path
         fill="currentColor"
-        d="M 13.31 5.36 L 7.69 12.34 Q 7 13.2 8.1 13.2 L 9.9 13.2 Q 11 13.2 10.83 14.29 L 10.17 18.41 Q 10 19.5 10.69 18.64 L 16.31 11.66 Q 17 10.8 15.9 10.8 L 14.1 10.8 Q 13 10.8 13.17 9.71 L 13.83 5.59 Q 14 4.5 13.31 5.36 Z"
+        d="M 6.06 18.94 A 8.4 8.4 0 1 1 17.94 18.94 L 16.17 17.17 A 5.9 5.9 0 1 0 7.83 17.17 Z"
+    />
+    <circle
+        fill="currentColor"
+        cx="6.94"
+        cy="18.06"
+        r="1.25"
+    />
+    <circle
+        fill="currentColor"
+        cx="17.06"
+        cy="18.06"
+        r="1.25"
+    />
+    <rect
+        fill="currentColor"
+        x="11"
+        y="8"
+        width="2"
+        height="5"
+        rx="1"
+        transform="rotate(100 12 13)"
+    />
+    <circle
+        fill="currentColor"
+        cx="12"
+        cy="13"
+        r="1.6"
     />
 </svg>

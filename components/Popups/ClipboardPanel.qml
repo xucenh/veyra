@@ -131,7 +131,7 @@ Item {
                 root.mode = "select";
                 keys.forceActiveFocus();
             } else {
-                root.host.close();
+                root.host.dismiss();
             }
             event.accepted = true;
         } else if ((event.key === Qt.Key_Slash || event.key === Qt.Key_I) && !root.searching) {
@@ -249,8 +249,17 @@ Item {
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onEntered: Clipboard.select(index)
-                            onClicked: Clipboard.select(index)
+                            onEntered: list.hoverIndex = index
+                            onExited: {
+                                if (list.hoverIndex === index)
+                                    list.hoverIndex = -1;
+                            }
+                            // Clicking copies that row (and closes): the
+                            // selection is moved first so copyCurrent reads it.
+                            onClicked: {
+                                Clipboard.select(index);
+                                root.copyCurrent();
+                            }
                         }
                     }
                 }

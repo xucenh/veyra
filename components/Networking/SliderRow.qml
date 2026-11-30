@@ -1,8 +1,8 @@
 import QtQuick
 import qs.services
 
-// Reusable labelled slider row: a trailing value, a fill track and a draggable
-// knob. Fully rounded (pill track, circular knob) per the design rule.
+// Reusable labelled slider row: a trailing value and a full-width pill bar
+// whose fill marks the position (no knob; press/drag anywhere on the bar).
 Item {
     id: root
 
@@ -76,40 +76,20 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        height: Math.round(root.barHeight * 0.28)
+        // Flat bar: no knob, the filled pill itself shows the position.
+        height: Math.round(root.barHeight * 0.22)
         radius: Radii.pill(height)
         color: Settings.innerSurface(Colors.surface_container_highest)
 
         Rectangle {
             id: fill
-            // Fill ends at the knob CENTER (not track.width * fraction):
-            // the old full-width mapping left a gap between fill edge and
-            // knob below 50% and overshot above it. The k/2 stub at 0%
-            // keeps the line visibly joined to the knob. Follows knob.x,
-            // so the 80ms settle animation carries the fill too.
-            width: knob.x + knob.width / 2
+            // No knob: the filled pill is the position indicator, so it maps
+            // straight to the fraction (clamped) and never overshoots.
+            width: Math.round(parent.width
+                * Math.max(0, Math.min(1, root.fraction)))
             height: parent.height
             radius: parent.radius
             color: Colors.primary
-        }
-
-        Rectangle {
-            id: knob
-            width: Math.round(root.barHeight * 0.5)
-            height: width
-            radius: Radii.pill(height)
-            y: (parent.height - height) / 2
-            x: knob.restX
-            color: Colors.primary
-            border.width: 0
-
-            readonly property real restX: Math.round(
-                (parent.width - width) * Math.max(0, Math.min(1, root.fraction)))
-
-            Behavior on x {
-                enabled: (!dragArea.pressed) && Settings.animationsEnabled
-                NumberAnimation { duration: 80 }
-            }
         }
 
         MouseArea {
@@ -129,10 +109,8 @@ Item {
             preventStealing: true
 
             function valueAt(mx) {
-                // Map the press point to the knob CENTER so the knob sticks
-                // to the finger: knob center travels k/2 .. W-k/2.
-                const k = knob.width;
-                const f = Math.max(0, Math.min(1, (mx - k / 2) / (track.width - k)));
+                // No knob: the press point maps straight onto the track.
+                const f = Math.max(0, Math.min(1, mx / track.width));
                 return root.snap(root.from + f * (root.to - root.from));
             }
 

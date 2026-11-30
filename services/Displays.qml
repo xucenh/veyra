@@ -32,6 +32,9 @@ Singleton {
     property bool ready: false
     property bool dirty: false
 
+    // SVG icon (icons/display/monitors.svg): control-center tile + panel.
+    readonly property string icon: Quickshell.shellDir + "/icons/display/monitors.svg"
+
     // Bumped on every draft mutation so delegates re-evaluate plain-object fields.
     property int revision: 0
 

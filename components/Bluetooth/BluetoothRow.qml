@@ -10,9 +10,12 @@ Rectangle {
     required property var device
     required property int barHeight
 
+    // Keyboard cursor (vim j/k in the bluetooth panel): a ring around the row,
+    // separate from the pointer hover fill and the connected fill.
+    property bool selected: false
+
     signal connectRequested
     signal disconnectRequested
-    signal forgetRequested
     signal cancelRequested
     signal editRequested
 
@@ -61,12 +64,16 @@ Rectangle {
 
     implicitHeight: Math.round(barHeight * 1.05)
     radius: Radii.pill(height)
+    border.width: root.selected ? 1 : 0
+    // Tertiary keeps the ring distinct from the primary (connected) fill and
+    // from the hover/selection tints, so it stays visible on connected rows.
+    border.color: Colors.tertiary
     // Hover state layer stays on while the pointer is over one of the action
     // controls too (they take hover delivery, so rowHover.containsMouse drops to
     // false). Connected rows are permanently primary and ignore it.
     color: root.connected ? Colors.primary
         : (rowHover.containsMouse || actionButton.hovered || busySpinner.hovered
-            || forgetButton.hovered || editButton.hovered)
+            || detailsButton.hovered)
             ? Settings.innerSurface(Colors.surface_container_high)
             : "transparent"
 
@@ -167,25 +174,12 @@ Rectangle {
             }
 
             IconButton {
-                id: forgetButton
+                id: detailsButton
                 anchors.verticalCenter: parent.verticalCenter
                 barHeight: root.barHeight
-                glyph: "\u{f01b4}"
-                // Connected rows are `primary`; the muted/error tints vanish
-                // there, so use on_primary + a translucent state layer.
-                tint: root.connected ? Colors.on_primary : Colors.error
-                hoverColor: root.connected
-                    ? Qt.rgba(Colors.on_primary.r, Colors.on_primary.g, Colors.on_primary.b, 0.12)
-                    : Settings.innerSurface(Colors.surface_container_highest)
-                visible: root.paired
-                onActivated: root.forgetRequested()
-            }
-
-            IconButton {
-                id: editButton
-                anchors.verticalCenter: parent.verticalCenter
-                barHeight: root.barHeight
-                glyph: "\u{f013}"
+                // Same chevron as the network rows: open the editor, where
+                // forget and the device policy live.
+                glyph: "\u{f0142}"
                 tint: root.connected ? Colors.on_primary : Colors.on_surface_variant
                 hoverColor: root.connected
                     ? Qt.rgba(Colors.on_primary.r, Colors.on_primary.g, Colors.on_primary.b, 0.12)

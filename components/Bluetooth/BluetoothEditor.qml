@@ -20,7 +20,13 @@ Column {
     property bool wakeAllowed: device ? device.wakeAllowed : false
     property bool blocked: device ? device.blocked : false
 
-    spacing: Math.round(barHeight * 0.5)
+    // Match NetworkEditor's compact rhythm (see there): label+control rows
+    // carry their own spacing, so the 0.5*barHeight list gap is wasted here.
+    spacing: Math.round(barHeight * 0.3)
+
+    // Hold focus when no field wants it; Esc/h are owned by BluetoothPanel's
+    // root back handler and bubble up from here (and from focused fields).
+    focus: true
 
     Row {
         width: parent.width
@@ -87,8 +93,6 @@ Column {
         checked: root.blocked
         onToggled: root.blocked = !root.blocked
     }
-
-    Item { width: 1; height: Math.round(root.barHeight * 0.1) }
 
     Row {
         width: parent.width
