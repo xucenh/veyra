@@ -100,12 +100,16 @@ Singleton {
         root.select(0);
     }
 
-    function copySelected() {
-        const e = root.selected;
-        if (!e || !sock.connected)
+    // Copy one specific entry (row click), independent of the selection.
+    function copyEntry(entry) {
+        if (!entry || !sock.connected)
             return;
-        sock.write("copy\t" + e.id + "\n");
+        sock.write("copy\t" + entry.id + "\n");
         sock.flush();
+    }
+
+    function copySelected() {
+        root.copyEntry(root.selected);
     }
 
     function removeSelected() {

@@ -18,10 +18,6 @@ import qs.services
 // Boot deliberately applies nothing: selecting a profile writes it into
 // settings.json, and settings.json is what the shell restores at startup. A
 // profile is a preset, not a second layer.
-//
-// Power-saver's GPU effects lockdown is NOT here either: it belongs to the
-// profiles (every power-saver profile is forced off for shadows, blur and
-// transparency; animations stay profile-controlled, see Profiles.qml).
 Singleton {
     id: root
 
@@ -41,7 +37,6 @@ Singleton {
 
     // Single source of truth for the UI (power panel + control center).
     property string mode: "balanced"
-    readonly property bool saver: root.mode === "power-saver"
 
     // Set once Startup.warm runs: before that, external p-p-d changes only
     // update the label; they must never overwrite settings.json at boot.
@@ -109,8 +104,6 @@ Singleton {
             root._ready = true;
             root.syncMode();
             Profiles.ensureLoaded();
-            if (root.mode === "power-saver")
-                Profiles.applySaverLock();
         }
     }
 

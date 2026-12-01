@@ -254,11 +254,14 @@ Item {
                                 if (list.hoverIndex === index)
                                     list.hoverIndex = -1;
                             }
-                            // Clicking copies that row (and closes): the
-                            // selection is moved first so copyCurrent reads it.
+                            // Clicking copies that row (and closes). The entry
+                            // is passed explicitly so the action cannot depend
+                            // on selection state; select() only moves the pill
+                            // so the highlight matches the click before closing.
                             onClicked: {
                                 Clipboard.select(index);
-                                root.copyCurrent();
+                                Clipboard.copyEntry(modelData);
+                                root.host.close();
                             }
                         }
                     }

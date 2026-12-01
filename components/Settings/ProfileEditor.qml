@@ -310,16 +310,6 @@ Column {
                 wrapMode: Text.WordWrap
             }
         }
-
-        Text {
-            width: parent.width
-            visible: root.editorMode === "power-saver"
-            text: "power-saver always forces shadows, transparency and blur off; animations stay under the profile's control"
-            color: Colors.on_surface_variant
-            font.family: Fonts.regular
-            font.pixelSize: root.smallSize
-            wrapMode: Text.WordWrap
-        }
     }
 
     SettingsSection {
@@ -339,8 +329,6 @@ Column {
                 barHeight: root.barHeight
                 entry: modelData
                 overridden: root.overridden(modelData.key)
-                locked: root.editing
-                    ? Profiles.isLocked(modelData.key, root.editing.mode) : false
                 value: root.effective(modelData.key)
                 onOverrideToggled: root.toggleKey(modelData.key)
                 onValueEdited: (v) => root.setKey(modelData.key, v)
@@ -365,8 +353,6 @@ Column {
                 barHeight: root.barHeight
                 entry: modelData
                 overridden: root.overridden(modelData.key)
-                locked: root.editing
-                    ? Profiles.isLocked(modelData.key, root.editing.mode) : false
                 value: root.effective(modelData.key)
                 onOverrideToggled: root.toggleKey(modelData.key)
                 onValueEdited: (v) => root.setKey(modelData.key, v)
@@ -391,8 +377,6 @@ Column {
                 barHeight: root.barHeight
                 entry: modelData
                 overridden: root.overridden(modelData.key)
-                locked: root.editing
-                    ? Profiles.isLocked(modelData.key, root.editing.mode) : false
                 value: root.effective(modelData.key)
                 onOverrideToggled: root.toggleKey(modelData.key)
                 onValueEdited: (v) => root.setKey(modelData.key, v)
@@ -417,8 +401,6 @@ Column {
                 barHeight: root.barHeight
                 entry: modelData
                 overridden: root.overridden(modelData.key)
-                locked: root.editing
-                    ? Profiles.isLocked(modelData.key, root.editing.mode) : false
                 value: root.effective(modelData.key)
                 onOverrideToggled: root.toggleKey(modelData.key)
                 onValueEdited: (v) => root.setKey(modelData.key, v)
@@ -443,8 +425,6 @@ Column {
                 barHeight: root.barHeight
                 entry: modelData
                 overridden: root.overridden(modelData.key)
-                locked: root.editing
-                    ? Profiles.isLocked(modelData.key, root.editing.mode) : false
                 value: root.effective(modelData.key)
                 onOverrideToggled: root.toggleKey(modelData.key)
                 onValueEdited: (v) => root.setKey(modelData.key, v)
@@ -463,7 +443,6 @@ Column {
             barHeight: root.barHeight
             entry: ({ key: "barLayout", label: "widgets and zones", kind: "none" })
             overridden: root.overridden("barLayout")
-            locked: false
             onOverrideToggled: root.toggleKey("barLayout")
         }
 

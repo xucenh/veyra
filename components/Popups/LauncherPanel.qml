@@ -204,7 +204,12 @@ Item {
                         if (list.hoverIndex === index)
                             list.hoverIndex = -1;
                     }
-                    onClicked: root.launchCurrent()
+                    // Clicking a row launches THAT row: move the selection to
+                    // it first, since launchCurrent() launches the selection.
+                    onClicked: {
+                        Launcher.select(index);
+                        root.launchCurrent();
+                    }
                 }
             }
         }

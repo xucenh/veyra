@@ -24,14 +24,6 @@ import qs.services
 //     (below), never a reset of the rest of the desktop beyond those keys.
 //   * the selected profile cannot be deleted.
 //
-// Power-saver is special ON PURPOSE: shadows, transparency and blur cost GPU
-// for nothing in that mode, so they are forced off for EVERY profile of
-// power-saver, their editor rows are locked ("forced off") and the settings
-// window's own rows for them go inert while the mode is active. Animations are
-// NOT forced: they stay a normal profile key, so a saver profile may keep them
-// on (the seeded saver presets still default them off). Nothing else is locked
-// (gaps, borders, radius and the bar cost no continuous GPU).
-//
 // The rows live in a QML model loaded at boot (measured: a row is 1-2 KB of
 // JSON, a handful of profiles is a few KB) and are re-read from the DB after
 // every write, so the DB stays the source of truth; no write path mutates only
@@ -146,13 +138,6 @@ Singleton {
     property var selection: ({})
     property bool loaded: false
 
-    // Power-saver forces transparency off. Remember the live value the first
-    // time that lock engages, so leaving the mode can put it back for profiles
-    // that do not override the key (absent = inherit, and the inherited value
-    // would otherwise be the forced false). Cleared as soon as a non-saver
-    // profile is applied.
-    property var _saverTransparency: undefined
-
     property bool _seeding: false
     property bool _seeded: false
     property string _pendingMode: ""
@@ -242,11 +227,6 @@ Singleton {
         return list.length > 0 ? list[0] : null;
     }
 
-    function isLocked(key, mode) {
-        return mode === "power-saver"
-            && (key === "shadows" || key === "blur" || key === "transparency");
-    }
-
     // Compositor-specific rows (shadow/blur tuning) only exist for the session
     // that has them, mirroring the settings window.
     function keyVisible(entry) {
@@ -279,12 +259,11 @@ Singleton {
         root.payloads = next;
         const p = root.byId(id);
         if (apply && p)
-            root.applyValues(values, p.mode);
+            root.applyValues(values);
     }
 
     // ── defaults (a mode with no profile) ────────────────────────────────
-    // Every profile-editable key at its built-in value; power-saver's effects
-    // rule is applied by applyValues().
+    // Every profile-editable key at its built-in value.
     function defaults() {
         return {
             animations: true,
@@ -407,7 +386,7 @@ Singleton {
             barCenter: layout.center, barRight: layout.right });
     }
 
-    function applyValues(values, mode) {
+    function applyValues(values) {
         if (!values)
             return;
         if (typeof values.animations === "boolean")
@@ -484,43 +463,11 @@ Singleton {
             Settings.setBarSideMargin(values.barSideMargin);
         if (values.barLayout)
             root.applyLayout(values.barLayout);
-        // Power-saver: the GPU-heavy effects are forced off whatever the
-        // profile says. Animations are a normal key above, so a saver profile
-        // can keep them on.
-        if (mode === "power-saver") {
-            if (root._saverTransparency === undefined)
-                root._saverTransparency = Settings.transparencyEnabled;
-            Settings.setShadowsEnabled(false);
-            Settings.setBlurEnabled(false);
-            Settings.setTransparencyEnabled(false);
-        } else if (root._saverTransparency !== undefined) {
-            // A profile that names the key owns it (already applied above);
-            // an inherited one gets the pre-saver value back.
-            if (values.transparency === undefined)
-                Settings.setTransparencyEnabled(root._saverTransparency);
-            root._saverTransparency = undefined;
-        }
         Settings.schedulePersist();
     }
 
-    function applyModeDefaults(mode) {
-        root.applyValues(root.defaults(), mode);
-    }
-
-    // Mode invariant, NOT a profile apply: booting into power-saver must leave
-    // settings.json alone (boot = restore only, no DB re-apply) but the saver's
-    // effects rule still holds, so only the three locked keys are forced.
-    // Animations are deliberately untouched: they are a normal profile value.
-    function applySaverLock() {
-        if (!Settings.shadowsEnabled && !Settings.blurEnabled
-                && !Settings.transparencyEnabled)
-            return;
-        if (root._saverTransparency === undefined)
-            root._saverTransparency = Settings.transparencyEnabled;
-        Settings.setShadowsEnabled(false);
-        Settings.setBlurEnabled(false);
-        Settings.setTransparencyEnabled(false);
-        Settings.schedulePersist();
+    function applyModeDefaults() {
+        root.applyValues(root.defaults());
     }
 
     // Mode switch: the mode's FIRST profile is its canonical look. Before the
@@ -534,7 +481,7 @@ Singleton {
         }
         const list = root.rowsFor(mode);
         if (list.length === 0) {
-            root.applyModeDefaults(mode);
+            root.applyModeDefaults();
             return;
         }
         root.select(list[0].id);
@@ -552,7 +499,7 @@ Singleton {
         root.selection = sel;
         Store.call("profiles.select", { mode: p.mode, id: p.id });
         if (root.hasValues(id)) {
-            root.applyValues(root.valuesOf(id), p.mode);
+            root.applyValues(root.valuesOf(id));
             return;
         }
         root.ensureValues(id, true);
@@ -606,7 +553,7 @@ Singleton {
 
     function setValue(id, key, value) {
         const p = root.byId(id);
-        if (!p || root.isLocked(key, p.mode))
+        if (!p)
             return;
         // Never build an override from a half-loaded payload: ask for the
         // stored one first, the next click lands.
@@ -653,7 +600,7 @@ Singleton {
         // Live preview only for the ACTIVE profile of the RUNNING mode;
         // editing any other row is a pure DB edit.
         if (root.isLive(id))
-            root.applyValues(values, p.mode);
+            root.applyValues(values);
     }
 
     function moveWidget(id, kind, zone, index) {
@@ -700,9 +647,9 @@ Singleton {
         v.gaps = !square;
         v.corners = !square;
         v.barFloating = !square;
-        // The old profiles: "lite" (saver, ultra performance) zeroed shadows,
-        // animations and the border opacity; the saver additionally locked blur
-        // and transparency.
+        // The old presets: "lite" (saver, ultra performance) zeroed shadows,
+        // animations and the border opacity; the saver also started with blur
+        // and transparency off. These are ordinary editable values, not locks.
         if (mode === "power-saver" || (mode === "performance" && square)) {
             v.animations = false;
             v.shadows = false;

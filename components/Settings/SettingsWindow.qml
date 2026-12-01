@@ -490,8 +490,6 @@ FloatingWindow {
                                     barHeight: Settings.barHeight
                                     label: "enable animations"
                                     checked: Settings.animationsEnabled
-                                    // NOT forced off in power-saver: a saver
-                                    // profile may keep animations on.
                                     onToggled: Settings.setAnimationsEnabled(!Settings.animationsEnabled)
                                 }
 
@@ -514,7 +512,6 @@ FloatingWindow {
                                     barHeight: Settings.barHeight
                                     label: "enable shadows"
                                     checked: Settings.shadowsEnabled
-                                    enabled: !PowerMode.saver
                                     onToggled: Settings.setShadowsEnabled(!Settings.shadowsEnabled)
                                 }
 
@@ -540,7 +537,7 @@ FloatingWindow {
                                     to: Settings.shadowSoftnessMax
                                     stepSize: 1
                                     value: Settings.shadowSoftness
-                                    enabled: Settings.shadowsEnabled && !PowerMode.saver
+                                    enabled: Settings.shadowsEnabled
                                     onMoved: (v) => Settings.setShadowSoftness(v)
                                 }
 
@@ -553,7 +550,7 @@ FloatingWindow {
                                     to: Settings.shadowSpreadMax
                                     stepSize: 1
                                     value: Settings.shadowSpread
-                                    enabled: Settings.shadowsEnabled && !PowerMode.saver
+                                    enabled: Settings.shadowsEnabled
                                     onMoved: (v) => Settings.setShadowSpread(v)
                                 }
 
@@ -566,7 +563,7 @@ FloatingWindow {
                                     to: Settings.shadowOffsetMax
                                     stepSize: 1
                                     value: Settings.shadowOffsetX
-                                    enabled: Settings.shadowsEnabled && !PowerMode.saver
+                                    enabled: Settings.shadowsEnabled
                                     onMoved: (v) => Settings.setShadowOffsetX(v)
                                 }
 
@@ -579,7 +576,7 @@ FloatingWindow {
                                     to: Settings.shadowOffsetMax
                                     stepSize: 1
                                     value: Settings.shadowOffsetY
-                                    enabled: Settings.shadowsEnabled && !PowerMode.saver
+                                    enabled: Settings.shadowsEnabled
                                     onMoved: (v) => Settings.setShadowOffsetY(v)
                                 }
 
@@ -594,7 +591,7 @@ FloatingWindow {
                                     to: Settings.hyprShadowRenderPowerMax
                                     stepSize: 1
                                     value: Settings.hyprShadowRenderPower
-                                    enabled: Settings.shadowsEnabled && !PowerMode.saver
+                                    enabled: Settings.shadowsEnabled
                                     onMoved: (v) => Settings.setHyprShadowRenderPower(v)
                                 }
 
@@ -608,7 +605,7 @@ FloatingWindow {
                                     to: Settings.hyprShadowScaleMax
                                     stepSize: 0.05
                                     value: Settings.hyprShadowScale
-                                    enabled: Settings.shadowsEnabled && !PowerMode.saver
+                                    enabled: Settings.shadowsEnabled
                                     onMoved: (v) => Settings.setHyprShadowScale(v)
                                 }
 
@@ -618,7 +615,7 @@ FloatingWindow {
                                     visible: !Session.isNiri
                                     label: "sharp shadow edges"
                                     checked: Settings.hyprShadowSharp
-                                    enabled: Settings.shadowsEnabled && !PowerMode.saver
+                                    enabled: Settings.shadowsEnabled
                                     onToggled: Settings.setHyprShadowSharp(!Settings.hyprShadowSharp)
                                 }
 
@@ -630,7 +627,7 @@ FloatingWindow {
                                     visible: Session.isNiri
                                     label: "shadow behind window"
                                     checked: Settings.niriShadowBehindWindow
-                                    enabled: Settings.shadowsEnabled && !PowerMode.saver
+                                    enabled: Settings.shadowsEnabled
                                     onToggled: Settings.setNiriShadowBehindWindow(!Settings.niriShadowBehindWindow)
                                 }
 
@@ -639,8 +636,6 @@ FloatingWindow {
                                     barHeight: Settings.barHeight
                                     label: "transparency"
                                     checked: Settings.transparencyEnabled
-                                    // Power-saver forces it off (Profiles.qml).
-                                    enabled: !PowerMode.saver
                                     onToggled: Settings.setTransparencyEnabled(!Settings.transparencyEnabled)
                                 }
 
@@ -653,7 +648,7 @@ FloatingWindow {
                                     to: Settings.transparencyMax
                                     stepSize: 0.05
                                     value: Settings.transparency
-                                    enabled: Settings.transparencyEnabled && !PowerMode.saver
+                                    enabled: Settings.transparencyEnabled
                                     onMoved: (v) => Settings.setTransparency(v)
                                 }
 
@@ -671,7 +666,7 @@ FloatingWindow {
                                     barHeight: Settings.barHeight
                                     label: "transparent inner surfaces"
                                     checked: Settings.transparencyInner
-                                    enabled: Settings.transparencyEnabled && !PowerMode.saver
+                                    enabled: Settings.transparencyEnabled
                                     onToggled: Settings.setTransparencyInner(!Settings.transparencyInner)
                                 }
 
@@ -693,7 +688,6 @@ FloatingWindow {
                                     barHeight: Settings.barHeight
                                     label: "background blur"
                                     checked: Settings.blurEnabled
-                                    enabled: !PowerMode.saver
                                     onToggled: Settings.setBlurEnabled(!Settings.blurEnabled)
                                 }
 
@@ -718,7 +712,7 @@ FloatingWindow {
                                     to: Settings.blurPassesMax
                                     stepSize: 1
                                     value: Settings.blurPasses
-                                    enabled: Settings.blurEnabled && !PowerMode.saver
+                                    enabled: Settings.blurEnabled
                                     onMoved: (v) => Settings.setBlurPasses(v)
                                 }
 
@@ -731,7 +725,7 @@ FloatingWindow {
                                     to: Settings.blurNoiseMax
                                     stepSize: 0.005
                                     value: Settings.blurNoise
-                                    enabled: Settings.blurEnabled && !PowerMode.saver
+                                    enabled: Settings.blurEnabled
                                     onMoved: (v) => Settings.setBlurNoise(v)
                                 }
 
@@ -744,7 +738,7 @@ FloatingWindow {
                                     to: Settings.blurSaturationMax
                                     stepSize: 0.05
                                     value: Settings.blurSaturation
-                                    enabled: Settings.blurEnabled && !PowerMode.saver
+                                    enabled: Settings.blurEnabled
                                     onMoved: (v) => Settings.setBlurSaturation(v)
                                 }
 
@@ -760,7 +754,7 @@ FloatingWindow {
                                     to: Settings.niriBlurOffsetMax
                                     stepSize: 0.1
                                     value: Settings.niriBlurOffset
-                                    enabled: Settings.blurEnabled && !PowerMode.saver
+                                    enabled: Settings.blurEnabled
                                     onMoved: (v) => Settings.setNiriBlurOffset(v)
                                 }
 
@@ -777,7 +771,7 @@ FloatingWindow {
                                     to: Settings.hyprBlurSizeMax
                                     stepSize: 1
                                     value: Settings.hyprBlurSize
-                                    enabled: Settings.blurEnabled && !PowerMode.saver
+                                    enabled: Settings.blurEnabled
                                     onMoved: (v) => Settings.setHyprBlurSize(v)
                                 }
 
@@ -791,7 +785,7 @@ FloatingWindow {
                                     to: Settings.hyprBlurContrastMax
                                     stepSize: 0.05
                                     value: Settings.hyprBlurContrast
-                                    enabled: Settings.blurEnabled && !PowerMode.saver
+                                    enabled: Settings.blurEnabled
                                     onMoved: (v) => Settings.setHyprBlurContrast(v)
                                 }
 
@@ -805,7 +799,7 @@ FloatingWindow {
                                     to: Settings.hyprBlurBrightnessMax
                                     stepSize: 0.05
                                     value: Settings.hyprBlurBrightness
-                                    enabled: Settings.blurEnabled && !PowerMode.saver
+                                    enabled: Settings.blurEnabled
                                     onMoved: (v) => Settings.setHyprBlurBrightness(v)
                                 }
                             }
@@ -818,13 +812,7 @@ FloatingWindow {
                                     width: (parent.width - 10) / 2
                                     barHeight: Settings.barHeight
                                     label: "reset defaults"
-                                    onActivated: {
-                                        Settings.resetDefaults();
-                                        // Reset re-enables the effects; in power-saver
-                                        // the mode invariant still wins.
-                                        if (PowerMode.saver)
-                                            Profiles.applySaverLock();
-                                    }
+                                    onActivated: Settings.resetDefaults()
                                 }
 
                                 ActionButton {
