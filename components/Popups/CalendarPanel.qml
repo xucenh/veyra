@@ -106,10 +106,9 @@ Item {
             width: layout.width
             spacing: 4
 
-            IconButton {
+            BackButton {
                 Layout.alignment: Qt.AlignVCenter
                 barHeight: root.barHeight
-                glyph: "\u{f0141}"
                 onActivated: root.prevMonth()
             }
 
@@ -131,10 +130,10 @@ Item {
                 }
             }
 
-            IconButton {
+            BackButton {
+                forward: true
                 Layout.alignment: Qt.AlignVCenter
                 barHeight: root.barHeight
-                glyph: "\u{f0142}"
                 onActivated: root.nextMonth()
             }
         }

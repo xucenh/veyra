@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import qs.services
+import qs.components.Networking
 
 // One logical level of the tray menu (root, or one submenu). The parent
 // TrayMenuContent keeps two of these alive during a transition so the outgoing
@@ -166,12 +167,12 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: root.gap
 
-                Text {
+                TintedIcon {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: "\u{f0141}"
-                    color: Colors.on_surface
-                    font.family: Fonts.icons
-                    font.pixelSize: 14
+                    width: 14
+                    height: 14
+                    path: Quickshell.shellDir + "/icons/ui/back.svg"
+                    tint: Colors.on_surface
                 }
 
                 Text {

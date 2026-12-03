@@ -26,10 +26,9 @@ Column {
         width: parent.width
         spacing: 8
 
-        IconButton {
+        BackButton {
             Layout.alignment: Qt.AlignVCenter
             barHeight: root.barHeight
-            glyph: "\u{f0141}"
             onActivated: root.closed()
         }
 

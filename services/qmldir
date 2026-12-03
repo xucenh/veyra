@@ -32,3 +32,4 @@ singleton Session 1.0 Session.qml
 singleton Mullvad 1.0 Mullvad.qml
 singleton Startup 1.0 Startup.qml
 singleton Store 1.0 Store.qml
+singleton Agents 1.0 Agents.qml

@@ -190,7 +190,9 @@ pub fn dispatch(op: &str, args: &str) -> Result<String, String> {
         serde_json::from_str(args).map_err(|e| format!("bad args: {e}"))?
     };
     match op {
-        "kitty.push" => push(&a),
+        // `control.rs` strips the `kitty.` namespace before dispatch (same as
+        // `mime.`); the wire op is `kitty.push`, this function sees `push`.
+        "push" => push(&a),
         other => Err(format!("unknown kitty op {other}")),
     }
 }
@@ -215,7 +217,7 @@ mod tests {
         let _guard = crate::store::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = fixture();
 
-        let out = dispatch("kitty.push", r#"{"opacity":0.75}"#).unwrap();
+        let out = dispatch("push", r#"{"opacity":0.75}"#).unwrap();
         assert!(out.contains("\"reload\":\"skipped\""), "{out}");
         let generated = fs::read_to_string(dir.join("quickshell.conf")).unwrap();
         assert!(generated.contains("background_opacity 0.75"));
@@ -226,7 +228,7 @@ mod tests {
         );
 
         // Second push does not append a duplicate include.
-        dispatch("kitty.push", r#"{"opacity":0.4}"#).unwrap();
+        dispatch("push", r#"{"opacity":0.4}"#).unwrap();
         assert_eq!(
             fs::read_to_string(dir.join("kitty.conf")).unwrap(),
             "background_opacity 0.8\ninclude quickshell.conf\n"
@@ -246,7 +248,7 @@ mod tests {
         )
         .unwrap();
 
-        dispatch("kitty.push", r#"{"opacity":0.5}"#).unwrap();
+        dispatch("push", r#"{"opacity":0.5}"#).unwrap();
         assert_eq!(
             fs::read_to_string(dir.join("kitty.conf")).unwrap(),
             "background_opacity 0.8\ninclude quickshell.conf\n"
@@ -259,7 +261,7 @@ mod tests {
         let dir = fixture();
         fs::write(dir.join("kitty.conf"), "font_size 12").unwrap();
 
-        dispatch("kitty.push", r#"{"opacity":4}"#).unwrap();
+        dispatch("push", r#"{"opacity":4}"#).unwrap();
         assert!(fs::read_to_string(dir.join("quickshell.conf"))
             .unwrap()
             .contains("background_opacity 1"));
@@ -277,7 +279,7 @@ mod tests {
         std::env::set_var("VEYRA_KITTY_DIR", &dir);
         std::env::set_var("VEYRA_KITTY_RELOAD", "0");
 
-        let out = dispatch("kitty.push", r#"{"opacity":0.5}"#).unwrap();
+        let out = dispatch("push", r#"{"opacity":0.5}"#).unwrap();
         assert!(out.contains("no kitty config"));
         assert!(!dir.join("quickshell.conf").exists());
     }

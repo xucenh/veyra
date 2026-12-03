@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 use std::time::Duration;
 
+mod agents;
 mod clipboard;
 mod colors;
 mod control;
@@ -189,6 +190,7 @@ internal (spawned by the QML side):
   veyra clipboard daemon|ping
   veyra kblayout daemon|ping
   veyra settings get|set <json>
+  veyra agents <status|hermes.list|hermes.delete|hermes.new|hermes.open|omp.list|omp.open|omp.new|omp.delete> [json]
 
 env:
   VEYRA_SHELL_DIR       override the QML root the launcher starts"
@@ -521,6 +523,21 @@ fn main() {
             },
             other => Err(format!("unknown settings mode {other:?} (get|set)")),
         },
+        // Hand-checkable passthrough for the panel's backend: `veyra agents
+        // status` prints the same JSON the shell receives over the socket.
+        "agents" => match env::args().nth(2) {
+            Some(op) => {
+                let args = env::args().nth(3).unwrap_or_default();
+                match agents::dispatch(&op, &args) {
+                    Ok(v) => {
+                        println!("{v}");
+                        Ok(())
+                    }
+                    Err(e) => Err(e),
+                }
+            }
+            None => Err("agents: missing op".into()),
+        },
         // Hidden: measured numbers for a commit, never a build gate.
         "desktop-bench" => desktop::bench::run(env::args().nth(2)),
         "mime-bench" => mime::bench(),
@@ -535,7 +552,7 @@ fn main() {
             }
         }
         other => Err(format!(
-            "unknown mode '{other}' (daemon|wallpaper|nightlight|clipboard|kblayout|settings|ensure|ensure-daemon|desktop-bench|mime-bench)"
+            "unknown mode '{other}' (daemon|wallpaper|nightlight|clipboard|kblayout|settings|agents|ensure|ensure-daemon|desktop-bench|mime-bench)"
         )),
     };
     if let Err(e) = result {

@@ -139,10 +139,19 @@ fn handle(line: &str, hub: &Hub) -> String {
         }
         // kitty's generated config + the SIGUSR1 reload. Same request/response
         // client, own files (the niri writer must never grow terminal code).
-        op if op.starts_with("kitty.") => match crate::kitty::dispatch(op, payload) {
+        op if op.starts_with("kitty.") => match crate::kitty::dispatch(&op["kitty.".len()..], payload) {
             Ok(v) => v,
             Err(e) => serde_json::json!({ "error": e }).to_string(),
         },
+        // Agent session stores and terminal launches. Answered on this thread
+        // like `mime.`/`desktop.`: reading a capped session list is a few ms,
+        // and the store's writer thread must never wait for a fork.
+        op if op.starts_with("agents.") => {
+            match crate::agents::dispatch(&op["agents.".len()..], payload) {
+                Ok(v) => v,
+                Err(e) => serde_json::json!({ "error": e }).to_string(),
+            }
+        }
         // Desktop metadata: answered on this thread like `mime.` — a warm
         // query is microseconds and a cold scan is ~10 ms, once. The watcher's
         // rebuild runs on the desktop worker thread, so a filesystem rescan can
@@ -392,6 +401,22 @@ mod tests {
             "ret\t7\t{\"counts\":{},\"last\":{}}"
         );
         assert!(ask("call\t8\tstore.bogus\t{}").starts_with("ret\t8\t{\"error\""));
+
+        // kitty's generated config rides the same `call` envelope. The op is
+        // namespaced on the wire (`kitty.push`) while the module sees the bare
+        // name; a mismatch between those two silently disabled the whole
+        // transparency sync, so this asserts through the socket, not through
+        // `kitty::dispatch`.
+        let kitty_dir = dir.join("kitty");
+        fs::create_dir_all(&kitty_dir).unwrap();
+        fs::write(kitty_dir.join("kitty.conf"), "font_size 12\n").unwrap();
+        std::env::set_var("VEYRA_KITTY_DIR", &kitty_dir);
+        std::env::set_var("VEYRA_KITTY_RELOAD", "0");
+        let reply = ask("call\t9\tkitty.push\t{\"opacity\":0.55}");
+        assert!(reply.contains("\"reload\":\"skipped\""), "{reply}");
+        assert!(fs::read_to_string(kitty_dir.join("quickshell.conf"))
+            .unwrap()
+            .contains("background_opacity 0.55"));
         drop(ask);
 
         // A hand edit is pushed from the inotify watch (not a timer), and the

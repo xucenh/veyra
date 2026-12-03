@@ -35,7 +35,8 @@ Singleton {
         { id: "power", name: "power", file: "../Popups/PowerPanel.qml" },
         { id: "controlcenter", name: "control center", file: "../Popups/ControlCenterPanel.qml" },
         { id: "nightlight", name: "night light", file: "../Popups/NightLightPanel.qml" },
-        { id: "display", name: "display", file: "../Popups/DisplayPanel.qml" }
+        { id: "display", name: "display", file: "../Popups/DisplayPanel.qml" },
+        { id: "agents", name: "agents", file: "../Popups/AgentsPanel.qml" }
     ]
 
     readonly property var ids: items.map(i => i.id)

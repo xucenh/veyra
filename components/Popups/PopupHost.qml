@@ -81,6 +81,8 @@ PopupBase {
             return clipboardLoader;
         case "display":
             return displayLoader;
+        case "agents":
+            return agentsLoader;
         }
         return null;
     }
@@ -175,7 +177,8 @@ PopupBase {
             { name: "controlcenter", item: controlCenterLoader.item },
             { name: "nightlight", item: nightLightLoader.item },
             { name: "clipboard", item: clipboardLoader.item },
-            { name: "display", item: displayLoader.item }
+            { name: "display", item: displayLoader.item },
+            { name: "agents", item: agentsLoader.item }
         ];
     }
 
@@ -497,6 +500,18 @@ PopupBase {
         anchors.fill: parent
         active: false
         source: "DisplayPanel.qml"
+        onLoaded: {
+            item.host = root;
+            item.barHeight = root.barHeight;
+            item.visible = false;
+        }
+    }
+
+    Loader {
+        id: agentsLoader
+        anchors.fill: parent
+        active: false
+        source: "AgentsPanel.qml"
         onLoaded: {
             item.host = root;
             item.barHeight = root.barHeight;

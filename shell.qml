@@ -146,6 +146,11 @@ ShellRoot {
     // the session backend before the first panel open.
     readonly property var displaysService: Displays
 
+    // Agent panel state: the session list singleton outlives the panel's lazy
+    // Loader, so switching panels does not lose the last used cwd. Instantiated
+    // from startup like the other long-lived services.
+    readonly property var agentsService: Agents
+
     // MIME defaults are NOT indexed here: veyra builds the type index (and
     // ranks it) on the settings window's first `mime.query`, and drops it again
     // on `mime.release` when that window hides. Startup pays nothing, and the

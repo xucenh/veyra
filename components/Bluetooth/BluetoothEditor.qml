@@ -32,10 +32,9 @@ Column {
         width: parent.width
         spacing: 10
 
-        IconButton {
+        BackButton {
             anchors.verticalCenter: parent.verticalCenter
             barHeight: root.barHeight
-            glyph: "\u{f0141}"
             onActivated: root.cancelled()
         }
 
