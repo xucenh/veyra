@@ -18,7 +18,7 @@ import Quickshell.Services.Greetd
 // so png/jpg/webp all work. Relative source = works in both places with
 // zero edits. Missing file -> solid background.
 //
-// Sessions: scanned from the wayland-sessions dirs at boot (see
+// Sessions: scanned from the wayland-sessions and xsessions dirs at boot (see
 // sessionScan below); uwsm-managed and Hidden/NoDisplay entries are
 // skipped, and the pick is stored as a desktop id in
 // /etc/greetd/quickshell/selection. That file is a root-side prerequisite:
@@ -311,16 +311,18 @@ ShellRoot {
 
         // --- Session discovery ---
 
-        // One shell pass over both session dirs, printing `id<TAB>name<TAB>exec`
-        // (sorted/deduped/validated in QML). System dirs only: the greeter's
-        // HOME is /, so ~/.local/share/wayland-sessions would be nonsense.
+        // One shell pass over the wayland-sessions and xsessions dirs,
+        // printing `id<TAB>name<TAB>exec<TAB>type` (sorted/deduped/validated
+        // in QML). System dirs only: the greeter's HOME is /, so
+        // ~/.local/share/...-sessions would be nonsense.
         Process {
             id: sessionScan
             running: false
             command: [
                 "/bin/sh", "-c", [
-                    "for d in /usr/local/share/wayland-sessions /usr/share/wayland-sessions; do",
+                    "for d in /usr/local/share/wayland-sessions /usr/share/wayland-sessions /usr/local/share/xsessions /usr/share/xsessions; do",
                     "  [ -d \"$d\" ] || continue",
+                    "  case $d in */wayland-sessions) kind=Wayland ;; *) kind=X11 ;; esac",
                     "  for f in \"$d\"/*.desktop; do",
                     "    [ -f \"$f\" ] || continue",
                     "    id=${f##*/}; id=${id%.desktop}",
@@ -339,7 +341,7 @@ ShellRoot {
                     "    case $exec in",
                     "      *%[fFuUickdDnNvm]*) exec=$(printf '%s' \"$exec\" | sed 's/ *%[a-zA-Z]//g') ;;",
                     "    esac",
-                    "    printf '%s\\t%s\\t%s\\n' \"$id\" \"$name\" \"$exec\"",
+                    "    printf '%s\\t%s\\t%s\\t%s\\n' \"$id\" \"$name\" \"$exec\" \"$kind\"",
                     "  done",
                     "done"
                 ].join("\n")
@@ -366,16 +368,28 @@ ShellRoot {
             var lines = output.split("\n");
             for (var i = 0; i < lines.length; i++) {
                 var parts = lines[i].split("\t");
-                if (parts.length !== 3)
+                if (parts.length !== 4)
                     continue;
                 var id = parts[0].trim();
                 var name = parts[1].trim();
                 var exec = parts[2].trim();
+                var type = parts[3].trim();
                 if (id === "" || name === "" || exec === "")
                     continue;
-                if (root.hasSession(list, id, name))
-                    continue; // earlier dir wins
-                list.push({ id: id, name: name, exec: exec });
+                if (type !== "Wayland" && type !== "X11")
+                    continue;
+                if (root.hasSession(list, id))
+                    continue; // earlier dir wins: local before system
+                list.push({ id: id, name: name, exec: exec, type: type });
+            }
+            // Same display name on both backends (e.g. GNOME Xorg/Wayland):
+            // tag the type so the rows stay distinguishable.
+            var seen = {};
+            for (var j = 0; j < list.length; j++)
+                seen[list[j].name] = (seen[list[j].name] || 0) + 1;
+            for (var k = 0; k < list.length; k++) {
+                if (seen[list[k].name] > 1)
+                    list[k].name = list[k].name + " (" + list[k].type + ")";
             }
             list.sort(function (a, b) {
                 var x = a.name.toLowerCase();
@@ -386,9 +400,9 @@ ShellRoot {
             root.sessionsLoaded = true;
         }
 
-        function hasSession(list, id, name) {
+        function hasSession(list, id) {
             for (var i = 0; i < list.length; i++) {
-                if (list[i].id === id || list[i].name === name)
+                if (list[i].id === id)
                     return true;
             }
             return false;
@@ -500,7 +514,18 @@ ShellRoot {
                 // Command comes from the .desktop files, never from the
                 // writable selection file. Empty list (scan still running or
                 // found nothing) falls back to the old hardcoded launcher.
-                Greetd.launch([(session ? session.exec : "start-hyprland") + " >/dev/null 2>&1"]);
+                //
+                // An xsessions .desktop Exec starts only the client; greetd
+                // starts no display server, so X11 picks go through startx
+                // (with client args it skips ~/.xinitrc, so the picked client
+                // is exactly what runs). XDG_SESSION_TYPE is merged into the
+                // PAM environment for X11 so portals/session helpers agree;
+                // Wayland picks keep the command they always had.
+                var cmd = (session ? session.exec : "start-hyprland") + " >/dev/null 2>&1";
+                if (session && session.type === "X11")
+                    Greetd.launch(["startx " + cmd], ["XDG_SESSION_TYPE=x11"]);
+                else
+                    Greetd.launch([cmd]);
             }
 
             function onError(error) {
