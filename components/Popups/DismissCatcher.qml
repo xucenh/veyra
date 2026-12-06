@@ -3,15 +3,16 @@ import Quickshell
 import Quickshell.Wayland
 import qs.services
 
-// niri-only dismissal surface for a panel that is open on ANOTHER output.
+// niri/dwl dismissal surface for a panel that is open on ANOTHER output.
 //
-// niri implements no focus-grab protocol, and a layer surface only receives
-// input inside its own output: the open panel's own surface catches clicks on
-// its monitor (PopupBase's niri click-catcher), but a click on any other
-// monitor goes to that monitor's windows and bars and the panel stayed up.
-// Hyprland needs none of this — HyprlandFocusGrab clears on a click anywhere —
-// so the surface is only mapped on niri (the window is never visible there, so
-// it is never created at all).
+// niri and dwl implement no focus-grab protocol, and a layer surface only
+// receives input inside its own output: the open panel's own surface catches
+// clicks on its monitor (PopupBase's layer click-catcher), but a click on any
+// other monitor goes to that monitor's windows and bars and the panel stayed
+// up. Hyprland needs none of this — HyprlandFocusGrab clears on a click
+// anywhere — so the surface is only mapped when
+// `Session.layerShellDismissal` holds (the window is never visible on
+// Hyprland, so it is never created at all).
 //
 // One per screen, mapped once and never unmapped or resized (same rule as
 // PopupBase: a surface map/unmap cycle is what triggers the Qt 6.12 wayland
@@ -27,7 +28,7 @@ PanelWindow {
     required property var modelData
 
     screen: modelData
-    // niri only. A Hyprland session drops the window before it is created
+    // niri/dwl only. A Hyprland session drops the window before it is created
     // (never mapped, never allocated), so the grab stays the only mechanism.
     // Mapped the FIRST time it has something to catch, never unmapped (the
     // crash rule forbids cycles, not the first map). Mapped at boot it was an
@@ -44,7 +45,7 @@ PanelWindow {
                     root.armed = true;
             });
     }
-    visible: Session.isNiri && root.armed
+    visible: Session.layerShellDismissal && root.armed
 
     color: "transparent"
 

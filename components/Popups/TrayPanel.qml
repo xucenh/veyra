@@ -33,9 +33,10 @@ Item {
     property real contentHeight: Math.max(rows, 1) * cellSize + (Math.max(rows, 1) - 1) * cellGap + padding * 2
 
     // Kept open while a tray menu is showing so the menu's focus steal doesn't
-    // clear the Hyprland grab. On niri this is a no-op by design: its keyboard
-    // focus stays on this surface (see PopupBase.niriKeyboardHeld) because any
-    // focus change there ungrabs every popup of the surface.
+    // clear the Hyprland grab. On niri and dwl this is a no-op by design: their
+    // keyboard focus stays on this surface (see PopupBase.layerKeyboardHeld)
+    // because any focus change there ungrabs every popup of the surface (niri)
+    // or strands the keyboard once the child popup closes (dwl).
     function openMenu(item, cell) {
         if (!item || !item.hasMenu || !cell || !root.host)
             return;

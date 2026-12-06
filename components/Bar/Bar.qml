@@ -51,11 +51,11 @@ PanelWindow {
     WlrLayershell.layer: (Settings.dynamicIslandMode && islandSurface.layerOverlay)
         ? WlrLayer.Overlay : WlrLayer.Top
     // Keyboard focus follows the island panel, with the same rules as PopupBase:
-    // niri takes exclusive focus while a real panel is open (its type-to-filter
-    // needs it); Hyprland relies on its grab helper and uses on-demand. Closed,
-    // OSD and toast keep None.
-    WlrLayershell.keyboardFocus: Session.isNiri
-        ? (islandSurface.niriKeyboardHeld
+    // niri and dwl take exclusive focus while a real panel is open (its
+    // type-to-filter needs it); Hyprland relies on its grab helper and uses
+    // on-demand. Closed, OSD and toast keep None.
+    WlrLayershell.keyboardFocus: Session.layerShellDismissal
+        ? (islandSurface.layerKeyboardHeld
             ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None)
         : (islandSurface.grabbing
             ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None)
@@ -76,10 +76,10 @@ PanelWindow {
     exclusiveZone: Settings.barHeight + ((Settings.barFloating || Settings.dynamicIslandMode) ? Settings.barTopGap : 0)
 
     // Input follows what is actually drawn: the resting pill, the island shell
-    // while it is open (the whole surface while niri's click-outside catcher is
-    // armed), or nothing while the shell is shrinking — that shrink is visual
-    // only and clicks must pass through. The transparent shadow frame is always
-    // click-through.
+    // while it is open (the whole surface while the niri/dwl click-outside
+    // catcher is armed), or nothing while the shell is shrinking — that shrink
+    // is visual only and clicks must pass through. The transparent shadow frame
+    // is always click-through.
     Region {
         id: pillMask
         item: barPopup.contentBase
@@ -88,7 +88,7 @@ PanelWindow {
         ? pillMask
         : !islandSurface.isOpen
             ? islandSurface.emptyMask
-            : (Session.isNiri && islandSurface.grabbing)
+            : (Session.layerShellDismissal && islandSurface.grabbing)
                 ? null
                 : islandSurface.shellMask
 

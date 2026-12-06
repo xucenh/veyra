@@ -210,15 +210,15 @@ ShellRoot {
         Bar {}
     }
 
-    // niri-only: one click-catcher per screen, so a click on any OTHER monitor
+    // niri/dwl: one click-catcher per screen, so a click on any OTHER monitor
     // dismisses the open panel. Mapped the first time it has something to
     // catch, never unmapped afterwards (see the file); fully click-through
     // unless a foreign panel is open.
     Variants {
         id: dismissCatchers
-        // niri-only surface: an empty model means the object (and its layer
-        // surface) never exists at all on Hyprland.
-        model: Session.isNiri ? Quickshell.screens : []
+        // Layer-catcher compositors only: an empty model means the object (and
+        // its layer surface) never exists at all on Hyprland.
+        model: Session.layerShellDismissal ? Quickshell.screens : []
         DismissCatcher {}
     }
 
@@ -283,10 +283,11 @@ ShellRoot {
                 target.openHostPanel(Panels.current, Panels.openX);
         }
 
-        // Dismissal from another output's DismissCatcher (niri). Goes through
-        // every bar because the open host is not necessarily the focused
-        // bar's anymore — clicking the other monitor moves output focus, and
-        // routing the close to only the focused bar would close nothing.
+        // Dismissal from another output's DismissCatcher (niri/dwl). Goes
+        // through every bar because the open host is not necessarily the
+        // focused bar's anymore — clicking the other monitor moves output
+        // focus, and routing the close to only the focused bar would close
+        // nothing.
         function onCloseRequested() {
             root.closeHosts();
         }

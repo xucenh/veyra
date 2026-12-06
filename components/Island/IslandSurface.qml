@@ -149,9 +149,9 @@ Item {
 
     readonly property bool grabbing: root.isOpen && root.focusGrab
         && !root.grabSuspended && !root.frozenOut
-    // niri has no grab protocol: the surface itself keeps exclusive keyboard
-    // focus while open (same contract as PopupBase).
-    readonly property bool niriKeyboardHeld: root.isOpen && root.focusGrab
+    // niri and dwl have no grab protocol: the surface itself keeps exclusive
+    // keyboard focus while open (same contract as PopupBase).
+    readonly property bool layerKeyboardHeld: root.isOpen && root.focusGrab
         && !root.frozenOut
 
     // ── content ──────────────────────────────────────────────────────────
@@ -212,7 +212,7 @@ Item {
     MouseArea {
         z: -1
         anchors.fill: parent
-        visible: Session.isNiri && root.grabbing
+        visible: Session.layerShellDismissal && root.grabbing
         enabled: visible
         acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
         onClicked: root.close()
@@ -416,11 +416,11 @@ Item {
         id: inputSink
     }
 
-    // Hyprland grab. Loaded by string URL so a niri session never compiles the
-    // module; the bar surface is the grab target.
+    // Hyprland grab. Loaded by string URL so a niri/dwl session never compiles
+    // the module; the bar surface is the grab target.
     Loader {
         id: grabLoader
-        source: Session.isNiri ? "" : "../Popups/PopupGrabHyprland.qml"
+        source: Session.layerShellDismissal ? "" : "../Popups/PopupGrabHyprland.qml"
         onLoaded: {
             item["window"] = Qt.binding(() => root.anchorWindow);
             item["active"] = Qt.binding(() => root.grabbing);
@@ -722,8 +722,9 @@ Item {
 
     onActiveNameChanged: {
         // A real panel taking the island over from an OSD/toast does not flip
-        // isOpen, so claim the screen here as well: niri's DismissCatcher must
-        // not capture THIS output and swallow the panel behind it.
+        // isOpen, so claim the screen here as well: the other outputs'
+        // DismissCatcher must not capture THIS output and swallow the panel
+        // behind it.
         if (root.isOpen && root.activeName !== root.toastId
                 && root.activeName !== root.osdId)
             Panels.openScreen = root.screen ? String(root.screen.name) : "";

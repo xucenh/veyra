@@ -163,6 +163,13 @@ fn handle(line: &str, hub: &Hub) -> String {
                 Err(e) => serde_json::json!({ "error": e }).to_string(),
             }
         }
+        // dwl tag switching (its config.h datagram socket): a pill click turns
+        // into one `view` command; the resulting state arrives as a `dwl\t`
+        // push from the watcher below.
+        op if op.starts_with("dwl.") => match crate::dwl::dispatch(&op["dwl.".len()..], payload) {
+            Ok(v) => v,
+            Err(e) => serde_json::json!({ "error": e }).to_string(),
+        },
         // `wallpapers.cancel` (the picker closing). `scan` is answered on its
         // own thread by `serve` — it forks ImageMagick per file and must never
         // block the connection that also carries `wallpaper.set`.
@@ -214,6 +221,14 @@ fn serve(stream: UnixStream, hub: Arc<Hub>) {
     // next change.
     if let Some(colors) = crate::colors::read_json() {
         let _ = writer.write_all(format!("colors\t{colors}\n").as_bytes());
+        let _ = writer.flush();
+    }
+    // Cached dwl tag snapshot: a shell connecting after the compositor's last
+    // update renders the current tags immediately. `Dwl.qml` also asks for
+    // `dwl.status` on connect, which covers the tiny window before the first
+    // subscribe round-trip has filled this cache.
+    if let Some(json) = crate::dwl::read_json() {
+        let _ = writer.write_all(format!("dwl\t{json}\n").as_bytes());
         let _ = writer.flush();
     }
     // Shared because a long op (a wallpaper scan) answers from its own thread;
@@ -310,6 +325,14 @@ pub fn daemon() -> Result<(), String> {
     {
         let hub = hub.clone();
         thread::spawn(move || colors_watch(hub));
+    }
+    // Only dwl has the config.h datagram socket; on niri/Hyprland the thread
+    // would retry a path that can never appear. Tests run this daemon too, so
+    // keep them off the live compositor socket.
+    #[cfg(not(test))]
+    if crate::dwl::active() {
+        let hub = hub.clone();
+        thread::spawn(move || crate::dwl::watch(move |line| hub.push(line)));
     }
     {
         // Store events (`store\t<kind>\t<json>`) ride the same connection: a

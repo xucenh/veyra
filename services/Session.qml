@@ -25,6 +25,22 @@ Singleton {
     // matching the behaviour before session detection existed.
     readonly property bool isNiri: String(Quickshell.env("NIRI_SOCKET") || "").length > 0
 
+    // dwl exposes neither an IPC socket nor a compositor signature; its session
+    // wrapper exports the freedesktop identity instead
+    // (XDG_CURRENT_DESKTOP=dwl, XDG_SESSION_DESKTOP=dwl). Match either, as a
+    // colon-separated desktop list.
+    readonly property bool isDwl: {
+        const names = (String(Quickshell.env("XDG_CURRENT_DESKTOP") || "") + ":"
+            + String(Quickshell.env("XDG_SESSION_DESKTOP") || "")).toLowerCase();
+        return names.split(":").some(name => name.trim() === "dwl");
+    }
+
+    // Compositors that implement no focus-grab protocol (niri, dwl): a popup
+    // dismisses itself through a full-surface layer-shell click catcher plus
+    // exclusive keyboard focus on its own surface. Hyprland uses
+    // HyprlandFocusGrab instead. Only these two paths exist.
+    readonly property bool layerShellDismissal: root.isNiri || root.isDwl
+
     readonly property var ops: opsLoader.item
 
     // Name of the output holding the focused window/workspace ("" = unknown).
@@ -43,5 +59,6 @@ Singleton {
         source: root.isNiri ? "session/SessionNiri.qml" : "session/SessionHyprland.qml"
     }
 
-    Component.onCompleted: console.log("session: " + (root.isNiri ? "niri" : "hyprland"))
+    Component.onCompleted: console.log("session: "
+        + (root.isNiri ? "niri" : (root.isDwl ? "dwl" : "hyprland")))
 }

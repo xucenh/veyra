@@ -14,6 +14,7 @@ mod clipboard;
 mod colors;
 mod control;
 mod desktop;
+mod dwl;
 mod kblayout;
 mod kitty;
 mod look;

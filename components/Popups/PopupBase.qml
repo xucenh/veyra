@@ -217,29 +217,31 @@ PanelWindow {
 
     // A popup "held" in the compositor sense: open, grabbing, not suspended
     // (a tray menu owns focus while open). Drives the Hyprland grab and the
-    // niri click-catcher below. Deliberately NOT the niri keyboard focus —
-    // see niriKeyboardHeld.
+    // layer click-catcher below. Deliberately NOT the layer keyboard focus —
+    // see layerKeyboardHeld.
     readonly property bool grabbing: root.isOpen && root.focusGrab
         && !root.grabSuspended && !root.frozenOut
 
-    // niri keyboard focus ignores grabSuspended. niri ungrabs ALL popups of a
-    // surface whenever the keyboard-focus surface changes (update_keyboard_focus
-    // -> PopupUngrabStrategy::All in niri.rs), and a menu's popup grab counts as
-    // focus staying on the grab ROOT surface. Dropping to None the moment a
-    // tray menu maps therefore dismissed it a few ms after it opened. Keeping
-    // Exclusive only ever re-affirms the current focus surface, so the menu
-    // survives. Hyprland still needs the suspend (its grab clears on the menu's
-    // focus steal), so only niri gets this variant.
-    readonly property bool niriKeyboardHeld: root.isOpen && root.focusGrab
+    // Layer keyboard focus ignores grabSuspended on compositors WITHOUT a grab
+    // protocol. niri ungrabs ALL popups of a surface whenever the keyboard-focus
+    // surface changes (update_keyboard_focus -> PopupUngrabStrategy::All in
+    // niri.rs), and a menu's popup grab counts as focus staying on the grab ROOT
+    // surface. Dropping to None the moment a tray menu maps therefore dismissed
+    // it a few ms after it opened. dwl has the same asymmetry: once the layer
+    // surface stops being exclusive, a closing child popup leaves the keyboard
+    // with no surface to return to. Keeping Exclusive only ever re-affirms the
+    // current focus surface, so the menu survives on both. Hyprland still needs
+    // the suspend (its grab clears on the menu's focus steal).
+    readonly property bool layerKeyboardHeld: root.isOpen && root.focusGrab
         && !root.frozenOut
     // Hyprland gets keyboard focus from HyprlandFocusGrab (loaded below); its
     // layer interactivity is only what the compositor uses for the click path.
-    // niri has no grab protocol, so the surface itself asks for exclusive
-    // keyboard focus while open — on-demand would leave keys dead until the
-    // first click, which breaks every panel's type-to-filter.
-    // Closed => None on BOTH sessions (see the note above).
-    WlrLayershell.keyboardFocus: Session.isNiri
-        ? (root.niriKeyboardHeld ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None)
+    // niri and dwl have no grab protocol, so the surface itself asks for
+    // exclusive keyboard focus while open — on-demand would leave keys dead
+    // until the first click, which breaks every panel's type-to-filter.
+    // Closed => None on every session (see the note above).
+    WlrLayershell.keyboardFocus: Session.layerShellDismissal
+        ? (root.layerKeyboardHeld ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None)
         : (root.grabbing ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None)
 
     WlrLayershell.layer: WlrLayer.Overlay
@@ -577,15 +579,15 @@ PanelWindow {
         root.grabSuspended = suspended;
     }
 
-    // The only grab helper is Hyprland's, loaded by STRING URL so a niri
+    // The only grab helper is Hyprland's, loaded by STRING URL so a niri or dwl
     // session never compiles `Quickshell.Hyprland` (a static import would pull
-    // the plugin into both sessions). Empty source on niri: no helper object
-    // at all — niri dismissal is the exclusive keyboard focus + `mask` drop +
+    // the plugin into every session). Empty source on those: no helper object
+    // at all — their dismissal is the exclusive keyboard focus + `mask` drop +
     // `outsideCatcher` below.
     Loader {
         id: grabLoader
 
-        source: Session.isNiri ? "" : "PopupGrabHyprland.qml"
+        source: Session.layerShellDismissal ? "" : "PopupGrabHyprland.qml"
         onLoaded: {
             // Bracket access: Loader.item is typed QObject, so the grab
             // helper's own property names are invisible to the type checker.
@@ -597,14 +599,15 @@ PanelWindow {
 
     // Limit input to the panel itself so the transparent elevation margin is
     // click-through instead of an invisible dead zone around the popup. niri
-    // has no grab-cleared signal, so while its popup is open the mask is
-    // dropped and `outsideCatcher` below takes every click the panel itself
-    // did not consume (see its comment). A suspended grab (tray menu open)
-    // restores the shell mask: the menu's own popup grab takes those clicks.
+    // and dwl have no grab-cleared signal, so while their popup is open the
+    // mask is dropped and `outsideCatcher` below takes every click the panel
+    // itself did not consume (see its comment). A suspended grab (tray menu
+    // open) restores the shell mask: the menu's own popup grab takes those
+    // clicks.
     //
     // While CLOSED the mask is empty: the surface stays mapped but must not
     // swallow clicks anywhere (bar, desktop, fullscreen windows).
-    mask: (!root.isOpen || root.frozenOut) ? emptyMask : ((Session.isNiri && root.grabbing) ? null : shellMask)
+    mask: (!root.isOpen || root.frozenOut) ? emptyMask : ((Session.layerShellDismissal && root.grabbing) ? null : shellMask)
 
     Region {
         id: shellMask
@@ -617,9 +620,9 @@ PanelWindow {
         height: 0
     }
 
-    // niri click-outside catcher: `z: -1` puts it under `shell`, so only clicks
-    // OUTSIDE the panel (transparent frame, area below it) reach here — the
-    // same net effect as a Hyprland grab clear. Clicks on the panel itself,
+    // niri/dwl click-outside catcher: `z: -1` puts it under `shell`, so only
+    // clicks OUTSIDE the panel (transparent frame, area below it) reach here —
+    // the same net effect as a Hyprland grab clear. Clicks on the panel itself,
     // including its blank background, are swallowed by the sink inside `shell`
     // (see `shellClickSink`), which is what keeps a click on empty panel space
     // from closing it. Complements the surface's exclusive keyboard focus, so
@@ -627,7 +630,7 @@ PanelWindow {
     MouseArea {
         z: -1
         anchors.fill: parent
-        visible: Session.isNiri && root.grabbing
+        visible: Session.layerShellDismissal && root.grabbing
         enabled: visible
         // Any button dismisses, not just left: a right/middle click outside is
         // still a click outside (Hyprland's grab clears on all of them).
