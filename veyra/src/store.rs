@@ -40,7 +40,8 @@ CREATE TABLE IF NOT EXISTS profile_meta (key TEXT PRIMARY KEY,
   value TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS displays(key TEXT PRIMARY KEY, name TEXT, description TEXT,
   make TEXT, model TEXT, serial TEXT, width INTEGER, height INTEGER, refresh REAL,
-  scale REAL, x INTEGER, y INTEGER, is_default INTEGER, updated_at INTEGER);";
+  scale REAL, transform INTEGER, x INTEGER, y INTEGER,
+  is_default INTEGER, updated_at INTEGER);";
 
 const NOTIF_SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -70,6 +71,18 @@ fn open(name: &str, schema: &str) -> Result<Connection, String> {
         .map_err(|e| e.to_string())?;
     c.execute_batch(schema)
         .map_err(|e| format!("{} schema: {}", name, e))?;
+    // `displays` predates the transform column and CREATE TABLE IF NOT EXISTS
+    // leaves an existing file untouched; add it once. It stays NULL for rows
+    // saved before this column existed, so the panel adopts the compositor's
+    // live rotation instead of forcing 0. "duplicate column name" is the
+    // already-migrated case, anything else is a real failure.
+    if name == "quickshell.db" {
+        if let Err(e) = c.execute_batch("ALTER TABLE displays ADD COLUMN transform INTEGER;") {
+            if !e.to_string().contains("duplicate column name") {
+                return Err(format!("quickshell.db migrate: {}", e));
+            }
+        }
+    }
     Ok(c)
 }
 
@@ -638,7 +651,7 @@ fn displays_load() -> Result<String, String> {
         let mut st = c
             .prepare(
                 "SELECT key,name,description,make,model,serial,width,height,refresh,
-                 scale,x,y,is_default FROM displays",
+                 scale,transform,x,y,is_default FROM displays",
             )
             .map_err(|e| e.to_string())?;
         let mut q = st.query([]).map_err(|e| e.to_string())?;
@@ -657,9 +670,10 @@ fn displays_load() -> Result<String, String> {
                     "height": r.get::<_, i64>(7).unwrap_or(0),
                     "refresh": r.get::<_, f64>(8).unwrap_or(0.0),
                     "scale": r.get::<_, f64>(9).unwrap_or(1.0),
-                    "x": r.get::<_, i64>(10).unwrap_or(0),
-                    "y": r.get::<_, i64>(11).unwrap_or(0),
-                    "is_default": r.get::<_, i64>(12).unwrap_or(0),
+                    "transform": r.get::<_, Option<i64>>(10).ok().flatten(),
+                    "x": r.get::<_, i64>(11).unwrap_or(0),
+                    "y": r.get::<_, i64>(12).unwrap_or(0),
+                    "is_default": r.get::<_, i64>(13).unwrap_or(0),
                 }),
             );
         }
@@ -678,8 +692,8 @@ fn displays_save(a: &Value) -> Result<String, String> {
         for e in list {
             tx.execute(
                 "INSERT OR REPLACE INTO displays (key,name,description,make,model,serial,
-                 width,height,refresh,scale,x,y,is_default,updated_at)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
+                 width,height,refresh,scale,transform,x,y,is_default,updated_at)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
                 rusqlite::params![
                     text(e, "key"),
                     text(e, "name"),
@@ -691,6 +705,7 @@ fn displays_save(a: &Value) -> Result<String, String> {
                     num(e, "height"),
                     real(e, "refresh"),
                     real(e, "scale"),
+                    num(e, "transform"),
                     num(e, "x"),
                     num(e, "y"),
                     num(e, "is_default"),
@@ -762,6 +777,38 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// Existing installs have a `displays` table without `transform`; opening
+    /// it must add the column (and reopening must ignore the duplicate).
+    #[test]
+    fn displays_old_schema_gains_transform_column() {
+        let _guard = super::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("veyra-store-mig-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        std::env::set_var("VEYRA_DB_DIR", &dir);
+
+        {
+            let c = Connection::open(dir.join("quickshell.db")).unwrap();
+            c.execute_batch(
+                "CREATE TABLE displays(key TEXT PRIMARY KEY, name TEXT, description TEXT,
+                  make TEXT, model TEXT, serial TEXT, width INTEGER, height INTEGER,
+                  refresh REAL, scale REAL, x INTEGER, y INTEGER, is_default INTEGER,
+                  updated_at INTEGER);
+                 INSERT INTO displays(key,name,scale) VALUES('DP-1','dell',1.5);",
+            )
+            .unwrap();
+        }
+
+        open("quickshell.db", SHELL_SCHEMA).unwrap();
+        open("quickshell.db", SHELL_SCHEMA).unwrap();
+
+        let a = |s: &str| serde_json::from_str::<Value>(s).unwrap();
+        let rows = a(&displays_load().unwrap())["rows"].clone();
+        assert!(rows["DP-1"]["transform"].is_null());
+        assert_eq!(rows["DP-1"]["scale"], 1.5);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     // Same process-global VEYRA_DB_DIR as the test above, so run inside it.
     fn notifications_launcher_and_displays(dir: &std::path::Path) {        std::env::set_var("VEYRA_DB_DIR", dir);
         let a = |s: &str| serde_json::from_str::<Value>(s).unwrap();
@@ -789,12 +836,13 @@ mod tests {
         assert!(bumped["last_used"].as_i64().unwrap_or(0) > 0);
 
         displays_save(&a(
-            r#"{"rows":[{"key":"DP-1","name":"dell","width":1920,"refresh":60.0,"is_default":1}]}"#,
+            r#"{"rows":[{"key":"DP-1","name":"dell","width":1920,"refresh":60.0,"transform":1,"is_default":1}]}"#,
         ))
         .unwrap();
         let rows = a(&displays_load().unwrap())["rows"].clone();
         assert_eq!(rows["DP-1"]["name"], "dell");
         assert_eq!(rows["DP-1"]["refresh"], 60.0);
+        assert_eq!(rows["DP-1"]["transform"], 1);
 
         notifications_clear().unwrap();
     }

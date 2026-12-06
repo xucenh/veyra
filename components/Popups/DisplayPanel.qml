@@ -24,7 +24,7 @@ Item {
     readonly property real canvasH: 442
     readonly property real snapPx: 8
     // Frozen canvas fit: captured on topology change only, so dragging /
-    // res / scale edits never resize rects mid-gesture. Wheel zoom adjusts.
+    // res / scale / rotation edits never resize rects mid-gesture. Wheel zoom adjusts.
     property real zoom: 1
     property real frozenK: 0
     property real panelK: (frozenK > 0 ? frozenK : root.fitK()) * zoom / root.rectShrink
@@ -44,7 +44,7 @@ Item {
         Displays.revision;
         let minX = 0, minY = 0, maxX = 0, maxY = 0, first = true;
         for (const e of Displays.draft) {
-            const lw = e.width / e.scale, lh = e.height / e.scale;
+            const l = Displays.logical(e), lw = l.w, lh = l.h;
             if (first) {
                 minX = e.x;
                 minY = e.y;
@@ -75,13 +75,13 @@ Item {
         if (!mv)
             return { x: nx, y: ny };
         const k = root.panelK;
-        const mlw = mv.width / mv.scale, mlh = mv.height / mv.scale;
+        const ml = Displays.logical(mv), mlw = ml.w, mlh = ml.h;
         let sx = nx, sy = ny, dx = 1e9, dy = 1e9;
         const edgesX = [nx, nx + mlw], edgesY = [ny, ny + mlh];
         for (const o of Displays.draft) {
             if (o.key === movingKey)
                 continue;
-            const olw = o.width / o.scale, olh = o.height / o.scale;
+            const ol = Displays.logical(o), olw = ol.w, olh = ol.h;
             const targetsX = [o.x, o.x + olw], targetsY = [o.y, o.y + olh];
             for (const ex of edgesX) {
                 for (const t of targetsX) {
@@ -122,6 +122,7 @@ Item {
             resCombo.close();
             hzCombo.close();
             scaleCombo.close();
+            rotationCombo.close();
             if (Displays.dirty)
                 Displays.resetDraft();
         }
@@ -249,8 +250,9 @@ Item {
                         return e ? Object.assign({}, e) : e;
                     }
                     property real ek: root.panelK
-                    property real lw: entry ? entry.width / entry.scale : 0
-                    property real lh: entry ? entry.height / entry.scale : 0
+                    property var extent: entry ? Displays.logical(entry) : null
+                    property real lw: extent ? extent.w : 0
+                    property real lh: extent ? extent.h : 0
 
                     visible: entry !== undefined
                     width: lw * ek
@@ -259,10 +261,14 @@ Item {
                     // so the default monitor (center at 0,0) stays centered.
                     x: canvas.width / 2 + (entry ? entry.x + lw / 2 : 0) * ek - width / 2
                     y: canvas.height / 2 + (entry ? entry.y + lh / 2 : 0) * ek - height / 2
+                    readonly property bool off: entry !== undefined && entry.enabled === false
                     radius: Radii.fixed(10)
-                    color: entry && entry.key === Displays.selectedKey ? Colors.primary : Settings.innerSurface(Colors.surface_container_high)
-                    border.width: entry && entry.isDefault ? 2 : 0
-                    border.color: Colors.primary
+                    color: off ? Settings.innerSurface(Colors.surface_container)
+                        : entry && entry.key === Displays.selectedKey ? Colors.primary
+                        : Settings.innerSurface(Colors.surface_container_high)
+                    border.width: off ? 1 : (entry && entry.isDefault ? 2 : 0)
+                    border.color: off ? Colors.outline : Colors.primary
+                    opacity: off ? 0.55 : 1
 
                     Behavior on color {
                         enabled: Settings.animationsEnabled
@@ -278,7 +284,9 @@ Item {
                             width: parent.width
                             horizontalAlignment: Text.AlignHCenter
                             text: rect.entry ? rect.entry.name : ""
-                            color: rect.entry && rect.entry.key === Displays.selectedKey ? Colors.on_primary : Colors.on_surface
+                            color: rect.off ? Colors.on_surface
+                                : rect.entry && rect.entry.key === Displays.selectedKey ? Colors.on_primary
+                                : Colors.on_surface
                             font.family: Fonts.regular
                             font.pixelSize: Math.round(Math.max(11, root.barHeight * 0.32) * Settings.fontScale)
                             font.bold: true
@@ -288,17 +296,21 @@ Item {
                             width: parent.width
                             horizontalAlignment: Text.AlignHCenter
                             text: rect.entry ? rect.entry.width + "x" + rect.entry.height + " · " + Displays.fmtHz(rect.entry.refresh) + "hz" : ""
-                            color: rect.entry && rect.entry.key === Displays.selectedKey ? Colors.on_primary : Colors.on_surface_variant
+                            color: rect.off ? Colors.on_surface_variant
+                                : rect.entry && rect.entry.key === Displays.selectedKey ? Colors.on_primary
+                                : Colors.on_surface_variant
                             font.family: Fonts.fixed
                             font.pixelSize: Math.round(11 * Settings.fontScale)
                             elide: Text.ElideRight
                         }
                         Text {
                             width: parent.width
-                            visible: rect.entry && rect.entry.isDefault
+                            visible: rect.entry && (rect.entry.isDefault || rect.off)
                             horizontalAlignment: Text.AlignHCenter
-                            text: "default"
-                            color: rect.entry && rect.entry.key === Displays.selectedKey ? Colors.on_primary : Colors.primary
+                            text: rect.off ? "off" : "default"
+                            color: rect.off ? Colors.on_surface_variant
+                                : rect.entry && rect.entry.key === Displays.selectedKey ? Colors.on_primary
+                                : Colors.primary
                             font.family: Fonts.regular
                             font.pixelSize: Math.round(11 * Settings.fontScale)
                         }
@@ -319,6 +331,9 @@ Item {
                             grabDY = p.y - rect.y;
                         }
                         onPositionChanged: mouse => {
+                            // A disabled display stays draggable so the user can
+                            // position it before turning it back on; only the
+                            // default monitor is locked to the center.
                             if (!pressed || !rect.entry || rect.entry.isDefault)
                                 return;
                             const p = rect.mapToItem(canvas, mouse.x, mouse.y);
@@ -355,7 +370,7 @@ Item {
 
                 QsComboBox {
                     id: resCombo
-                    width: (parent.width - root.gap * 2) / 3
+                    width: (parent.width - root.gap * 3) / 4
                     barHeight: root.barHeight
                     label: "resolution"
                     mono: true
@@ -369,7 +384,7 @@ Item {
 
                 QsComboBox {
                     id: hzCombo
-                    width: (parent.width - root.gap * 2) / 3
+                    width: (parent.width - root.gap * 3) / 4
                     barHeight: root.barHeight
                     label: "refresh rate"
                     mono: true
@@ -383,7 +398,7 @@ Item {
 
                 QsComboBox {
                     id: scaleCombo
-                    width: (parent.width - root.gap * 2) / 3
+                    width: (parent.width - root.gap * 3) / 4
                     barHeight: root.barHeight
                     label: "scale"
                     mono: true
@@ -394,18 +409,66 @@ Item {
                     targetIndex: root.sel ? options.indexOf(Number(root.sel.scale).toFixed(2) + "×") : -1
                     onActivated: i => Displays.setScale(root.sel.key, parseFloat(options[i]))
                 }
+
+                QsComboBox {
+                    id: rotationCombo
+                    width: (parent.width - root.gap * 3) / 4
+                    barHeight: root.barHeight
+                    label: "rotation"
+                    mono: true
+                    dropUp: true
+                    maxRows: 5
+                    options: Displays.rotationSteps.map(t => Displays.rotationLabel(t))
+                    fallbackText: root.sel ? Displays.rotationLabel(root.sel.transform) : ""
+                    targetIndex: root.sel
+                        ? Displays.rotationSteps.indexOf(Number(root.sel.transform) || 0) : -1
+                    onActivated: i => Displays.setTransform(root.sel.key, Displays.rotationSteps[i])
+                }
             }
 
             Row {
                 width: parent.width
                 spacing: root.gap
 
+                // Display power: ONE switch for the selected display, left of
+                // the position readout. A disabled display stays in the canvas
+                // (dimmed) and this same switch turns it back on.
+                ToggleSwitch {
+                    id: powerToggle
+                    anchors.verticalCenter: parent.verticalCenter
+                    barHeight: root.barHeight
+                    enabled: root.sel !== null && root.offReason === ""
+                    checked: root.sel !== null && root.sel.enabled !== false
+                    onToggled: {
+                        if (root.sel)
+                            Displays.toggleEnabled(root.sel.key);
+                        // ToggleSwitch flips its own `checked`, which drops the
+                        // binding above; re-arm it so a failed or async
+                        // compositor change still settles on the real state.
+                        powerToggle.checked = Qt.binding(() =>
+                            root.sel !== null && root.sel.enabled !== false);
+                    }
+                }
+
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: root.sel ? ("position  " + root.sel.x + "x" + root.sel.y + (root.sel.isDefault ? "  (centered)" : "")) : ""
+                    text: root.sel ? ("position  " + root.sel.x + "x" + root.sel.y
+                        + (root.sel.isDefault ? "  (centered)" : "")
+                        + (root.sel.enabled === false ? "  ·  off" : "")) : ""
                     color: Colors.on_surface_variant
                     font.family: Fonts.fixed
                     font.pixelSize: Math.round(root.barHeight * 0.34 * Settings.fontScale)
+                }
+
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: root.offReason !== ""
+                    width: Math.min(implicitWidth, 300)
+                    text: root.offReason
+                    color: Colors.on_surface_variant
+                    font.family: Fonts.regular
+                    font.pixelSize: Math.round(root.barHeight * 0.32 * Settings.fontScale)
+                    elide: Text.ElideRight
                 }
 
                 Item {
@@ -419,6 +482,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     barHeight: root.barHeight
                     label: "default"
+                    enabled: root.sel !== null && root.sel.enabled !== false
                     checked: root.sel ? root.sel.isDefault : false
                     onToggled: {
                         if (root.sel && !root.sel.isDefault)
@@ -453,5 +517,11 @@ Item {
                 }
             }
         }
+    }
+
+    // Read-only view of why the selected display cannot be turned off.
+    readonly property string offReason: {
+        Displays.revision;
+        return root.sel ? Displays.offReason(root.sel.key) : "";
     }
 }
