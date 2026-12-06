@@ -2,13 +2,15 @@
     xmlns="http://www.w3.org/2000/svg"
     viewBox="0 0 24 24"
 >
-    <rect
+    <path
         fill="currentColor"
-        x="2.4"
-        y="7.2"
-        width="16.1"
-        height="9.6"
-        rx="3.2"
+        fill-opacity="0.15"
+        d="M 5.6 7.2 H 15.3 A 3.2 3.2 0 0 1 18.5 10.4 V 13.6 A 3.2 3.2 0 0 1 15.3 16.8 H 5.6 A 3.2 3.2 0 0 1 2.4 13.6 V 10.4 A 3.2 3.2 0 0 1 5.6 7.2 Z"
+    />
+    <path
+        fill="currentColor"
+        fill-rule="evenodd"
+        d="M 5.6 7.2 H 15.3 A 3.2 3.2 0 0 1 18.5 10.4 V 13.6 A 3.2 3.2 0 0 1 15.3 16.8 H 5.6 A 3.2 3.2 0 0 1 2.4 13.6 V 10.4 A 3.2 3.2 0 0 1 5.6 7.2 Z"
     />
     <rect
         fill="currentColor"

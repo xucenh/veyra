@@ -2,64 +2,19 @@
     xmlns="http://www.w3.org/2000/svg"
     viewBox="0 0 24 24"
 >
-    <clipPath
-        id="body"
-    >
-        <rect
-            x="2.4"
-            y="7.2"
-            width="16.1"
-            height="9.6"
-            rx="3.2"
-        />
-    </clipPath>
-    <mask
-        id="bolt"
-        x="0"
-        y="0"
-        width="24"
-        height="24"
-        maskUnits="userSpaceOnUse"
-    >
-        <rect
-            fill="white"
-            x="0"
-            y="0"
-            width="24"
-            height="24"
-        />
-        <path
-            fill="black"
-            stroke="black"
-            stroke-width="1"
-            stroke-linejoin="round"
-            d="M 14.59 12.46 H 11.37 V 14.3 L 6.31 11.54 H 9.53 V 9.7 Z"
-        />
-    </mask>
-    <g
-        mask="url(#bolt)"
-    >
-        <rect
-            fill="currentColor"
-            fill-opacity="0.35"
-            x="2.4"
-            y="7.2"
-            width="16.1"
-            height="9.6"
-            rx="3.2"
-        />
-        <rect
-            fill="currentColor"
-            clip-path="url(#body)"
-            x="2.4"
-            y="7.2"
-            width="5.64"
-            height="9.6"
-            rx="3.2"
-        />
-    </g>
+    <path
+        fill="currentColor"
+        fill-opacity="0.15"
+        d="M 5.6 7.2 H 15.3 A 3.2 3.2 0 0 1 18.5 10.4 V 13.6 A 3.2 3.2 0 0 1 15.3 16.8 H 5.6 A 3.2 3.2 0 0 1 2.4 13.6 V 10.4 A 3.2 3.2 0 0 1 5.6 7.2 Z"
+    />
+    <path
+        fill="currentColor"
+        fill-rule="evenodd"
+        d="M 5.6 7.2 H 5.6 A 2.43 2.43 0 0 1 8.04 9.63 V 14.37 A 2.43 2.43 0 0 1 5.6 16.8 H 5.6 A 3.2 3.2 0 0 1 2.4 13.6 V 10.4 A 3.2 3.2 0 0 1 5.6 7.2 Z M 13.71 11.76 A 0.4 0.4 0 0 1 13.52 12.52 L 11.88 12.52 A 0.4 0.4 0 0 0 11.48 12.92 L 11.48 13.9 A 0.4 0.4 0 0 1 10.89 14.25 L 7.19 12.24 A 0.4 0.4 0 0 1 7.38 11.48 L 9.02 11.48 A 0.4 0.4 0 0 0 9.42 11.08 L 9.42 10.1 A 0.4 0.4 0 0 1 10.01 9.75 L 13.71 11.76 Z"
+    />
     <rect
         fill="currentColor"
+        fill-opacity="0.15"
         x="19.9"
         y="9.8"
         width="1.8"
