@@ -8,6 +8,9 @@ Item {
     required property int barHeight
     property string timeFormat: "HH:mm"
     property color textColor: Colors.on_surface
+    property int minuteOffset: 30
+
+    readonly property date displayDate: new Date(clock.date.getTime() + root.minuteOffset * 60000)
 
     signal clicked
 
@@ -34,7 +37,7 @@ Item {
     Text {
         id: clockText
         anchors.centerIn: parent
-        text: Qt.formatDateTime(clock.date, root.timeFormat)
+        text: Qt.formatDateTime(root.displayDate, root.timeFormat)
         color: root.textColor
         font.family: Fonts.fixed
         font.pixelSize: Math.round(root.barHeight * 0.42 * Settings.fontScale)
