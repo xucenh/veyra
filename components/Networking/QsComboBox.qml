@@ -180,9 +180,13 @@ Item {
             dim: false
             closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutside
 
+            // Opaque surface: the dropdown draws over the panel's own backdrop,
+            // and inner-surface transparency has no blur behind it there, so a
+            // faded popup would let the raw wallpaper/show-through content read
+            // through the list. Always use the theme role at full alpha.
             background: Rectangle {
                 radius: Radii.fixed(10)
-                color: Settings.innerSurface(Colors.surface_container_highest)
+                color: Colors.surface_container_highest
                 border.width: 1
                 border.color: Colors.outline_variant
             }
