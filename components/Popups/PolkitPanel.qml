@@ -153,15 +153,6 @@ PopupBase {
                 font.pixelSize: Math.round(root.barHeight * 0.3 * Settings.fontScale)
             }
         }
-
-        Text {
- width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            text: "enter confirm · esc cancel"
-            color: Colors.on_surface_variant
-            font.family: Fonts.regular
-            font.pixelSize: Math.round(root.barHeight * 0.3 * Settings.fontScale)
-        }
     }
 
     Item {

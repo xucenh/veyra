@@ -327,27 +327,7 @@ Item {
                     sourceSize.width: 1024
                     sourceSize.height: 1024
                 }
-
-                Text {
-                    anchors.centerIn: parent
-                    visible: root.sel === null
-                    text: Clipboard.count === 0 ? "" : "select an item"
-                    color: Colors.on_surface_variant
-                    font.family: Fonts.regular
-                    font.pixelSize: Math.round(root.barHeight * 0.34 * Settings.fontScale)
-                }
             }
-        }
-
-        Text {
-            width: column.width
-            horizontalAlignment: Text.AlignHCenter
-            text: root.searching
-                ? "↑/↓ select · enter copy · esc vim mode"
-                : "j/k select · y copy · g/G first/last · / search · esc close"
-            color: Colors.on_surface_variant
-            font.family: Fonts.regular
-            font.pixelSize: Math.round(root.barHeight * 0.3 * Settings.fontScale)
         }
     }
 }

@@ -223,16 +223,5 @@ Item {
             font.family: Fonts.regular
             font.pixelSize: Math.round(root.barHeight * 0.34 * Settings.fontScale)
         }
-
-        Text {
-            width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            text: root.searching
-                ? "↑/↓ select · enter launch · esc vim mode · ctrl+shift+c paste"
-                : "j/k select · enter launch · / or i search · esc close · ctrl+c close"
-      color: Colors.on_surface_variant
-            font.family: Fonts.regular
-            font.pixelSize: Math.round(root.barHeight * 0.3 * Settings.fontScale)
-        }
     }
 }

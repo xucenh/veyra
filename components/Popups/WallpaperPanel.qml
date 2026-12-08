@@ -252,14 +252,5 @@ Item {
             font.bold: true
             elide: Text.ElideMiddle
         }
-
-        Text {
-            width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            text: "h / l / scroll navigate   ·   enter set   ·   / search   ·   esc close"
-            color: Colors.on_surface_variant
-            font.family: Fonts.regular
-            font.pixelSize: Math.round(root.barHeight * 0.3 * Settings.fontScale)
-        }
     }
 }
