@@ -118,7 +118,11 @@ mod tests {
 
         let idx = scan(&[user, system], "en_US.UTF-8");
         let names: Vec<&str> = idx.entries.iter().map(|e| e.name.as_str()).collect();
+        // NoDisplay stays in the index (one scan serves the MIME page too);
+        // the query drops it from launcher rows.
         assert_eq!(names, vec!["Bad Exec", "NoDisplay", "System Only", "User Dup"]);
+        assert!(idx.entries.iter().find(|e| e.name == "NoDisplay").unwrap().no_display);
+        assert!(!idx.entries.iter().find(|e| e.name == "System Only").unwrap().no_display);
 
         // An unexpandable Exec stays indexed: QML's execute() fallback handles it.
         let bad = idx.entries.iter().find(|e| e.name == "Bad Exec").unwrap();

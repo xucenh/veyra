@@ -9,7 +9,7 @@
 //!
 //! Wire ops (all on the control connection's own thread, like `mime.*`):
 //!   `desktop.state` → {ready, count, terminal}
-//!   `desktop.query {request_id, query, limit}` → {request_id, query, rows, total}
+//!   `desktop.query {request_id, query, limit, include_hidden}` → {request_id, query, rows, total}
 //!   `desktop.bump {app_id}` → {count, last_used}
 //! Every reply carries `error` instead of failing the socket.
 //!
@@ -236,6 +236,7 @@ fn row(entry: &parse::Entry) -> Value {
         "command": entry.command,
         "workingDirectory": entry.working_directory,
         "runInTerminal": entry.run_in_terminal,
+        "noDisplay": entry.no_display,
     })
 }
 
@@ -270,12 +271,14 @@ pub fn dispatch(op: &str, args: &str) -> Result<String, String> {
                 .map(|v| (v as usize).clamp(1, 1000))
                 .unwrap_or(ROW_LIMIT);
             let index = ensure();
+            // A launcher row is an app you can pick; `Apps` asks for the hidden
+            // ones too, because MIME handler names come from those files.
+            let include_hidden = a["include_hidden"].as_bool().unwrap_or(false);
             // Rank without holding the index lock; usage is its own short lock.
             let (total, rows) = {
                 let usage = lock_usage();
-                let hits = query::rank(&index.entries, &usage, &text);
-                let total = hits.len();
-                let rows: Vec<Value> = hits.iter().take(limit).map(|e| row(e)).collect();
+                let (total, hits) = query::page(&index.entries, &usage, &text, limit, include_hidden);
+                let rows: Vec<Value> = hits.iter().map(|e| row(e)).collect();
                 (total, rows)
             };
             Ok(json!({

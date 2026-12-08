@@ -18,7 +18,10 @@ import qs.services
 Singleton {
     id: root
     // Name-ordered rows, as the daemon sends them:
-    // {id,name,icon,startupClass,command,workingDirectory,runInTerminal}.
+    // {id,name,icon,startupClass,command,workingDirectory,runInTerminal,
+    // noDisplay}. `include_hidden` keeps `NoDisplay=true` entries (URL
+    // handlers and the like): they must stay nameable for the MIME page, and
+    // pickers that show apps filter them out with `noDisplay`.
     property var all: []
     property var byId: ({})
     property bool loaded: false
@@ -28,7 +31,8 @@ Singleton {
         if (root._loading || root.loaded)
             return;
         root._loading = true;
-        Store.rpc("desktop.query", { request_id: 0, query: "", limit: 1000 }, d => {
+        Store.rpc("desktop.query",
+                  { request_id: 0, query: "", limit: 1000, include_hidden: true }, d => {
             root._loading = false;
             const rows = (d && Array.isArray(d.rows)) ? d.rows : [];
             // Daemon down or cold: keep whatever we had, retry on the next open.

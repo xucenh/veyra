@@ -19,6 +19,9 @@ pub struct Entry {
     pub command: Vec<String>,
     pub working_directory: String,
     pub run_in_terminal: bool,
+    /// `NoDisplay=true`: not a launcher row (URL handlers, tweak tools). Kept
+    /// in the index because MIME handler names/icons come from these files.
+    pub no_display: bool,
     /// Lowercase haystacks beyond the name: exec basenames + the id tail.
     pub tokens: Vec<String>,
 }
@@ -26,8 +29,10 @@ pub struct Entry {
 /// Parses one `.desktop` file. `None` when it is not a visible application
 /// (`Type` != `Application`, or `Hidden=true`).
 ///
-/// `NoDisplay=true` entries are KEPT: the launcher shows them today, and this
-/// module mirrors behaviour rather than tightening it.
+/// `NoDisplay=true` entries are KEPT in the index (MIME handler names and
+/// icons come from those same files) and flagged, so the launcher query can
+/// leave them out. The desktop-entry spec's rule — not shown in menus — is a
+/// launcher rule, not an index rule.
 pub fn parse(id: &str, text: &str, locale: &str, path: &Path) -> Option<Entry> {
     let mut kv: Vec<(&str, &str)> = Vec::new();
     let mut in_main = false;
@@ -61,6 +66,7 @@ pub fn parse(id: &str, text: &str, locale: &str, path: &Path) -> Option<Entry> {
     let startup_class = get("StartupWMClass").unwrap_or("").to_string();
     let working_directory = get("Path").unwrap_or("").to_string();
     let run_in_terminal = get("Terminal") == Some("true");
+    let no_display = get("NoDisplay") == Some("true");
     let file = path.to_string_lossy();
     let command = get("Exec")
         .and_then(|exec| expand_exec(exec, &name, &icon, &file))
@@ -75,6 +81,7 @@ pub fn parse(id: &str, text: &str, locale: &str, path: &Path) -> Option<Entry> {
         command,
         working_directory,
         run_in_terminal,
+        no_display,
         tokens,
     })
 }
@@ -296,10 +303,14 @@ mod tests {
     }
 
     #[test]
-    fn hidden_and_non_application_are_skipped_no_display_is_kept() {
+    fn hidden_and_non_application_are_skipped_no_display_is_flagged() {
         assert!(parse_text("h.desktop", "[Desktop Entry]\nType=Application\nHidden=true\nName=H\n").is_none());
         assert!(parse_text("l.desktop", "[Desktop Entry]\nType=Link\nName=L\n").is_none());
-        let e = parse_text("n.desktop", "[Desktop Entry]\nType=Application\nNoDisplay=true\nName=N\nExec=n\n").unwrap();
+        let text = "[Desktop Entry]\nType=Application\nName=N\nExec=n\n";
+        let e = parse_text("n.desktop", &format!("{text}NoDisplay=true\n")).unwrap();
         assert_eq!(e.name, "N");
+        assert!(e.no_display);
+        assert!(!parse_text("v.desktop", &format!("{text}NoDisplay=false\n")).unwrap().no_display);
+        assert!(!parse_text("a.desktop", text).unwrap().no_display);
     }
 }

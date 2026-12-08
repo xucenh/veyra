@@ -58,6 +58,35 @@ pub fn rank<'a>(entries: &'a [Entry], usage: &Usage, text: &str) -> Vec<&'a Entr
     hits.into_iter().map(|h| h.4).collect()
 }
 
+/// One page of ranked rows plus the honest match count.
+///
+/// `NoDisplay=true` entries are skipped unless `include_hidden`: they are URL
+/// handlers and tweak tools that duplicate a real app's name
+/// (`throne-url-handler.desktop` beside `Throne.desktop`) and belong in no
+/// launcher list. The filter runs before the cap, so `total` stays the number
+/// of rows the caller could page through.
+pub fn page<'a>(
+    entries: &'a [Entry],
+    usage: &Usage,
+    text: &str,
+    limit: usize,
+    include_hidden: bool,
+) -> (usize, Vec<&'a Entry>) {
+    let hits = rank(entries, usage, text);
+    let mut total = 0usize;
+    let mut rows = Vec::with_capacity(hits.len().min(limit));
+    for entry in hits {
+        if !include_hidden && entry.no_display {
+            continue;
+        }
+        total += 1;
+        if rows.len() < limit {
+            rows.push(entry);
+        }
+    }
+    (total, rows)
+}
+
 /// AND over tokens: a token that matches nothing rejects the entry.
 fn score(entry: &Entry, tokens: &[String]) -> Option<u32> {
     if tokens.is_empty() {
@@ -129,6 +158,7 @@ mod tests {
             command: vec![id.to_string()],
             working_directory: String::new(),
             run_in_terminal: false,
+            no_display: false,
             tokens: tokens.iter().map(|t| t.to_string()).collect(),
         }
     }
@@ -182,6 +212,44 @@ mod tests {
             names(&rank(&entries, &usage, "")),
             vec!["Alpha", "Zulu", "Beta"] // equal count -> newer first
         );
+    }
+
+    #[test]
+    fn page_drops_no_display_but_keeps_it_for_lookups() {
+        // The real shape: a URL handler generated next to the real entry, same
+        // Name, different id (`throne-url-handler.desktop` / `Throne.desktop`).
+        let mut handler = entry("throne-url-handler.desktop", "Throne", &["throne"]);
+        handler.no_display = true;
+        let entries = vec![
+            handler,
+            entry("Throne.desktop", "Throne", &["throne"]),
+            entry("omher-handler.desktop", "omher", &["omher"]),
+        ];
+        let usage = Usage::default();
+
+        let (total, rows) = page(&entries, &usage, "throne", 200, false);
+        assert_eq!(names(&rows), vec!["Throne"]);
+        assert_eq!(total, 1);
+
+        let (total, rows) = page(&entries, &usage, "throne", 200, true);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(total, 2);
+
+        // A hidden entry carrying the same haystacks is dropped either way.
+        let (total, rows) = page(&entries, &usage, "omher", 200, false);
+        assert_eq!(names(&rows), vec!["omher"]);
+        assert_eq!(total, 1);
+    }
+
+    #[test]
+    fn page_total_is_honest_past_the_limit() {
+        let entries: Vec<Entry> = (0..5)
+            .map(|i| entry(&format!("app{i}.desktop"), &format!("App {i}"), &[]))
+            .collect();
+        let usage = Usage::default();
+        let (total, rows) = page(&entries, &usage, "app", 2, false);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(total, 5);
     }
 
     #[test]

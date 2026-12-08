@@ -37,6 +37,10 @@ Column {
         for (const e of root.apps) {
             if (!e || !e.id)
                 continue;
+            // `Apps` carries NoDisplay entries for name lookups; a rule picker
+            // must not offer `throne-url-handler.desktop` next to `Throne`.
+            if (e.noDisplay)
+                continue;
             const name = String(e.name || e.id);
             if (q !== "" && name.toLowerCase().indexOf(q) < 0
                     && String(e.id).toLowerCase().indexOf(q) < 0)
