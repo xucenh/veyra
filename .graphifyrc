@@ -1,0 +1,2 @@
+# graphify: map QML to the JavaScript grammar (no native QML extractor).
+language.qml=.js

@@ -16,4 +16,10 @@ one QML shell using quickshell for frontend, and veyra rust backend implementati
 - We aim to have performance focused, optimized ram usage, and quick responses,
 - Everything must be deleted from ram, when we dont need it anymore, like contents of a panel.
 
-
+## Graph
+`graphify-out/graph.json` indexes this repo: every `.qml` (mapped to the JS grammar
+by `.graphifyrc`), the veyra Rust sources, and the docs. Answer "where is X",
+"how does X work", "what calls Y" from it first — `graphify query "<question>"`
+returns the files and lines, `graphify path "A" "B"` the hop between them. Grep
+once the graph has named the file. After editing code run `graphify update .` so
+the next query stays true.

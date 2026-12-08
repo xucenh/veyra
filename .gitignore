@@ -37,3 +37,4 @@ __pycache__/
 architecture-review-*.html
 
 .commandcode/
+graphify-out/
