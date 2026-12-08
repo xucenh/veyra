@@ -24,6 +24,12 @@ Item {
     // so a notification with no body still looks like a card.
     readonly property real targetHeight: Math.max(content.implicitHeight + 22, 56)
 
+    // Radius of the DRAWN card fill. The host's compositor blur region must use
+    // this same value (grown by its 1px outset): Region rasterizes its rounded
+    // rect inward, so a radius smaller than the fill's cuts the blur inside the
+    // card's corner arcs and leaves a sharp crescent in each corner.
+    readonly property real cardRadius: root.flat ? 0 : Radii.fixed(24)
+
     readonly property string urgencyColor: entry && entry.isCritical ? Colors.error : (entry && entry.urgency === NotificationUrgency.Low ? Colors.outline : Colors.primary)
 
     // Images embedded in the body are stripped (they are often tracking pixels
@@ -45,7 +51,7 @@ Item {
         // Host sizes this from `entry.cardHeight`; falls back to the measured
         // content height when the card is not yet in a layout.
         height: root.height > 0 ? root.height : root.targetHeight
-        radius: root.flat ? 0 : Radii.fixed(24)
+        radius: root.cardRadius
         color: root.flat ? "transparent" : Settings.surface(Colors.surface_container_high)
         border.width: root.flat ? 0 : Settings.border
         border.color: root.entry && root.entry.isCritical ? Colors.error : Settings.borderColor

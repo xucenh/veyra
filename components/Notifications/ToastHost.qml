@@ -99,60 +99,66 @@ PanelWindow {
     // gates the MASK — see above.
     readonly property bool showing: !root.islandMode && Notifications.toastModel.length > 0
 
-    // Card items by index, for the per-card compositor blur regions further
-    // down. The host owns ONE layer surface, but the compositor can blur any
-    // number of rounded regions inside it; matching each card (instead of the
-    // whole column) keeps the blur exactly under the visible cards and leaves
-    // the gaps between them unblurred.
+    // Cards for the per-card compositor blur regions further down. The host
+    // owns ONE layer surface, but the compositor can blur any number of rounded
+    // regions inside it; matching each card (instead of the whole column) keeps
+    // the blur exactly under the visible cards and leaves the gaps between them
+    // unblurred.
+    //
+    // WHY THIS TABLE IS PRIORITY-ORDERED, NOT INDEXED BY MODEL SLOT:
+    // `shownToast` holds BOTH visible and fading-out cards (see
+    // Notifications.shownToast), while `maxToasts` only bounds the VISIBLE ones.
+    // A fading card keeps its queue slot, so with one toast fading out and a
+    // waiting one promoted behind it, a perfectly VISIBLE toast lands at model
+    // index 3. Mirrored 1:1 onto three child regions, that toast got no region
+    // at all - the whole card came up unblurred, which is the "sometimes the
+    // blur does not apply" report. Same after any burst: `fill()` can hide
+    // several cards in one pass, pushing every visible card past the cap.
+    //
+    // So the table is filled visible-first, then fading cards, for the number of
+    // child regions the Region block below declares. Every visible card is
+    // therefore always covered; a fading card only loses its rect when even the
+    // fading overflow is full, i.e. during a burst, where it is already
+    // translucent and sliding away.
+    readonly property int blurSlots: 6
+
     property var toastCards: []
 
-    function setToastCard(index, item) {
-        const next = root.toastCards.slice();
-        for (let i = 0; i < next.length; i++) {
-            if (next[i] === item)
-                next[i] = null;
+    // Rebuilt from the live delegates, never patched one slot at a time: a
+    // positional table edited per slot is racy, because vacating an old index
+    // can wipe the newcomer that already claimed it.
+    function toastSlotsChanged() {
+        const visible = [];
+        const fading = [];
+        for (let i = 0; i < toastRepeater.count; i++) {
+            const slot = toastRepeater.itemAt(i);
+            if (!slot || !slot.cardItem)
+                continue;
+            (slot.entry && slot.entry.toastState === "visible" ? visible : fading)
+                .push(slot.cardItem);
         }
-        next[index] = item;
+        const next = [];
+        for (let i = 0; i < root.blurSlots; i++) {
+            const first = i < visible.length;
+            next.push(first ? visible[i]
+                : (i - visible.length < fading.length ? fading[i - visible.length] : null));
+        }
         root.toastCards = next;
     }
 
-    function clearToastCard(index, item) {
-        if (root.toastCards[index] !== item)
-            return;
-        const next = root.toastCards.slice();
-        next[index] = null;
-        root.toastCards = next;
+    // The repeater's structural signals, the delegates' index updates and the
+    // delegates' own completion do not arrive in a fixed order within one change
+    // set, and the model is incubated asynchronously. Rebuild now (correct in
+    // the same frame when the order was favourable) and once more after the
+    // change set settles; Qt.callLater collapses repeats, so this is one extra
+    // pass over the slots.
+    function requestToastSlotsChanged() {
+        root.toastSlotsChanged();
+        Qt.callLater(root.toastSlotsChanged);
     }
 
-    // Only a card that is actually on screen contributes a blur region;
-    // fading-out cards drop theirs with their opacity.
     function blurCardAt(index) {
-        const card = root.toastCards[index];
-        return (card && card.visible && card.opacity > 0.05) ? card : null;
-    }
-
-    // One px OUTSIDE the card, radius grown with it — the same rule as the bar
-    // and every popup. The card fill is translucent and Region rasterizes its
-    // rounded rect inward, so an inset (or even exact) rect leaves a rim of
-    // unblurred backdrop along the border and at the corners; the extra blur
-    // lands on the wallpaper outside the card, where it is invisible. The probe
-    // follows the slot/card geometry (x, y, width, height are all reactive,
-    // including the y animations).
-    readonly property int toastBlurOutset: 1
-
-    function toastBlurX(card) {
-        return (card && card.parent)
-            ? column.x + card.parent.x + card.x - root.toastBlurOutset : 0;
-    }
-    function toastBlurY(card) {
-        return (card && card.parent)
-            ? column.y + card.parent.y + card.y - root.toastBlurOutset : 0;
-    }
-    function toastBlurWidth(card) {
-        return card ? Math.max(0, card.width + root.toastBlurOutset * 2) : 0;
-    }
-    function toastBlurHeight(card) {
-        return card ? Math.max(0, card.height + root.toastBlurOutset * 2) : 0;
+        return root.toastCards[index] || null;
     }
 
     // Mapped on the FIRST toast, then never unmapped (crash rule: cycles are
@@ -223,6 +229,7 @@ PanelWindow {
         height: root.contentHeight
 
         Repeater {
+            id: toastRepeater
             // ScriptModel + objectProp keeps existing delegates alive when the
             // queue changes, so the slide animations run instead of everything
             // being torn down and rebuilt. In island mode the stack is empty
@@ -232,6 +239,11 @@ PanelWindow {
                 values: root.islandMode ? [] : Notifications.shownToast.map(e => ({ uid: e.uid, entry: e }))
                 objectProp: "uid"
             }
+
+            // Structural changes rebuild the blur table; a move only emits
+            // onIndexChanged on the delegates.
+            onItemAdded: root.requestToastSlotsChanged()
+            onItemRemoved: root.requestToastSlotsChanged()
 
             delegate: Item {
                 id: slot
@@ -272,77 +284,45 @@ PanelWindow {
 
                 property bool entered: false
 
-                // The blur regions at the bottom of this file follow the
-                // card items, so every card publishes itself here and
-                // republishes when the model reorders its index.
-                property int registeredIndex: -1
+                // The blur region table is rebuilt from these positions on
+                // every structural change; a MOVE changes only `index`, hence
+                // this hook.
+                readonly property alias cardItem: card
 
-                function syncCardRegistration() {
-                    if (slot.registeredIndex >= 0 && slot.registeredIndex !== slot.index)
-                        root.clearToastCard(slot.registeredIndex, card);
-                    slot.registeredIndex = slot.index;
-                    root.setToastCard(slot.index, card);
+                // The table is ordered visible-first, so a card entering or
+                // leaving "hiding" changes which cards are covered.
+                Connections {
+                    target: slot.entry
+                    function onToastStateChanged() { root.requestToastSlotsChanged() }
                 }
 
-                Component.onCompleted: {
-                    entered = true;
-                    slot.syncCardRegistration();
-                }
-                onIndexChanged: slot.syncCardRegistration()
-                Component.onDestruction: {
-                    if (slot.registeredIndex >= 0)
-                        root.clearToastCard(slot.registeredIndex, card);
-                }
+                Component.onCompleted: entered = true
+                onIndexChanged: root.requestToastSlotsChanged()
             }
         }
     }
 
     // Compositor blur for the toast stack (ext-background-effect-v1), the same
     // protocol the bar and every PopupBase panel use — nothing is blurred by
-    // QML. One rounded region per card (Notifications.maxToasts = 3), each
-    // following the card's animated y/opacity, so the blur is exactly under
-    // the card and not a painted column behind the gaps.
+    // QML. One rounded region per card, each following that card's animated
+    // x/y/opacity, so the blur is exactly under the card and not a painted
+    // column behind the gaps.
+    //
+    // The slot count matches ToastHost.blurSlots and is DELIBERATELY larger
+    // than maxToasts (3): `shownToast` also holds fading-out cards, so more
+    // cards can be on screen at once than maxToasts. Empty slots contribute a
+    // zero-size rect, which is free.
     BackgroundEffect.blurRegion: (Settings.shellBlur && !root.islandMode
         && root.shown.length > 0 && !Screenshot.regionActive) ? toastBlurRegion : null
 
-    Item {
-        id: toastBlurProbe0
-        readonly property var card: root.toastCards[0] || null
-        x: root.toastBlurX(card)
-        y: root.toastBlurY(card)
-        width: root.toastBlurWidth(card)
-        height: root.toastBlurHeight(card)
-    }
-    Item {
-        id: toastBlurProbe1
-        readonly property var card: root.toastCards[1] || null
-        x: root.toastBlurX(card)
-        y: root.toastBlurY(card)
-        width: root.toastBlurWidth(card)
-        height: root.toastBlurHeight(card)
-    }
-    Item {
-        id: toastBlurProbe2
-        readonly property var card: root.toastCards[2] || null
-        x: root.toastBlurX(card)
-        y: root.toastBlurY(card)
-        width: root.toastBlurWidth(card)
-        height: root.toastBlurHeight(card)
-    }
-
     Region {
         id: toastBlurRegion
-        Region {
-            item: root.blurCardAt(0) ? toastBlurProbe0 : null
-            radius: Math.max(0, Math.round(Radii.fixed(24)) + root.toastBlurOutset)
-        }
-        Region {
-            item: root.blurCardAt(1) ? toastBlurProbe1 : null
-            radius: Math.max(0, Math.round(Radii.fixed(24)) + root.toastBlurOutset)
-        }
-        Region {
-            item: root.blurCardAt(2) ? toastBlurProbe2 : null
-            radius: Math.max(0, Math.round(Radii.fixed(24)) + root.toastBlurOutset)
-        }
+
+        ToastBlurRegion { card: root.blurCardAt(0); columnRoot: column }
+        ToastBlurRegion { card: root.blurCardAt(1); columnRoot: column }
+        ToastBlurRegion { card: root.blurCardAt(2); columnRoot: column }
+        ToastBlurRegion { card: root.blurCardAt(3); columnRoot: column }
+        ToastBlurRegion { card: root.blurCardAt(4); columnRoot: column }
+        ToastBlurRegion { card: root.blurCardAt(5); columnRoot: column }
     }
 }
