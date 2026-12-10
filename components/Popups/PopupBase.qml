@@ -145,6 +145,13 @@ PanelWindow {
     // the island instead of fading out. Never set for normal popups.
     property bool closing: false
 
+    // Invalidates a pending first-open tick (openInternal's Qt.callLater).
+    // close() bumps it, so a popup dismissed DURING its open request can never
+    // be popped open behind the close: without it close() saw isOpen == false,
+    // returned, and the deferred tick then flipped isOpen on an already
+    // dismissed popup (fast open -> Esc/launch races left it stuck open).
+    property int openToken: 0
+
     // The zone-select overlay owns the screen while its freeze image is up.
     // This surface was mapped LATER than that overlay (map order == stacking
     // order inside the Overlay layer), so during a freeze it must draw nothing
@@ -434,6 +441,9 @@ PanelWindow {
         root.armed = true;
         root.closing = false;
         closeTimer.stop();
+        sweepClear.stop();
+        closeSweep.visible = false;
+        const token = ++root.openToken;
         root.snapshotSeed();
         // Size the surface, then MAP the window before measuring. A hidden
         // window is not polished by Qt, so `contentHeight` (and the implicit
@@ -453,6 +463,9 @@ PanelWindow {
             ? root.seedRadius : root.radius;
         root.updateSeat();
         Qt.callLater(() => {
+            // Cancelled by a close() before this tick ran (see openToken).
+            if (token !== root.openToken)
+                return;
             if (root.seeded) {
                 // Arm the Behaviors first, then hand them the measured size:
                 // that assignment IS the grow-out animation.
@@ -511,6 +524,10 @@ PanelWindow {
     }
 
     function close() {
+        // Cancel a pending first-open tick even when not open yet (openToken):
+        // otherwise a close during the open request returns here and the
+        // deferred tick opens the popup behind the dismissal.
+        root.openToken++;
         if (!isOpen)
             return;
         // Seeded popups first shrink back into their seed rect (opaque), then
@@ -557,13 +574,27 @@ PanelWindow {
         onTriggered: {
             root.closing = false;
             root.closeSettled();
-            // The blur region is cleared at close START (see
-            // BackgroundEffect.blurRegion below), so the shrink/fade frames
-            // committed that. What is left is the final FULLY TRANSPARENT
-            // buffer: commit it now and once more a frame later, or the
-            // compositor can keep the last visible frame of the closing shell
-            // on screen.
-            root.forceFrame();
+            // ext-background-effect state (the blur region) is wl_surface
+            // double-buffered: it only lands on a COMMIT, and the compositor
+            // only repaints the area that commit damages. A popup opened and
+            // dismissed in one breath never fades visibly (the shell closes
+            // from ~0 opacity, or a settle lands after the last damaging
+            // frame), so the final commits can carry NO damage. The compositor
+            // then keeps the last frame it painted for this surface: the FULL
+            // blur region over a fully transparent buffer — the blurred ghost
+            // rectangle left where the popup was. A forced frame alone cannot
+            // be trusted: it renders, but if nothing changed the commit can
+            // carry no damage (see forceFrame). Showing the wash for one frame
+            // IS a scene change: it damages the whole surface while the closed
+            // 1px region is already staged, so the compositor has to repaint
+            // it blur-free. sweepClear hides it again well after that frame.
+            // Seeded popups keep their blur through the shrink and
+            // always repaint; only the normal popup path needs this.
+            if (!root.seeded) {
+                closeSweep.visible = true;
+                root.forceFrame();
+                sweepClear.start();
+            }
             settleFrame.restart();
         }
     }
@@ -573,6 +604,20 @@ PanelWindow {
         id: settleFrame
         interval: 32
         onTriggered: root.forceFrame()
+    }
+
+    // Removes the damage wash well after the frame that painted it (see
+    // closeTimer). Longer than settleFrame on purpose: if the render loop
+    // stalls, showing and hiding within one frame interval would coalesce and
+    // the wash would never damage anything. Removing it damages the same area
+    // once more; openInternal cancels this when the popup reopens.
+    Timer {
+        id: sweepClear
+        interval: 160
+        onTriggered: {
+            closeSweep.visible = false;
+            root.forceFrame();
+        }
     }
 
     function suspendGrab(suspended: bool) {
@@ -831,6 +876,19 @@ PanelWindow {
 
         focus: true
         Keys.onEscapePressed: root.dismiss()
+    }
+
+    // Close-settle damage wash (see closeTimer). A Rectangle (unlike an
+    // invisible item) has paint contents, so making it visible marks its whole
+    // area dirty and the commit really damages the surface. Alpha 1/255 black:
+    // Qt paints it (a 0-alpha rectangle is culled) while the at most two
+    // frames it is on screen shift any pixel by one 8-bit level — invisible,
+    // and it only exists while the popup is closed.
+    Rectangle {
+        id: closeSweep
+        anchors.fill: parent
+        visible: false
+        color: "#01000000"
     }
 
     // Background-blur region of the visible shell. PanelBlurRegion mirrors the
